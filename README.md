@@ -1,124 +1,141 @@
 # Project Raven — K158 drone-survey quantities
 
 Turn drone flights over the county-road relocation **K158** into quantities a site manager can bill
-(hackathon challenge *Eyes in the Sky*, partner Johann Bunte). Background, dataset facts and lessons learned
-live in [`AGENT.md`](AGENT.md); this README is the hands-on tutorial.
+(hackathon challenge *Eyes in the Sky*, partner Johann Bunte). Background, dataset facts and lessons learned live in
+[`AGENT.md`](AGENT.md); the design contracts of the viewer tool live in [`viz/README.md`](viz/README.md). This file is the hands-on tutorial.
 
-> **Data terms:** the partner data is for the hackathon and non-commercial research. Do **not** commit or publish the raw files
-> (`data/` is git-ignored) and do **not** upload them to hosted viewers. Everything below runs on your own machine/VM and
-> binds to `127.0.0.1`.
+> **Data terms:** the partner data is for the hackathon and non-commercial research. Do **not** commit or publish the raw files or anything
+> derived from them (screenshots of the pointcloud included), and do not upload them to hosted viewers. `data/` is git-ignored, the viewer
+> store lives outside the repo, and the server binds to `127.0.0.1` and refuses anything else unless you pass `--allow-remote`.
 
-## Repo layout
+## What is in this repo
 
 | Path | What it is |
 |---|---|
-| `AGENT.md` | Context for people and AI agents: the problem, dataset facts, open questions, learnings |
-| `scripts/setup_potree.sh` | One command: converter + data download + conversion → browsable site |
-| `scripts/repair_las_bbox.py` | Writes a copy of a LAS/LAZ whose header bounding box really contains every point |
-| `scripts/serve_range.py` | Static web server with HTTP **Range** + CORS (Potree needs Range) |
-| `data/` | Local copy of the Hugging Face dataset (git-ignored) |
+| `viz/ingest/` | The ingestion tool: `python -m viz.ingest add / list / remove / status / verify / serve / info` |
+| `viz/webapp/index.html` | **One** viewer page that opens any registered dataset (or any octree folder by URL); it contains no dataset names |
+| `viz/README.md` | Contracts: store layout, `catalog.json` schema, viewer URL forms, why the header is normalised |
+| `tests/` | `pytest` suite (39 tests, ~22 s) and `browser_check.py` (headless-Chromium check, 20 checks) |
+| `scripts/` | The first hand-made version (`setup_potree.sh`, `repair_las_bbox.py`, `serve_range.py`). **Superseded by `viz/`**, kept until you delete it |
+| `AGENT.md` | Context for people and AI agents: problem, dataset facts, open questions, learnings |
+| `data/`, `.venv/` | Local dataset copy and Python environment (git-ignored) |
 
 ---
 
-# Tutorial: view the 2026-11-05 point cloud in your browser
+# Tutorial: from a `.laz` to a browser tab
 
-You will stream **108,174,739 points** (RGB, intensity, classification, GPS time) from a Colab/Linux VM into a browser
-using [Potree](https://github.com/potree/potree).
+You never convert or write HTML by hand. **`add`** turns a `.laz` into a streamable octree and registers it; **`serve`** hosts one generic viewer
+that lists whatever is registered.
 
 ```
-K158_2026-11-05.laz        965 MB, gated on Hugging Face
-   │  hf download
-   ▼
-repair_las_bbox.py         header box fix → writes a copy, original untouched
-   ▼
-PotreeConverter 2.1.2      octree: metadata.json + hierarchy.bin + octree.bin  (3.8 GB)
-   ▼
-serve_range.py             HTTP Range + CORS on 127.0.0.1:8090
-   ▼  port forward
-http://localhost:8090/K158_2026-11-05.html   ← your browser
+.laz ──► python -m viz.ingest add ──► store/datasets/<id>/{metadata.json, hierarchy.bin, octree.bin}  + catalog.json
+ (once per file, ~6 min)                                   │
+                                                           ▼
+        python -m viz.ingest serve ──► http://127.0.0.1:8090/   (one page, reads catalog.json every time)
 ```
 
 ## 0. What you need
 
 | Need | Detail |
 |---|---|
-| Dataset access | Your Hugging Face account must be approved for [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) (gated) |
-| A Linux VM | `uv`, `gh` (authenticated, used to fetch the converter release), Python 3, `curl` |
-| Disk / RAM / time | About 6 GB free disk; the converter peaked at ~2.7 GB RAM; **about 7 minutes** on 2 CPUs (repair + conversion), plus the download |
+| A Linux machine | Python 3.10+, `uv` (recommended), ~6 GB free disk for a 1 GB `.laz` (the tool checks before it starts) |
+| Python packages | `laspy[lazrs]` (reads `.laz`), `numpy`, `pyproj` (reads the CRS name; optional). `pytest` for the tests |
+| Dataset access | Your Hugging Face account approved for [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) (gated) |
+| Nothing else | The tool downloads the pinned PotreeConverter 2.1.2 (SHA-256 checked) and the viewer libraries by itself on the first `add` |
 
-## 1. Python environment
+## 1. Environment and data
 
 ```bash
 cd project-raven
-uv venv                                   # skip if .venv already exists
-uv pip install --python .venv/bin/python huggingface_hub "laspy[lazrs]" rasterio numpy pyproj
-.venv/bin/hf auth login                   # skip if a token is already cached
+uv venv                                    # skip if .venv exists
+uv pip install --python .venv/bin/python huggingface_hub "laspy[lazrs]" numpy pyproj pytest
+.venv/bin/hf auth login                    # skip if a token is cached
+
+# repeat --include per pattern (huggingface_hub 2.5.0 reads extra patterns after one flag as filenames)
+.venv/bin/hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
+  --include "challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz"
 ```
 
-`laspy[lazrs]` matters: `lazrs` is the backend that decompresses `.laz`.
-
-## 2. Build the site (download → repair → convert)
+## 2. Ingest a `.laz` (once per file)
 
 ```bash
-mkdir -p /root/potree
-nohup bash scripts/setup_potree.sh > /root/potree/setup.log 2>&1 &
-tail -f /root/potree/setup.log            # wait for a line ending in DONE  (or "FAILED at line N")
+.venv/bin/python -m viz.ingest add data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz \
+    --title "K158 2026-11-05" --verify --detach
+.venv/bin/python -m viz.ingest status k158           # newest job matching the id; ends with DONE or FAILED: <reason>
 ```
 
-The script is re-runnable: each stage is skipped when its output already exists. Paths can be changed with the
-`POTREE_HOME` (default `/root/potree`) and `REPO` (default `/root/project-raven`) environment variables.
-When it finishes, the site is in `/root/potree/site/`:
+`--detach` runs it in the background (the log is `jobs/<job>.log` in the store). What happens, with the timings measured on the 2-CPU Colab VM
+for the 965 MB, 108,174,739-point K158 file:
 
-```
-K158_2026-11-05.html            the viewer page
-libs/                           Potree + dependencies
-pointclouds/K158_2026-11-05/    metadata.json, hierarchy.bin, octree.bin
-```
+| Stage | What it does | Measured |
+|---|---|---|
+| inspect + SHA-256 | reads the header (LAS 1.4, point format 7, CRS name), hashes the source for the catalog | 6 s |
+| fetch tools (first time only) | PotreeConverter 2.1.2 (14 MB, checksum pinned) and the viewer libraries (49 MB) | 1 s |
+| scan | streams every point once to get the **true** extents | 87 s |
+| normalise | writes a **temporary copy** whose header box is the true extent padded by half a step; the source is never touched | few s |
+| convert | PotreeConverter builds the octree; `offset` in `metadata.json` is then corrected so positions are exact | 276 s, peak RAM 2.3 GB |
+| register | the dataset directory appears only after a full success; `catalog.json` is updated atomically | — |
+| `--verify` | compares every field of every point with the source | 178 s |
 
-## 3. Serve it
+Output: 4.00 GB octree (`octree.bin` is 37 bytes per point, uncompressed). **Why the header is always normalised** is in `viz/README.md`: the real
+file's header box is shifted by up to 24 µm, so some points lie outside it (the converter aborts on that), and even a *valid* header makes the converter round about half the points one step
+(0.1 mm) down. A failed `add` leaves no dataset, no catalog entry and no temporary files.
+
+Useful flags: `--id` (default: file name → `k158-2026-11-05`), `--force` (replace), `--encoding BROTLI` (smaller octree; `verify` skips it), `--keep-work`.
+
+## 3. Serve and open
 
 ```bash
-python3 scripts/serve_range.py /root/potree/site 8090 127.0.0.1 &
+.venv/bin/python -m viz.ingest serve --port 8090      # loopback only; Ctrl-C to stop
 ```
 
-Use `serve_range.py`, not `python -m http.server`: the built-in server ignores `Range` headers (it answers `200` with the
-whole file instead of `206`), and Potree reads `octree.bin` by byte range. Port **8080 is already used by Colab**, hence 8090.
+Forward the port (VS Code → **Ports** → **Forward a Port** → `8090`) and open **http://localhost:8090/**.
+Port 8080 belongs to Colab itself; use `--port` if 8090 is taken.
 
-Quick self-test — expect `HTTP/1.0 206 Partial Content`:
-
-```bash
-curl -s -D - -o /dev/null -r 0-1023 http://127.0.0.1:8090/pointclouds/K158_2026-11-05/octree.bin | head -3
-```
-
-## 4. Open it in your browser
-
-1. VS Code (connected to the VM) → **Ports** tab → **Forward a Port** → `8090`.
-2. Open **http://localhost:8090/K158_2026-11-05.html**.
-
-(Without VS Code: `ssh -L 8090:127.0.0.1:8090 <your-vm>` does the same — not tried here.)
-
-## 5. Find your way around
-
-Standard Potree controls — *the page has been checked over HTTP but not yet visually confirmed in a browser, so menu names may differ slightly*:
-
-| Do this | How |
+| URL | Opens |
 |---|---|
-| Orbit / pan / zoom | left-drag / right-drag / scroll wheel |
-| Smoother on a laptop | sidebar **Appearance** → lower the **point budget** (2–5 M points is a good start) |
-| Crisper depth | enable **Eye-Dome Lighting** |
-| Colour by height, intensity, classification | **Scene** → select the point cloud → choose the attribute |
-| Measure distances, heights, areas, volumes | **Tools** → measurement icons |
-| Cut through the cloud | **Tools** → clipping volume / clip planes |
+| `/` | The dataset list from `catalog.json`; if there is exactly one dataset it opens automatically |
+| `/?pc=<id>` and `/?pc=<id>&pc=<id>` | Those datasets (several dates in one scene) |
+| `/?url=<path>/metadata.json` | Any Potree 2.0 octree folder, registered or not (opens as the registered dataset if it is one) |
 
-Tip for this project: colour by **elevation** and look for the road corridor against the surrounding terrain — it is the quickest
-sanity check that the cloud is oriented and scaled as you expect.
+Add another `.laz` while the page is open and press **reload list**: it appears without reloading the page or touching any HTML.
 
-**Coordinates:** the data is ETRS89 / UTM 32N (EPSG:25832, metres). The converter did not embed a projection string
-(`projection` is empty in `metadata.json`). `PotreeConverter --projection` exists if you need CRS-aware tools; not tried yet.
+## 4. Using the viewer
+
+The right-hand panel is the generic part: tick a dataset to load it (and untick to hide it), **zoom** to fly to it, choose **Colour by**
+(`rgba`, `elevation`, `intensity`, `classification`, `gps-time`, ...) and set the **point budget**. The address bar always holds a shareable
+`?pc=` link. The left sidebar is Potree's own (appearance, measurement, clipping). Errors are shown in plain words: an unknown id lists the
+registered ones; a bad URL shows the HTTP status.
+
+What has been checked: in headless Chromium (software WebGL) the page renders the real K158 dataset in true colour and by elevation, loads
+datasets by `?pc=` and `?url=`, toggles several datasets, applies a colour attribute to all of them and picks up a dataset added later
+(`tests/browser_check.py`, 20 checks). **Not yet checked:** mouse navigation, the measurement tools and the **zoom** button by a person, and speed
+on a real GPU. The viewer is the Potree **1.8.0** bundled with PotreeConverter 2.1.2.
+
+## 5. Check a dataset: `verify`
+
+```bash
+.venv/bin/python -m viz.ingest verify k158-2026-11-05      # ~3 min for K158; result is stored in the catalog
+```
+
+It decodes `octree.bin` and the source `.laz` and compares an order-independent checksum over every field of every point, with positions mapped onto
+the octree's integer grid. On K158: **all 108,174,739 points present exactly once, all 15 fields identical, positions bit-exact.** One known gap: the
+octree does not store scanner channel, scan direction flag and edge of flight line; `verify` reports their values (K158: constant 0, 1, 0 — nothing lost).
+The CRS name is copied to the catalog but not into the octree. **Use the `.laz` for analysis; the octree is a viewing copy.**
+
+## 6. Manage datasets
+
+```bash
+.venv/bin/python -m viz.ingest list                       # id, points, size, CRS, verify status
+.venv/bin/python -m viz.ingest remove <id> --yes          # deletes the octree and the entry, never the source .laz
+.venv/bin/python -m viz.ingest info                       # store location, what is installed
+```
+
+The store is `$VIZ_STORE` (default `/root/potree-store`) — **outside the repo**, and wiped when the Colab machine changes; re-run `add`.
 
 ---
 
-# Read the point cloud in Python
+# Read the `.laz` in Python
 
 ```python
 import laspy, numpy as np
@@ -129,39 +146,51 @@ with laspy.open(p) as f:
     print(h.version, h.point_format.id, f"{h.point_count:,}")   # 1.4  7  108,174,739
     sc, off = np.array(h.scales), np.array(h.offsets)
     for pts in f.chunk_iterator(5_000_000):                      # never load all 108 M points at once
-        x = np.asarray(pts.X) * sc[0] + off[0]                   # metres, EPSG:25832
+        x = np.asarray(pts.X) * sc[0] + off[0]                   # metres, ETRS89 / UTM 32N
         y = np.asarray(pts.Y) * sc[1] + off[1]
         z = np.asarray(pts.Z) * sc[2] + off[2]
-        # ... grid / accumulate here
 ```
 
-Uncompressed this file would be a ~3.9 GB LAS (36 bytes/point), so stream it in chunks. The same iterator drives
-`repair_las_bbox.py`.
+Unpacked, this file would be a ~3.9 GB LAS (36 bytes per point), so stream it in chunks.
 
 # Other viewers
 
 | Tool | Good for | Notes |
 |---|---|---|
-| **Potree** (this tutorial) | Browsing a whole cloud from a remote VM | Needs the Range server and a converted octree |
-| **CloudCompare** | Change between dates (M3C2), cleaning, measuring | Desktop app, runs on your machine; recommended by the challenge README |
-| **QGIS** (3D view) | Cloud + orthophoto + design surface together | Everything is EPSG:25832, so layers line up |
-| **FiftyOne** | Reviewing detections on orthophoto tiles; small 3D crops | FiftyOne 1.22.1 has **no LAS/LAZ reader** — convert crops to `.pcd`, and subtract an origin first (float32 at northing ≈ 5.88 M only resolves ~0.5 m) |
+| **`viz.ingest` + Potree** (this tutorial) | Browsing whole pointclouds from a remote VM, several dates side by side | Needs the one-off conversion |
+| **CloudCompare** | Change between dates (M3C2), cleaning, measuring | Desktop app; recommended by the challenge README |
+| **QGIS** (3D view) | Pointcloud + orthophoto + design surface together | Everything is EPSG:25832, so layers line up |
+| **FiftyOne** | Reviewing detections on orthophoto tiles; small 3D crops | v1.22.1 has **no LAS/LAZ reader**: convert crops to `.pcd` and subtract an origin first (float32 at northing ≈ 5.88 M resolves only ~0.5 m) |
 
----
+# Tests
+
+```bash
+.venv/bin/python -m pytest tests -q                       # 39 tests, ~22 s, synthetic .laz files, needs network once for the converter
+```
+
+Covers: id rules, header scan and normalisation, why normalisation exists (the unnormalised converter output is measurably off), add + verify on
+tight- and valid-header files, grid alignment with real-sized UTM offsets, sources never modified, duplicates and `--force`, failures leaving nothing
+behind, corruption detected by `verify`, CLI `list/remove/status/--detach`, and the server (200/206/416, 20 traversal and private-file probes, Host guard, no CORS by default).
+`tests/browser_check.py` is the headless-Chromium check; it needs `playwright` + Chromium in a **separate** venv (see its docstring).
 
 # Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| `ERROR ... encountered point outside bounding box` | The LAZ header box is slightly too tight (26–74 µm). `setup_potree.sh` fixes it automatically; manually: `python scripts/repair_las_bbox.py in.laz out.laz` |
-| `fatal error: print: No such file or directory` / `__debugbreak` / ambiguous `operator=` while compiling | PotreeConverter 2.1.5 doesn't build on this Linux VM. Use the prebuilt **2.1.2** Linux release (what the script does) |
-| `liblaszip.so: cannot open shared object file` | `export LD_LIBRARY_PATH=/root/potree/conv` (the script does this) |
-| `Permission denied` running `PotreeConverter` | `unzip` drops the executable bit: `chmod +x /root/potree/conv/PotreeConverter` |
-| `Address already in use` | Port 8080 belongs to Colab, 8081 to the orthophoto viewer — use 8090 or another free port |
-| Page opens but the cloud never appears | The server probably lacks Range support — run the self-test in step 3 and expect `206` |
-| `hf download` ignores some `--include` patterns | Repeat the flag: `--include "a/*" --include "b/*"` (with huggingface_hub 2.5.0 a second pattern after one flag is read as a filename) |
-| Everything is gone | Colab storage is wiped when the machine changes — redo steps 1–3 |
+| `error: dataset '<id>' already exists` | Use `--force` to replace it, or `--id` for a new name |
+| `error: not enough free disk space` | Needs about source size + 37 bytes × points + 1 GB; free space or point `--store` / `$VIZ_STORE` elsewhere |
+| `FAILED: verification failed (...)` | The dataset stays registered and is flagged **VERIFY FAILED**. Run `verify <id>` and read `detail.fields` to see which field differs |
+| `FAILED: not a LAS/LAZ file` | The file is not a LAS/LAZ (or is an unsupported variant); check with `laspy` |
+| Page says `Could not read ./data/catalog.json` | `serve` was started on a different `--store` than `add`, or nothing is registered yet |
+| Page loads but nothing shows | Tick the dataset; read the red text under its row (HTTP status, "not a Potree 2.0 octree", ...) |
+| `Address already in use` | Port 8080 is Colab's; pass `--port` |
+| `refusing to bind to 0.0.0.0` | By design (data terms). Forward the port instead of binding wider |
+| `status` shows `stale` | The job's process died without finishing; read its log, run `add` again with `--force` |
+| `hf download` ignores some patterns | Repeat `--include` for each pattern |
+| Everything is gone | Colab storage is wiped when the machine changes: redo steps 1–3 |
 
-# Rebuilding on a fresh VM
+# The old scripts
 
-Repeat steps 1–3. The conversion output and data are not kept in git; only the scripts are. Keep the scripts committed.
+`scripts/setup_potree.sh`, `repair_las_bbox.py` and `serve_range.py` were the first hand-made version. They produced the same viewer for one fixed file,
+shifted every position by 0.05 mm (half-step padding without the offset correction) and had a hard-coded dataset name. Everything they did is now done by
+`viz.ingest`; delete them once you no longer need them.

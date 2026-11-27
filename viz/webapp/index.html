@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pointcloud viewer</title>
+<link rel="stylesheet" type="text/css" href="./libs/potree/potree.css">
+<link rel="stylesheet" type="text/css" href="./libs/jquery-ui/jquery-ui.min.css">
+<link rel="stylesheet" type="text/css" href="./libs/openlayers3/ol.css">
+<link rel="stylesheet" type="text/css" href="./libs/spectrum/spectrum.css">
+<link rel="stylesheet" type="text/css" href="./libs/jstree/themes/mixed/style.css">
+<style>
+  #viz_panel { position: absolute; top: 12px; right: 12px; width: 310px; max-height: calc(100% - 24px); overflow-y: auto; z-index: 1000;
+               background: rgba(20, 22, 26, 0.88); color: #e8e8e8; font: 13px/1.4 system-ui, sans-serif; border-radius: 6px; padding: 10px 12px; }
+  #viz_panel h3 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  #viz_panel button { background: #394150; color: #e8e8e8; border: 0; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+  #viz_panel button:hover { background: #4b566a; }
+  #viz_panel input[type=text] { width: 190px; background: #12141a; color: #e8e8e8; border: 1px solid #394150; border-radius: 4px; padding: 3px 5px; }
+  #viz_panel select { max-width: 190px; }
+  #viz_list { list-style: none; margin: 4px 0 8px; padding: 0; }
+  #viz_list li { padding: 4px 0; border-bottom: 1px solid #2a2f3a; }
+  #viz_list .meta { display: block; color: #9aa4b5; font-size: 11px; margin-left: 22px; }
+  #viz_list .err { display: block; color: #ff8a80; font-size: 11px; margin-left: 22px; }
+  #viz_msg { color: #ffd479; margin: 4px 0; }
+  #viz_msg.error { color: #ff8a80; }
+  .viz_row { margin: 6px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<script src="./libs/jquery/jquery-3.1.1.min.js"></script>
+<script src="./libs/spectrum/spectrum.js"></script>
+<script src="./libs/jquery-ui/jquery-ui.min.js"></script>
+<script src="./libs/other/BinaryHeap.js"></script>
+<script src="./libs/tween/tween.min.js"></script>
+<script src="./libs/d3/d3.js"></script>
+<script src="./libs/proj4/proj4.js"></script>
+<script src="./libs/openlayers3/ol.js"></script>
+<script src="./libs/i18next/i18next.js"></script>
+<script src="./libs/jstree/jstree.js"></script>
+<script src="./libs/potree/potree.js"></script>
+<script src="./libs/plasio/js/laslaz.js"></script>
+
+<div class="potree_container" style="position: absolute; width: 100%; height: 100%; left: 0; top: 0;">
+  <div id="potree_render_area"></div>
+  <div id="potree_sidebar_container"></div>
+</div>
+
+<div id="viz_panel">
+  <h3><span>Datasets <span id="viz_count"></span></span><button id="viz_reload" title="Re-read catalog.json (new datasets appear without reloading the page)">reload list</button></h3>
+  <div id="viz_msg"></div>
+  <ul id="viz_list"></ul>
+  <div class="viz_row"><input type="text" id="viz_url" placeholder="path/to/metadata.json or its folder"><button id="viz_open">Open</button></div>
+  <div class="viz_row"><label>Colour by <select id="viz_attr"></select></label></div>
+  <div class="viz_row"><label>Point budget <input type="range" id="viz_budget" min="0.5" max="10" step="0.5" value="2"> <span id="viz_budget_val">2 M</span></label></div>
+</div>
+
+<script>
+"use strict";
+/* One page for every dataset. Nothing below names a dataset: they come from /data/catalog.json, ?pc=<id> (repeatable) or ?url=<path>/metadata.json (repeatable). */
+var DATA_BASE = "./data/";
+var params = new URLSearchParams(window.location.search);
+var catalog = [];                 // entries from catalog.json
+var loaded = new Map();           // key -> { pc, title, entry }
+var pending = new Map();          // key -> Promise (a load in flight)
+var rowErrors = new Map();        // key -> message
+var viewer = null;
+
+function el(id) { return document.getElementById(id); }
+function setMsg(text, isError) { var m = el("viz_msg"); m.textContent = text || ""; m.className = isError ? "error" : ""; }
+function fmtPoints(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + " M pts" : n >= 1e3 ? (n / 1e3).toFixed(0) + " k pts" : n + " pts"; }
+function absUrl(rel) { return new URL(rel, window.location.href).href; }
+function metadataUrlFor(path) { return /metadata\.json$/.test(path) ? path : path.replace(/\/+$/, "") + "/metadata.json"; }
+
+/* ---------- viewer ---------- */
+try {
+  viewer = new Potree.Viewer(el("potree_render_area"));
+} catch (e) {
+  setMsg("Cannot start the 3D viewer (is WebGL available in this browser?): " + e.message, true);
+}
+if (viewer) {
+  viewer.setEDLEnabled(true);
+  viewer.setFOV(60);
+  viewer.setPointBudget(2 * 1000 * 1000);
+  viewer.loadSettingsFromURL();
+  viewer.setDescription("");
+  viewer.loadGUI(function () {
+    viewer.setLanguage("en");
+    $("#menu_appearance").next().show();
+    $("#menu_tools").next().show();
+    $("#menu_clipping").next().show();
+    viewer.toggleSidebar();
+  });
+}
+
+/* ---------- loading one dataset ---------- */
+async function fetchMetadata(metaUrl) {
+  var resp;
+  try { resp = await fetch(metaUrl, { cache: "no-store" }); }
+  catch (e) { throw new Error("cannot reach " + metaUrl + " (" + e.message + ")"); }
+  if (!resp.ok) throw new Error("HTTP " + resp.status + " for " + metaUrl);
+  var meta;
+  try { meta = await resp.json(); } catch (e) { throw new Error(metaUrl + " is not valid JSON"); }
+  if (!meta || !meta.boundingBox || !meta.attributes || !String(meta.version || "").startsWith("2.")) {
+    throw new Error(metaUrl + " is not a Potree 2.0 octree (needs version 2.x, boundingBox and attributes)");
+  }
+  return meta;
+}
+
+function loadDataset(key, metaUrl, title, entry) {
+  if (loaded.has(key)) return Promise.resolve(loaded.get(key));
+  if (pending.has(key)) return pending.get(key);
+  rowErrors.delete(key);
+  var p = (async function () {
+    await fetchMetadata(metaUrl);   // Potree itself only logs to the console when this fails, so check first
+    var pc = await new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error("timed out opening " + metaUrl)); }, 60000);
+      Potree.loadPointCloud(metaUrl, title, function (e) { clearTimeout(timer); resolve(e.pointcloud); });
+    });
+    var mat = pc.material;
+    mat.size = 1;
+    mat.pointSizeType = Potree.PointSizeType.ADAPTIVE;
+    mat.shape = Potree.PointShape.SQUARE;
+    var wanted = el("viz_attr").value;
+    if (wanted && hasAttribute(pc, wanted)) mat.activeAttributeName = wanted;
+    viewer.scene.addPointCloud(pc);
+    var rec = { pc: pc, title: title, entry: entry || null };
+    loaded.set(key, rec);
+    return rec;
+  })().then(function (rec) { pending.delete(key); refreshAttributes(); render(); syncUrl(); return rec; },
+            function (err) { pending.delete(key); rowErrors.set(key, err.message); render(); throw err; });
+  pending.set(key, p);
+  render();
+  return p;
+}
+
+function hasAttribute(pc, name) {
+  if (name === "elevation") return true;
+  try { return pc.getAttributes().attributes.some(function (a) { return a.name === name; }); } catch (e) { return false; }
+}
+
+/* ---------- panel ---------- */
+function toggle(key, on) {
+  var rec = loaded.get(key);
+  if (rec) { rec.pc.visible = on; syncUrl(); render(); return; }
+  if (!on) return;
+  var entry = catalog.find(function (d) { return d.id === key; });
+  if (!entry) return;
+  loadDataset(key, absUrl(DATA_BASE + entry.path), entry.title || entry.id, entry)
+    .then(function (rec) { if (loaded.size === 1) viewer.fitToScreen(); }).catch(function () {});
+}
+
+function render() {
+  var ul = el("viz_list");
+  ul.textContent = "";
+  var keys = catalog.map(function (d) { return d.id; });
+  loaded.forEach(function (rec, key) { if (keys.indexOf(key) < 0) keys.push(key); });   // ?url= datasets that are not in the catalog
+  keys.forEach(function (key) {
+    var entry = catalog.find(function (d) { return d.id === key; });
+    var rec = loaded.get(key);
+    var li = document.createElement("li");
+    var label = document.createElement("label");
+    var cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!rec && rec.pc.visible;
+    cb.disabled = pending.has(key);
+    cb.addEventListener("change", function () { toggle(key, cb.checked); });
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(" " + (entry ? (entry.title || entry.id) : (rec ? rec.title : key))));
+    li.appendChild(label);
+    if (rec) {
+      var z = document.createElement("button");
+      z.textContent = "zoom";
+      z.style.marginLeft = "6px";
+      z.addEventListener("click", function () { try { viewer.zoomTo(rec.pc, 1.0, 400); } catch (e) { viewer.fitToScreen(); } });
+      li.appendChild(z);
+    }
+    var bits = [];
+    if (entry) {
+      bits.push(fmtPoints(entry.points || 0));
+      if (entry.crs) bits.push(entry.crs);
+      var vs = entry.verify && entry.verify.status;
+      bits.push(vs === "pass" ? "verified" : vs === "fail" ? "VERIFY FAILED" : "not verified");
+    } else { bits.push("opened by URL"); }
+    if (pending.has(key)) bits.push("loading...");
+    var meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = bits.join(" · ");
+    li.appendChild(meta);
+    if (rowErrors.has(key)) {
+      var er = document.createElement("span");
+      er.className = "err";
+      er.textContent = rowErrors.get(key);
+      li.appendChild(er);
+    }
+    ul.appendChild(li);
+  });
+  el("viz_count").textContent = "(" + catalog.length + " registered)";
+}
+
+function refreshAttributes() {
+  var sel = el("viz_attr"), current = sel.value, names = [];
+  loaded.forEach(function (rec) {
+    try {
+      rec.pc.getAttributes().attributes.forEach(function (a) {
+        if (a.name !== "position" && a.name !== "POSITION_CARTESIAN" && names.indexOf(a.name) < 0) names.push(a.name);
+      });
+    } catch (e) {}
+  });
+  if (names.indexOf("elevation") < 0) names.push("elevation");
+  sel.textContent = "";
+  names.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+  sel.value = names.indexOf(current) >= 0 ? current : (names.indexOf("rgba") >= 0 ? "rgba" : names[0]);
+}
+
+function syncUrl() {   // keep the address bar shareable: ?pc=<id>... for visible registered datasets, ?url=... for the others
+  var p = new URLSearchParams(window.location.search);
+  p.delete("pc"); p.delete("url");
+  loaded.forEach(function (rec, key) {
+    if (!rec.pc.visible) return;
+    if (rec.entry) p.append("pc", key); else p.append("url", key.replace(/^url:/, ""));
+  });
+  var q = p.toString();
+  window.history.replaceState(null, "", window.location.pathname + (q ? "?" + q : ""));
+}
+
+/* ---------- catalog ---------- */
+async function loadCatalog() {
+  try {
+    var resp = await fetch(DATA_BASE + "catalog.json", { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    var data = await resp.json();
+    catalog = Array.isArray(data.datasets) ? data.datasets : [];
+    if (catalog.length === 0) setMsg("No datasets yet. Add one with:  python -m viz.ingest add <file.laz>");
+    else setMsg("");
+  } catch (e) {
+    catalog = [];
+    setMsg("Could not read " + DATA_BASE + "catalog.json (" + e.message + "). You can still open an octree by URL.", true);
+  }
+  render();
+}
+
+async function openFromUrlParams() {
+  var ids = params.getAll("pc"), urls = params.getAll("url"), todo = [];
+  ids.forEach(function (id) {
+    var entry = catalog.find(function (d) { return d.id === id; });
+    if (!entry) { rowErrors.set(id, "unknown dataset id"); setMsg("Unknown dataset id '" + id + "'. Registered: " + (catalog.map(function (d) { return d.id; }).join(", ") || "none"), true); return; }
+    todo.push(loadDataset(id, absUrl(DATA_BASE + entry.path), entry.title || entry.id, entry));
+  });
+  urls.forEach(function (u) { todo.push(openUrl(u)); });
+  if (!ids.length && !urls.length && catalog.length === 1) {
+    var only = catalog[0];
+    todo.push(loadDataset(only.id, absUrl(DATA_BASE + only.path), only.title || only.id, only));
+  }
+  if (todo.length) {
+    await Promise.all(todo.map(function (p) { return p.catch(function () {}); }));
+    if (loaded.size) viewer.fitToScreen();
+  }
+}
+
+function openUrl(u) {
+  var metaUrl = absUrl(metadataUrlFor(u.trim()));
+  var registered = catalog.find(function (d) { return absUrl(DATA_BASE + d.path) === metaUrl; });
+  if (registered) return loadDataset(registered.id, metaUrl, registered.title || registered.id, registered);   // same dataset as a catalog entry: one row, not two
+  var key = "url:" + u.trim();
+  var title = metaUrl.split("/").slice(-2, -1)[0] || metaUrl;
+  return loadDataset(key, metaUrl, title, null).then(function (rec) { return rec; }, function (err) { setMsg(err.message, true); throw err; });
+}
+
+el("viz_reload").addEventListener("click", loadCatalog);
+el("viz_open").addEventListener("click", function () {
+  var u = el("viz_url").value;
+  if (u.trim()) openUrl(u).then(function () { if (loaded.size === 1) viewer.fitToScreen(); }).catch(function () {});
+});
+el("viz_url").addEventListener("keydown", function (e) { if (e.key === "Enter") el("viz_open").click(); });
+el("viz_attr").addEventListener("change", function () {
+  var name = el("viz_attr").value;
+  loaded.forEach(function (rec) { if (hasAttribute(rec.pc, name)) rec.pc.material.activeAttributeName = name; });
+});
+el("viz_budget").addEventListener("input", function () {
+  var m = parseFloat(el("viz_budget").value);
+  el("viz_budget_val").textContent = m + " M";
+  if (viewer) viewer.setPointBudget(m * 1000 * 1000);
+});
+
+if (viewer) loadCatalog().then(openFromUrlParams);
+</script>
+</body>
+</html>

@@ -47,7 +47,7 @@ hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackat
 ### Point clouds (checked on 2026-11-05 file only)
 - LAS 1.4, point format 7 (XYZ, RGB 16-bit, GPS time, intensity, return info, classification); LAZ-compressed.
 - 108,174,739 points. Header X 389,098–391,740, Y 5,881,754–5,884,564, **Z −12.9…74.9 m → contains outliers; filter before using min/max.**
-- **The header bounding box is slightly too tight** (all six bounds off by 26–74 µm, scale 0.0001) — PotreeConverter aborts on it. See §5.1. The other two clouds are **(unverified)** but probably the same.
+- **The header bounding box does not contain every point** — its max sides sit below the data by 1.1 µm (X) and 24.1 µm (Y); PotreeConverter aborts on it. See §5.1. The other two `.laz` files are **(unverified)** but may have the same problem.
 - CRS in the file is the horizontal EPSG:25832 only — **no vertical datum is declared**.
 - The first 2 M points read were all classification 2 (ground); classification across the whole file is **not yet checked**.
 - Memory: XYZ as float64 alone is ~2.6 GB for 108 M points; the VM has ~13 GB RAM. Stream in chunks (`laspy` chunked reads, PDAL) rather than loading everything.
@@ -71,7 +71,8 @@ LandXML 1.2, exported from RIB Civil CAD 27.2. Each file holds a main TIN surfac
 - **Repo:** `/root/project-raven` (GitHub `Amjad-MA5/project-raven`; `data/`, `.venv/`, `__pycache__/` are git-ignored). `.venv` has rasterio 1.5.2, laspy 2.7.0 (+ lazrs), pyproj 3.8.0, numpy 2.5.5, huggingface-hub. GDAL CLI tools are in `/usr/bin`.
 - **Gotchas:** port **8080 is already taken** by Colab's own app — use another port (8081 is used for the orthophoto viewer). Remote commands are capped at 60 s per call; run long jobs detached and poll.
 - **Scripts:**
-  - `scripts/serve_range.py` — static server with HTTP Range + CORS; usage `serve_range.py DIR PORT BIND`. **(checked)** returns 206 for slice, suffix and open-ended ranges, 200 for full files, 416 out of range. Needed for Potree data and GeoTIFF streaming; plain `python -m http.server` ignores Range (answers 200).
+  - **`viz/` (preferred, 2026-11-27):** `python -m viz.ingest ...` plus the generic viewer `viz/webapp/index.html`; see §5.5. It supersedes the three scripts below, which are kept, not deleted.
+  - *(superseded by `viz.ingest serve`)* `scripts/serve_range.py` — static server with HTTP Range + CORS; usage `serve_range.py DIR PORT BIND`. **(checked)** returns 206 for slice, suffix and open-ended ranges, 200 for full files, 416 out of range. Needed for Potree data and GeoTIFF streaming; plain `python -m http.server` ignores Range (answers 200).
   - `scripts/setup_potree.sh` — fetches the prebuilt PotreeConverter 2.1.2, downloads the 2026-11-05 cloud, repairs its header box, converts it and generates the viewer page (`-p`) into `/root/potree/site`. **(checked)** end to end on 2026-11-27: 108,174,739 points, site 3.8 GB, about 7 min on 2 CPUs; the page, its 17 JS/CSS files and ranged reads of `octree.bin` all return 200/206 over HTTP. Name is hard-coded to the 2026-11-05 cloud. Step-by-step: `README.md`.
   - `scripts/repair_las_bbox.py` — writes a copy of a LAS/LAZ with a correct header bounding box (see §5.1). The source file is never modified.
   - `serve_orthophoto.sh` — rebuilds and serves a browser viewer for the orthophoto (OpenLayers + geotiff.js, pinned versions) on 127.0.0.1:8081. Currently lives in `/root/ortho_work/` on the VM and as a saved artifact; **not yet committed to the repo**.
@@ -84,13 +85,20 @@ Goal of that session: view the 2026-11-05 point cloud in a browser (Potree) from
 is built and served; **(unverified)** a human has not yet confirmed it renders correctly in a browser.
 
 ### 5.1 Data facts
-- **(checked)** Header bounding box of `K158_2026-11-05.laz` is slightly too tight: the six bounds differ from the true extents by 26–74 µm
-  (points are stored with scale 0.0001). `PotreeConverter` refuses such files ("encountered point outside bounding box"). Fix: `scripts/repair_las_bbox.py`
-  streams all points, computes true extents, pads by half a scale unit and writes a **copy** (the downloaded file stays byte-identical).
-  Point count after the pass matched the header: 108,174,739.
+- **(checked)** The header bounding box of `K158_2026-11-05.laz` does not contain every point: its max sides sit below the data by 1.1 µm (X) and 24.1 µm (Y), the min sides are looser by 1.2 µm and 24.1 µm, Z is exact (points are stored with scale 0.0001). `PotreeConverter` refuses such files ("encountered point outside bounding box"). `viz.ingest` (earlier `scripts/repair_las_bbox.py`) streams all points, computes the true extents, pads by half a scale unit and writes a **copy** (the downloaded file stays byte-identical). Point count after the pass matched the header: 108,174,739. *(Earlier notes said "all six bounds off by 26–74 µm": that was the distance to the padded box, not the header's error.)*
 - **(checked)** Size when unpacked: LAS 1.4, point format 7, 36 B/point → 3,894,292,499 B (3.894 GB), 4.03× the 965 MB LAZ. Potree's `octree.bin` is exactly 37 B/point =
   4,002,465,343 B (uncompressed encoding; Brotli encoding not tried). Converter peak RAM ≈ 2.7 GB.
 - **(checked)** `metadata.json` has an empty `projection`. The converter has a `--projection` option; its use is **(unverified)**.
+
+- **(checked 2026-11-27)** Octree vs the original `.laz`, compared as an order-independent checksum over every field of every point
+  (`/root/potree/verify_octree.py` and `verify_followup.py`, about 3 min each on 2 CPUs). All 108,174,739 points are present exactly once, and
+  intensity, return number, number of returns, classification, user data, scan angle, point source ID, GPS time (bit-exact doubles) and RGB are identical. Three caveats:
+  1. **Positions are shifted by a uniform −0.05 mm on X, Y and Z.** `repair_las_bbox.py` pads the box by *half* a scale step, which puts the octree's integer grid half a step
+     off the source's, and the converter floors. Distances, areas and volumes are unaffected; absolute coordinates move by 0.05 mm. **Fixed in `viz.ingest` (§5.5):** half-step padding plus a half-step correction of `offset` in `metadata.json` makes positions bit-exact (verified on all 108,174,739 points). Padding by a *whole* step is not the fix: it puts the minimum back on the grid and the converter then rounds about half the points one step (0.1 mm) down (measured).
+  2. The octree's "classification flags" byte holds only the four class flags (synthetic, key point, withheld, overlap). Scanner channel, scan direction flag and edge of flight line are
+     **not stored**. In this `.laz` they are constant (0, 1 and 0 for every point), so nothing is lost here; it could matter for other files.
+  3. The CRS is not carried over (`projection` is empty).
+  Use the `.laz`, not `octree.bin`, as the source of truth for analysis; the octree is a viewing copy.
 
 ### 5.2 Tooling facts
 - **(checked)** **PotreeConverter 2.1.5 does not build on this VM** (Ubuntu 24.04): it needs `<print>` (C++23, g++ ≥ 14; g++-14 14.2 installs from apt), and then still fails in
@@ -111,10 +119,35 @@ is built and served; **(unverified)** a human has not yet confirmed it renders c
 - Confirm a server by **HTTP behaviour** (200 page, 206 on a ranged read), not by process presence.
 - Never repair or edit downloaded originals; repair a copy.
 - Long jobs: start detached (`nohup … &`), poll the log; the notes in §4 say remote calls are capped at about 60 s.
-- The wipe-on-switch VM means scripts only survive if committed. At the time of writing `scripts/`, `.gitignore` and this file are **uncommitted** on branch `vaish/data`.
+- The wipe-on-switch VM means files only survive if committed **and pushed**. `scripts/`, `.gitignore`, `README.md` and `AGENT.md` went into commit `81305d3` on branch `vaish/data`; `viz/`, `tests/` and the later edits to `README.md` / `AGENT.md` were **not yet committed** when this was written.
+- `pgrep -f` / `pkill -f` self-match again: even a bracket pattern like `[b]rowser_check.py` matches when the same text appears elsewhere in the same command line (a `pkill` killed its own shell this way a second time). List processes with `ps` and filter in Python, or use pid files.
+- Browsers normalise `..` out of a URL before sending it, so path-traversal tests need raw requests (`http.client`), not a browser.
+- Tool output is capped at about 64 KB: pull binary files in chunks (`dd ... | base64`), not in one go.
+- Float noise: offsets near a northing of 5.9 million resolve only about 1 nm (≈1e-5 steps). A check that an offset is a whole number of steps needs a tolerance around 1e-3 steps; a first version used 1e-6 and failed only on the real file (round-number test offsets hid it), so the tests now include real-sized offsets.
 
 ### 5.4 Open items
-1. Open the Potree page in a browser and confirm: cloud draws, colours, measurement tool coordinates (UTM metres?), then add a screenshot to `README.md`.
-2. Generalise `setup_potree.sh` to the 2025-01-22 and 2026-01-15 clouds (name is hard-coded) and check whether their headers need the same repair; then view two dates side by side.
-3. Decide whether to embed a projection in the Potree metadata (`--projection`) and whether to try Brotli encoding to shrink the 3.8 GB site.
-4. Commit `scripts/`, `.gitignore`, `README.md`, `AGENT.md` (not `data/`).
+1. A person has not used the viewer yet: mouse navigation, the measurement tools, the **zoom** button and speed on a real GPU are untested (only scripted checks in headless Chromium so far).
+2. `viz.ingest add` the 2025-01-22 and 2026-01-15 `.laz` files (their headers are unverified), then compare dates with `/?pc=<id>&pc=<id>`.
+3. `--encoding BROTLI` would shrink the 4.0 GB octree; untried (`verify` skips such datasets).
+4. Commit `viz/`, `tests/` and the doc changes (not `data/`, not the store). Screenshots of the real pointcloud are derived from partner data: keep them out of the repo.
+5. Delete the superseded `scripts/` when nobody needs them.
+
+### 5.5 `viz/` ingestion tool and generic viewer (built 2026-11-27)
+- **What.** `python -m viz.ingest {add,list,remove,status,verify,serve,info}` converts a `.laz` into a Potree 2.0 octree once and registers it in `catalog.json`
+  (store `$VIZ_STORE`, default `/root/potree-store`, outside git). `viz/webapp/index.html` is the only page: it reads the catalog on every load, so a new dataset needs no HTML change.
+  Contracts: `viz/README.md`. Tutorial: `README.md`. Tests: `tests/` (`pytest`, 39 tests).
+- **Design decisions (checked).**
+  1. The header is *always* normalised (temporary copy, box = true extent ± ½ step) and `offset` in `metadata.json` is then corrected by ½ step. Measured on a synthetic file with a perfectly valid header:
+     without normalisation the converter rounded 99,814 of 200,000 X values (99,609 of Y, 37,587 of Z) one step (0.1 mm) lower; with ½-step padding the rounding is deterministic and the offset correction gives
+     `octree integer = source integer − minimum integer` exactly.
+  2. Converter pinned to PotreeConverter 2.1.2 (official prebuilt, SHA-256 checked). The viewer is the Potree **1.8.0** bundled with it.
+  3. Server: only `catalog.json` and `datasets/<id>/{metadata.json,hierarchy.bin,octree.bin}` are served (not `source.json`, which holds the source's absolute path); loopback only; Host-header check; no CORS unless `--cors`.
+  4. Potree has no remove call: the checkbox flips `visible` (its update loops skip invisible pointclouds) and loads on first tick.
+- **Results (checked, 2026-11-27).** 39 tests pass in about 22 s. Real run on `K158_2026-11-05.laz` (2 CPUs): ingest 374 s (scan 87 s, convert 276 s, peak 2.3 GB RAM), octree 4.00 GB;
+  `verify` 178 s: **all 108,174,739 points present once, 15 of 15 fields identical, positions bit-exact** (octree integer = source integer − (3700, 3299, 1400)).
+  Browser: headless Chromium 159 with SwiftShader (software WebGL 2), 20 of 20 checks (open by `?pc` and `?url`, unknown-id and bad-URL messages, several datasets, live catalog reload, colour attributes, pixels drawn).
+- **Bugs the real run and the tests found.** (a) `verify` first reported **fail** on the real file: its grid-alignment tolerance was below float64 resolution at a northing of 5.9 million (see §5.3); fixed with a regression test.
+  (b) default ids kept underscores; (c) `octree_bytes` counted the whole directory; (d) Ctrl-C was turned into an error. All fixed.
+- **CRS.** The file's CRS reads "ETRS89 / UTM zone 32N", but pyproj cannot match its WKT to EPSG:25832 (`to_epsg()` is `None` even at confidence 20), so the catalog stores the name. The challenge README states EPSG:25832.
+- **Environment notes.** Headless Chromium and Playwright live in `/root/browser-venv` (separate from the project venv); launch args `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
+  Ports seen: 8080 Colab, 8081 orthophoto viewer, 8090 default for `serve` (the hand-made site also used it), 8091/8092 used by the checks.
