@@ -1,0 +1,29 @@
+{
+ "shaft_8m": [
+  [
+   "a manhole cover",
+   0.1,
+   2.91
+  ],
+  [
+   "a manhole cover",
+   0.14,
+   0.85
+  ]
+ ],
+ "island_cover_8m": [
+  [
+   "a manhole cover",
+   0.17,
+   0.89
+  ],
+  [
+   "a storm drain grate",
+   0.16,
+   1.18
+  ]
+ ],
+ "island_cover2_8m": [],
+ "road_empty_8m": [],
+ "junction_S_8m": []
+}

@@ -1,0 +1,116 @@
+{
+ "2025-01-22": {
+  "EP": {
+   "covered_design_area_m2": 177627.25,
+   "design_area_m2": 179285.75,
+   "median_m": -0.6332437992095947,
+   "p10_p90_m": [
+    -6.121808433532715,
+    0.8105270624160772
+   ],
+   "frac_within_5cm": 0.02896937266100781,
+   "frac_within_10cm": 0.058838100572969516,
+   "frac_below_design_gt10cm": 0.6753003832463769,
+   "frac_above_design_gt10cm": 0.26586151618065357,
+   "volume_below_design_m3": 313739.78125,
+   "volume_above_design_m3": 43242.8203125
+  },
+  "OKD": {
+   "covered_design_area_m2": 70505.25,
+   "design_area_m2": 71146.75,
+   "median_m": -1.1322976350784302,
+   "p10_p90_m": [
+    -7.015542984008789,
+    0.147627592086792
+   ],
+   "frac_within_5cm": 0.026955439488548723,
+   "frac_within_10cm": 0.04931547650706862,
+   "frac_below_design_gt10cm": 0.8405260601160907,
+   "frac_above_design_gt10cm": 0.11015846337684074,
+   "volume_below_design_m3": 159490.953125,
+   "volume_above_design_m3": 7256.361328125
+  }
+ },
+ "2026-01-15": {
+  "EP": {
+   "covered_design_area_m2": 178259.0,
+   "design_area_m2": 179285.75,
+   "median_m": 0.0009136199951171875,
+   "p10_p90_m": [
+    -3.299268364906311,
+    0.7832507491111755
+   ],
+   "frac_within_5cm": 0.07594847945966263,
+   "frac_within_10cm": 0.12431349889767136,
+   "frac_below_design_gt10cm": 0.4429075109812127,
+   "frac_above_design_gt10cm": 0.4327789901211159,
+   "volume_below_design_m3": 145461.90625,
+   "volume_above_design_m3": 60609.65625
+  },
+  "OKD": {
+   "covered_design_area_m2": 70596.0,
+   "design_area_m2": 71146.75,
+   "median_m": -0.37806612253189087,
+   "p10_p90_m": [
+    -3.9152453184127807,
+    0.08026542663574221
+   ],
+   "frac_within_5cm": 0.13818063346365234,
+   "frac_within_10cm": 0.19122188225961811,
+   "frac_below_design_gt10cm": 0.7175016998130206,
+   "frac_above_design_gt10cm": 0.09127641792736133,
+   "volume_below_design_m3": 83413.3125,
+   "volume_above_design_m3": 10983.4736328125
+  }
+ },
+ "2026-11-05": {
+  "EP": {
+   "covered_design_area_m2": 178975.0,
+   "design_area_m2": 179285.75,
+   "median_m": 0.3885822296142578,
+   "p10_p90_m": [
+    -0.07064673900604246,
+    0.6756508409976955
+   ],
+   "frac_within_5cm": 0.038526330493085625,
+   "frac_within_10cm": 0.0661754434976952,
+   "frac_below_design_gt10cm": 0.09582762955720073,
+   "frac_above_design_gt10cm": 0.8379969269451041,
+   "volume_below_design_m3": 17035.55859375,
+   "volume_above_design_m3": 81808.9765625
+  },
+  "OKD": {
+   "covered_design_area_m2": 70854.25,
+   "design_area_m2": 71146.75,
+   "median_m": -0.02365255355834961,
+   "p10_p90_m": [
+    -0.44817290306091306,
+    0.02583398818969726
+   ],
+   "frac_within_5cm": 0.6812894074808498,
+   "frac_within_10cm": 0.7822925230314343,
+   "frac_below_design_gt10cm": 0.15246438992720973,
+   "frac_above_design_gt10cm": 0.06524308704135602,
+   "volume_below_design_m3": 9251.529296875,
+   "volume_above_design_m3": 8354.2626953125
+  }
+ },
+ "change_2025-01-22->2026-01-15_in_EP": {
+  "area_m2": 176810.25,
+  "fill_m3": 204049.65625,
+  "cut_m3": 16702.505859375,
+  "net_m3": 187404.78125
+ },
+ "change_2025-01-22->2026-11-05_in_EP": {
+  "area_m2": 177321.0,
+  "fill_m3": 354208.9375,
+  "cut_m3": 19105.732421875,
+  "net_m3": 335089.78125
+ },
+ "change_2026-01-15->2026-11-05_in_EP": {
+  "area_m2": 177957.5,
+  "fill_m3": 169399.84375,
+  "cut_m3": 20906.46484375,
+  "net_m3": 148437.0
+ }
+}

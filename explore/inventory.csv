@@ -1,0 +1,8 @@
+path,name,ext,size_bytes,size_gb,type,date
+data/raw/challenges/eyes-in-the-sky/README.md,README.md,.md,3184,0.0,doc,
+data/raw/challenges/eyes-in-the-sky/design/K158N-DGM-EP-V31.xml,K158N-DGM-EP-V31.xml,.xml,11749965,0.012,vector/landxml,design
+data/raw/challenges/eyes-in-the-sky/design/K158N-DGM-OKD-V2.xml,K158N-DGM-OKD-V2.xml,.xml,1807284,0.002,vector/landxml,design
+data/raw/challenges/eyes-in-the-sky/pointclouds/K158_2025-01-22.laz,K158_2025-01-22.laz,.laz,1217071509,1.217,pointcloud,2025-01-22
+data/raw/challenges/eyes-in-the-sky/pointclouds/K158_2026-01-15.laz,K158_2026-01-15.laz,.laz,1101998383,1.102,pointcloud,2026-01-15
+data/raw/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz,K158_2026-11-05.laz,.laz,965143013,0.965,pointcloud,2026-11-05
+data/raw/challenges/eyes-in-the-sky/preview_2026-11-05.jpg,preview_2026-11-05.jpg,.jpg,203022,0.0,image,2026-11-05

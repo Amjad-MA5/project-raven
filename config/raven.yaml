@@ -1,0 +1,72 @@
+# Project Raven – P1 height-vs-design engine configuration.
+# Paths are relative to the repo root. Assumption IDs refer to ASSUMPTIONS.md.
+
+project: "K158 relocation (24-0698)"
+crs: "EPSG:25832"                     # A2
+
+paths:
+  raw: data/raw/challenges/eyes-in-the-sky
+  derived: data/derived               # cached grids (gitignored)
+  outputs: outputs                    # run outputs (gitignored)
+
+flights:                              # chronological; intervals are consecutive pairs (B3)
+  - date: "2025-01-22"
+    pointcloud: pointclouds/K158_2025-01-22.laz
+  - date: "2026-01-15"
+    pointcloud: pointclouds/K158_2026-01-15.laz
+  - date: "2026-11-05"
+    pointcloud: pointclouds/K158_2026-11-05.laz
+    orthophoto: orthophotos/K158_2026-11-05.tif
+
+design:
+  subgrade: design/K158N-DGM-EP-V31.xml      # EP = top of earthworks (D1)
+  finished: design/K158N-DGM-OKD-V2.xml      # OKD = top of asphalt (D1)
+
+grid:                                  # common grid for every flight (A4)
+  res: 0.5
+  xmin: 389098.0
+  ymax: 5884564.0
+  width_m: 2642.0
+  height_m: 2810.0
+
+layers:
+  stack:                               # top-down from OKD; "rest" fills down to EP (L1, L2)
+    - name: asphalt
+      thickness: 0.29                  # L1 – ASSUMED from the 2026-01-15 gravel-top peak; replace with Bunte's build-up
+      density_t_m3: 2.45               # L3
+    - name: unbound_base
+      thickness: rest
+  finished_tolerance: 0.05             # z >= OKD - this = finished (L4 – the ~2 cm question)
+  layer_top_tolerance: 0.03            # a layer counts as completed when its top is reached within this
+  above_design_margin: 0.10            # z > design top + this = above design (stockpile / preload / structure)
+
+sides:                                 # design area outside the paved road (slopes, shoulders, ditches)
+  topsoil_thickness: 0.30              # finished surface ≈ EP + topsoil (M4, assumption)
+
+masks:
+  roughness_max: 0.15                  # slope-corrected max-min height per cell above this = vehicle/vegetation (M1)
+  fill_max_distance_m: 5.0             # do not fill masked cells further than this from real data
+  tall_object_min_height_m: 2.5        # trees, posts, trucks: higher than this above the local ground ...
+  tall_object_max_width_m: 10.0        # ... and narrower than this (wider = embankment / stockpile, kept)
+  bridge_design_jump_m: 3.0            # design height jump in 3 m window marks a bridge (D4)
+  bridge_asbuilt_above_m: 4.0          # last flight > this above the road design = deck over the road (D4)
+  bridge_buffer_m: 3.0
+
+alignment:                             # A3
+  stable_buffer_m: 25.0                # stable reference = outside design area + this buffer
+  hard_roughness_max: 0.08
+  hard_slope_max: 0.05
+  max_abs_dz: 0.3
+  residual_sigma_m: 0.01               # systematic uncertainty kept after bias correction
+
+flags:
+  outside_design:                      # D3
+    buffer_m: 10.0
+    min_abs_dz: 0.20
+    min_zone_m2: 500
+  above_design:                        # M2
+    margin_m: 0.30                     # material higher than design finished surface + margin
+    min_zone_m2: 50
+
+uncertainty:
+  layer_thickness_delta_m: 0.03        # report asphalt volume at thickness ± this (L1 sensitivity)

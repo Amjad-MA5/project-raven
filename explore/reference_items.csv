@@ -1,0 +1,12 @@
+status,item_de,item_en,unit,measurable_from,method_sketch,difficulty_1to5,value,notes
+HYPOTHESIS - reference not yet received,Bodenaushub / Bodenabtrag,Earth excavation (cut),m3,point clouds (3 dates) + design EP,DSM(B)-DSM(A) inside EP boundary; cut part,2,high,flights aligned to ~2-3 cm; mask machines/stockpiles
+HYPOTHESIS - reference not yet received,Bodeneinbau / Dammschüttung,Embankment fill,m3,point clouds + design EP,DSM(B)-DSM(A) fill part; or EP - DSM(2025) for design total,2,high,interchange ramps +2..+10 m; raw net fill ~187k m3 (01/25->01/26) and ~148k m3 (01/26->11/26) incl. pavement
+HYPOTHESIS - reference not yet received,Planum herstellen,Formation level (subgrade) prepared,m2,point clouds vs design EP,area where |DSM-EP|<tol,2,medium,EP = Erdplanum (to confirm)
+HYPOTHESIS - reference not yet received,Asphalttrag-/binder-/deckschicht,Asphalt layers (base/binder/surface),m2 or t,point clouds vs design OKD + ortho colour,area where |DSM-OKD|<5 cm (68% of OKD on 2026-11-05),2,high,layer split needs thickness; OKD-EP = 50 cm total structure
+HYPOTHESIS - reference not yet received,Frostschutz-/Schottertragschicht,Unbound base course,m2 / m3,point clouds between EP and OKD + ortho (gravel texture),thickness = DSM - EP where not paved,3,medium,visible gravel sections in 11/2026
+HYPOTHESIS - reference not yet received,Bordstein setzen,Curbs,m,ortho (edge) + DSM step 8-12 cm,segment curb line -> polyline length,3,medium,curbs mainly at islands/ramps; step clearly visible above ~1 cm noise
+HYPOTHESIS - reference not yet received,Schacht / Schachtabdeckung,Manholes / covers,pcs,ortho detection (2.5 cm),tile 640 px; YOLO fine-tuned; zero-shot as pre-labeller,3,medium,very few instances seen; open shafts without lid exist
+HYPOTHESIS - reference not yet received,Straßenablauf,Road gullies,pcs,ortho detection,as above,4,low-medium,rural road drains to verges/ditches; none found in browse
+HYPOTHESIS - reference not yet received,Mulden / Gräben,Ditches / swales,m / m3,DSM + design breaklines,profile along breaklines,3,medium,ditches visible along new road
+HYPOTHESIS - reference not yet received,Oberboden andecken / Böschung,Topsoil on slopes,m2,ortho (vegetation) + DSM slope,classify slope areas brown vs green,3,low-medium,
+HYPOTHESIS - reference not yet received,Markierung,Road markings,m / m2,ortho (white paint),threshold + skeleton,2,low,new road not yet marked in 11/2026

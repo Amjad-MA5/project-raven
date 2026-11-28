@@ -1,0 +1,170 @@
+[
+  {
+    "file": "K158N-DGM-EP-V31.xml",
+    "root_attrs": {
+      "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.landxml.org/schema/LandXML-1.2 http://www.landxml.org/schema/LandXML-1.2/LandXML-1.2.xsd",
+      "date": "2026-10-21",
+      "time": "12:19:44",
+      "version": "1.2",
+      "language": "UK"
+    },
+    "project": "VA Weser-Ems - 24-0698_K158",
+    "application": "RIB Civil CAD 27.2 5389",
+    "n_plan_features": 0,
+    "surfaces": [
+      {
+        "name": "K158N-DGM-EP-V31",
+        "desc": "30",
+        "n_points": 118641,
+        "n_faces": 39547,
+        "n_faces_invisible": 0,
+        "bounds_E": [
+          389816.95839688496,
+          391650.586251945
+        ],
+        "bounds_N": [
+          5881871.452735641,
+          5884282.118777959
+        ],
+        "z_min_mean_max": [
+          -3.212642793,
+          2.6453650832600113,
+          11.8372
+        ],
+        "tin_area_m2": 179287.62102342062,
+        "n_boundaries": 6,
+        "boundary_types": [
+          "outer",
+          "void"
+        ],
+        "n_breaklines": 719,
+        "breakline_types": [
+          "None"
+        ],
+        "breakline_descs": [
+          "None"
+        ],
+        "breakline_total_length_m": 124541.8666471963,
+        "median_edge_len_m": 3.9379103802426103
+      },
+      {
+        "name": "K158N-Linien-EP-V31",
+        "desc": null,
+        "n_points": 19609,
+        "n_faces": 0,
+        "n_faces_invisible": 0,
+        "bounds_E": [
+          389817.97511506197,
+          391650.052851866
+        ],
+        "bounds_N": [
+          5881876.270265722,
+          5884282.055740755
+        ],
+        "z_min_mean_max": [
+          -0.79,
+          2.7484266250053038,
+          11.8372
+        ],
+        "tin_area_m2": 0.0,
+        "n_boundaries": 6,
+        "boundary_types": [
+          "outer"
+        ],
+        "n_breaklines": 719,
+        "breakline_types": [
+          "None"
+        ],
+        "breakline_descs": [
+          "None"
+        ],
+        "breakline_total_length_m": 124541.8666471961,
+        "median_edge_len_m": null
+      }
+    ]
+  },
+  {
+    "file": "K158N-DGM-OKD-V2.xml",
+    "root_attrs": {
+      "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.landxml.org/schema/LandXML-1.2 http://www.landxml.org/schema/LandXML-1.2/LandXML-1.2.xsd",
+      "date": "2026-07-07",
+      "time": "15:57:15",
+      "version": "1.2",
+      "language": "UK"
+    },
+    "project": "VA Weser-Ems - 24-0698_K158",
+    "application": "RIB Civil CAD 27.2 5389",
+    "n_plan_features": 2,
+    "surfaces": [
+      {
+        "name": "K158N-DGM-OKD-V2",
+        "desc": "50",
+        "n_points": 17331,
+        "n_faces": 5777,
+        "n_faces_invisible": 0,
+        "bounds_E": [
+          389818.87716234697,
+          391649.478080183
+        ],
+        "bounds_N": [
+          5881871.452735481,
+          5884282.016000916
+        ],
+        "z_min_mean_max": [
+          1.049997324,
+          4.294086243618084,
+          12.1118
+        ],
+        "tin_area_m2": 72395.16062646155,
+        "n_boundaries": 17,
+        "boundary_types": [
+          "outer",
+          "void"
+        ],
+        "n_breaklines": 63,
+        "breakline_types": [
+          "None"
+        ],
+        "breakline_descs": [
+          "None"
+        ],
+        "breakline_total_length_m": 8632.482998927753,
+        "median_edge_len_m": 4.861334734057758
+      },
+      {
+        "name": "K158N-Linien-OKD-V2",
+        "desc": null,
+        "n_points": 1345,
+        "n_faces": 0,
+        "n_faces_invisible": 0,
+        "bounds_E": [
+          389822.28237775,
+          391647.150919178
+        ],
+        "bounds_N": [
+          5881873.643226882,
+          5884281.474576966
+        ],
+        "z_min_mean_max": [
+          1.05,
+          4.6067552100892195,
+          12.1118
+        ],
+        "tin_area_m2": 0.0,
+        "n_boundaries": 17,
+        "boundary_types": [
+          "outer"
+        ],
+        "n_breaklines": 63,
+        "breakline_types": [
+          "None"
+        ],
+        "breakline_descs": [
+          "None"
+        ],
+        "breakline_total_length_m": 8632.482998927751,
+        "median_edge_len_m": null
+      }
+    ]
+  }
+]

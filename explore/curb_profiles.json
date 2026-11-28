@@ -1,0 +1,22 @@
+{
+ "P1 W triangle island (W\u2192E)": {
+  "max_step_m": -0.08999991416931152,
+  "at_m": 16.3,
+  "point_noise_m": 0.0
+ },
+ "P2 NE drop island (S\u2192N)": {
+  "max_step_m": -0.11249995231628418,
+  "at_m": 14.0,
+  "point_noise_m": 0.0
+ },
+ "P3 SW drop island (S\u2192N)": {
+  "max_step_m": 0.29416680335998535,
+  "at_m": 3.8000000000000003,
+  "point_noise_m": 0.005241652413335308
+ },
+ "P4 road edge W (W\u2192E)": {
+  "max_step_m": 0.25999999046325684,
+  "at_m": 17.5,
+  "point_noise_m": 0.01048355507358365
+ }
+}

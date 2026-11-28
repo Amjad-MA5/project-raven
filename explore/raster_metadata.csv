@@ -1,0 +1,2 @@
+file,access,crs,width,height,res_x,res_y,bounds,count,dtypes,nodata,colorinterp,compression,tiled,blockxsize,overviews,mask_flags,tags,interleave
+K158_2026-11-05.tif,streamed,EPSG:25832,110984,113547,0.024900617691689657,0.024900617691676157,"(389036.35579993506, 5881752.227029517, 391799.9259538298, 5884579.617466555)",4,uint8,,"['red', 'green', 'blue', 'alpha']",Compression.lzw,True,256,"[2, 4, 8, 16, 32, 64, 128]","['2', '4']",{'AREA_OR_POINT': 'Area'},Interleaving.pixel

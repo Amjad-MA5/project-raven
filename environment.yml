@@ -1,0 +1,43 @@
+# Project Raven – Eyes in the Sky
+# Portable env: works on macOS (exploration) and Linux + NVIDIA GPU (training).
+#   conda env create -f environment.yml --solver=libmamba
+#
+# PyTorch is NOT listed here on purpose – install it per platform afterwards:
+#   macOS (MPS):        pip install torch torchvision
+#   Linux + CUDA 12.x:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+# Then the CV extras:   pip install -r requirements-cv.txt
+name: raven
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  # geo / point cloud (C libraries – conda-forge is the reliable source)
+  - gdal
+  - rasterio
+  - pdal
+  - python-pdal
+  - laspy
+  - lazrs-python
+  - geopandas
+  - shapely
+  - pyproj
+  # numerics / imaging
+  - numpy
+  - scipy
+  - pandas
+  - scikit-image
+  - matplotlib
+  - pillow
+  - tqdm
+  - lxml
+  # reference quantities (xlsx / pdf)
+  - openpyxl
+  - pdfplumber
+  # config + tests
+  - pyyaml
+  - pytest
+  # notebooks
+  - ipykernel
+  - pip
+  - pip:
+      - opencv-python-headless

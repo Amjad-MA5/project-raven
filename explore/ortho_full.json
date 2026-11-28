@@ -1,0 +1,46 @@
+{
+ "native": {
+  "width": 110984,
+  "height": 113547,
+  "gsd_m": 0.024900617691689657,
+  "gigapixels": 12.601900248
+ },
+ "valid_area_km2": 1.306427431949879,
+ "valid_gigapixels_native": 2.107002496,
+ "design_EP_area_km2": 0.2090216335446702,
+ "EP_covered_by_ortho_pct": 100.0,
+ "OKD_covered_by_ortho_pct": 99.92571315836948,
+ "tiles_640px": {
+  "no_overlap": {
+   "grid_total": 30621,
+   "valid_ge_5pct": 5427,
+   "valid_ge_50pct": 5155,
+   "corridor_ge_5pct": 1498
+  },
+  "overlap20": {
+   "grid_total": 47736,
+   "valid_ge_5pct": 8477,
+   "valid_ge_50pct": 8036,
+   "corridor_ge_5pct": 2331
+  }
+ },
+ "tile_640px_size_m": 15.936395322681381,
+ "ortho_vs_pc_2026-11-05_on_0.5m_grid_km2": {
+  "ortho_only": 0.27856025,
+  "pc_only": 0.00104975,
+  "both": 1.0292335
+ },
+ "sharpness": {
+  "n": 200,
+  "laplacian_var_p10_p50_p90": [
+   308.98440706054157,
+   1552.8386158405242,
+   3082.567753510827
+  ],
+  "hf_energy_share_p10_p50_p90": [
+   0.018306768401554742,
+   0.06504864650286438,
+   0.12070462222977575
+  ]
+ }
+}

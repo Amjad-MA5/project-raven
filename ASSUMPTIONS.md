@@ -1,0 +1,112 @@
+# Assumptions Register – Project Raven (K158 billing from drone flights)
+
+_Last updated: 2026-11-28 (P1 engine built). Evidence lives in `explore/REPORT.md`, `explore/*.json` and engine runs in `outputs/`._
+_Numeric settings for these assumptions live in `config/raven.yaml`._
+_Update the **Status** column as answers come in. Every billed number in the final report should name the assumptions it depends on._
+
+**Status legend:** 🔴 open and critical · 🟡 open · ✅ confirmed · ❌ contradicted by data (needs a design change) · 🔧 our own choice (documented, can change)
+
+**Plan items** (from the build plan): P1 height-vs-design engine · P2 bill + map · P3 lengths (curbs, road) · P4 validation · P5 plain-language Q&A + invoice text · P6 candidate checker · P7 materials on site
+
+---
+
+## 1. Top risks (resolve first)
+
+| ID | Assumption | Status | Evidence so far | If wrong | How to resolve | Plan |
+|---|---|---|---|---|---|---|
+| D3 | The design area (EP boundary) is the whole billable work area | ❌ (flagged in P1) | Retention basin and SE pond are **not** in the design files. Engine (trees masked): 01/25→01/26 9.8k m³ fill / 4.6k m³ cut in 9 zones; 01/26→11/26 24.7k m³ fill / 1.6k m³ cut in 15 zones outside design + 10 m. Some zones are crops/grass | Real work is missing from the bill | Zones in `outputs/*/zones/outside_design_*.geojson` for review; ask Bunte for basin/ditch designs and scope | P1, P2 |
+| M2 | Height going up = work built | 🔧 handled in P1 | Engine splits height above the design surface per cell into *original ground* (cut still to do) and *added since the first flight* (stockpile / preload / overfill, **not billed**): 10.4k m³ (01/26), 12.5k m³ (11/26). Fill placed **below** design level that is really a heap cannot be told apart geometrically | Temporary heaps below design level billed as fill | Review the flagged zones; colour/shape check later | P1 |
+| L1 | Asphalt package is 29 cm in total | 🔴 | One histogram peak (gravel top 29 cm below OKD on 2026-01-15) | Asphalt tonnage (~27k t for 01/26→11/26) off by ±30–50 % | Bunte: road layer build-up (Regelquerschnitt / Oberbau), or read thicknesses from the bill of quantities | P1 |
+| L4 | The ~2 cm gap below OKD in 11/2026 is measurement offset, not a missing 4 cm surface course | 🔴 | Indistinguishable in the data; colour can't help in November light | "Finished" area is really binder course; surface course still to come | Bunte: is the surface course (Deckschicht) laid? | P1, P2 |
+| L5 | Surface change = material placed (no settlement, no soil replacement below subgrade) | 🔴 | Old paved areas: −1.2 cm (equal to the inter-flight offset), so no settlement there. New embankments on soft regional soil not checked; soil replacement invisible from above | Earthworks under-counted | Bunte: soil conditions, preload/settlement monitoring, any soil replacement | P1, P4 |
+| B2 | Grid-based volume comparison is acceptable for billing | 🔴 | Unknown; contracts often prescribe the measurement method (e.g. cross-sections every 20 m) | Accurate but not contractually valid | Bunte: contractual measurement rules. Also compute the cross-section method as a cross-check (P4) | P4 |
+
+---
+
+## 2. Data and georeferencing
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| A1 | Point clouds are the top surface (cars, trees, machines included); classification is meaningless | ✅ | All points labelled ground (class 2), single return, trees and vehicles visible | — | — |
+| A2 | All flights and the design share CRS (ETRS89 / UTM 32N) and height datum (NHN) | 🟡 | Flights align within 0–6 cm; 11/2026 asphalt sits on the design within ~2 cm. 2026-01-15 CRS is unnamed, 2025 vertical CRS "unknown" | Every volume is biased | Propeller / Bunte confirmation |
+| A3 | Offset between two flights is one constant (1–3 cm), no tilt | 🟡 | Hard-surface medians +2.9 / −1.1 / +1.7 cm; plane tilt ≤ 0.1 m/km; only ~8 ha of stable reference | ±1.7k m³ per cm over the design area | Use the 5 GCP targets found in the ortho as check points; Propeller accuracy report |
+| A4 | 0.5 m cell averages represent the surface for volumes | 🔧 | Point spacing ~10 cm, ~25–40 points per cell; heights stored at 1 cm steps (2026) | Fine for volumes, **not** for curbs | Use 0.1 m grids for edges and curbs |
+| A5 | Each flight is one consistent, complete state of the site within the design area | ✅ | Gaps inside the design area < 0.5k m² | — | — |
+| A6 | The orthophoto and the 2026-11-05 point cloud are co-registered | ✅ | Shift −1.2 / +0.5 cm, identical in 16 windows | — | — |
+
+## 3. Design
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| D1 | EP = top of earthworks (Erdplanum), OKD = top of asphalt (Oberkante Decke) | 🟡 | OKD − EP = 0.50 m median; 11/2026 asphalt matches OKD | Layer model wrong | Bunte |
+| D2 | EP V31 (10/2026) and OKD V2 (07/2026) apply to all three dates; no approved design changes | 🟡 | File dates only | Progress measured against the wrong design | Bunte: current design versions, change orders |
+| D3 | Design area = billable work area | ❌ | See top risks | | |
+| D4 | Bridges are excluded from earthworks | 🔧 | Bridges are gaps in the design surfaces; engine masks design jumps > 3 m plus road cells where the last flight is > 4 m above OKD (deck over the road), + 3 m buffer: 2.0k m² | Bridge approaches mis-measured | Bunte: is the bridge in scope? |
+| D5 | LandXML coordinates are N, E, Z and need swapping | ✅ | Matches the point clouds | — | — |
+
+## 4. Layers and volumes
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| L1 | Asphalt package 29 cm | 🔴 | See top risks | | |
+| L2 | Layer build-up is the same across the road width | 🟡 | OKD − EP is only ~25 cm at the thinnest 5 % (edges, shoulders) | Layer split wrong at edges | Layer build-up from Bunte, per cross-section type |
+| L3 | Asphalt density 2.45 t/m³ | 🔧 | Textbook value | Tonnage off by a few % | Mix design from the bill of quantities |
+| L4 | ~2 cm gap = offset, not a missing surface course | 🔴 | See top risks | | |
+| L5 | No settlement, no soil replacement | 🔴 | See top risks | | |
+| L6 | Volumes are in-place (compacted) geometric volumes, not loose/truck volumes | 🟡 | Our definition | Wrong billing unit | Bunte: billing unit per item |
+| L7 | The 22.01.2025 flight is the original ground; nothing (e.g. topsoil stripping) happened before it | 🟡 | 2025 looks pre-construction (fields, old road) | Early work missing | Bunte: construction start date |
+| L8 | Net change per interval = billable work; dig-and-refill within an interval is invisible | 🔧 | Closure check: fill closes within 1.4 %, cut does not (2.3k direct vs 8.0k summed). P1 status-vs-interval check: drop in remaining fill = interval fill − cut within 1 % | Under-count where material moved back and forth | Always bill per consecutive flight interval; more frequent flights would help |
+| L9 | Every surface lowering is excavation (cut), whatever band it passes through; layers are only ever *placed* | 🔧 | Removal between subgrade and design top is original soil or old pavement (01/25→01/26: 11.2k m³; 01/26→11/26: 15.2k m³) | Old-pavement break-up billed as soil cut (or vice versa) | Bunte: is breaking up old pavement a separate item? Colour of the removed surface could tell |
+
+## 5. Masking and processing
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| M1 | Vehicles, machines and tall narrow objects (trees, posts) are masked and filled from neighbouring ground | 🔧 | Slope-corrected roughness ≥ 15 cm, or > 2.5 m above the local ground and < 10 m wide; ~10–12k m² filled per interval in the design area. Without the tall-object rule, tree canopy (Jan bare / Nov leaves) produced 220k m³ of false change | Small volume error under large machines | Optional: exact outlines with SAM (P6/P7 tooling) |
+| M5 | Wide tree groups (> 10 m) are not mistaken for earthworks | 🟡 | One above-design zone along the railway includes a tree strip | False stockpile / outside-design flags | Colour (autumn foliage / green) filter, or review |
+| M2 | Rising height = built work | ❌ | See top risks | | |
+| M3 | Water in ditches and the basin is measured at the water surface | 🟡 | Photogrammetry can't see under water | Excavation under-counted | Flag water areas; ask for basin survey |
+| M4 | Grass on slopes adds only a few cm | 🟡 | January flights have low vegetation; November has grown grass | Topsoil area/volume slightly off | Colour mask for vegetation; compare with design |
+
+## 6. Objects (counts)
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| O1 | Only 11/2026 has an orthophoto, so an object on new road is assumed built after 01/2026 | 🟡 | Earlier dates only have ~10 cm point-cloud colour | Wrong interval for some objects | Bunte / Propeller: orthophotos for 2025-01 and 2026-01 |
+| O2 | A visible object counts as installed (unclear for a shaft without its cover) | 🟡 | Scan found manhole risers under construction | Wrong count per billing rule | Bunte: billing rule for partly finished items |
+| O3 | Drainage pipes can't be seen once buried; length needs a plan | ✅ | Only stored pipes and open trenches are visible | — | Bunte: drainage plan |
+| O4 | Only tens of drainage objects exist | ✅ | Corridor scan: 4 curb gullies, 4 inlet grates, 2–6 manhole risers, 3 covers, 3 outlets in the top 90 of 152 candidates | — | — |
+| O5 | Curbs can be measured from point-cloud height steps | ❌ | Naive detector finds cars and ridges, misses low curbs | **Curbs (P3) are risky as an MVP item** | Use ortho + 0.1 m heights on the latest date only; keep "finished road length" as the reliable P3 item |
+
+## 7. Billing
+
+| ID | Assumption | Status | Evidence | If wrong | How to resolve |
+|---|---|---|---|---|---|
+| B1 | Billing items are the typical road-building ones (earthworks, base, asphalt, curbs, manholes, gullies, topsoil) | 🔴 | We haven't seen Bunte's list | We build the wrong items | Bunte: bill of quantities (Leistungsverzeichnis, ideally GAEB) |
+| B2 | Grid volume comparison is contractually acceptable | 🔴 | See top risks | | |
+| B3 | Three flights = two billing intervals | 🔧 | Closure check shows intervals must not be skipped | — | Bunte: billing periods |
+| B4 | Bunte's reference quantities are ground truth | 🟡 | They have their own measurement error | Our "error" partly theirs | Ask how they were measured |
+| B5 | Accuracy target ±5 % | 🟡 | Guess | Wrong success criterion | Bunte: tolerance for billing |
+| B6 | All work on the site is Bunte's (single contractor) | 🟡 | Unknown | Billing other contractors' work | Bunte: scope boundaries |
+
+## 8. Tooling and data handling
+
+| ID | Assumption | Status | Notes |
+|---|---|---|---|
+| T1 | External APIs may be used **for testing** | 🔧 decided 2026-11-28 | The team has OpenAI credits. The data is Bunte's and was given to us as confidential, so: send only small crops or derived numbers, never the full orthophoto or point clouds; get Bunte's OK before any external API is used in the final pipeline or demo; keep a local fallback for every external step |
+| T2 | Quantities never come from a language or vision model | 🔧 | Models only configure, check, explain or flag; every billed number comes from the height-vs-design engine |
+| T3 | Training runs on the remote NVIDIA box, exploration on the Mac | 🔧 | Same `environment.yml`; torch installed per platform |
+
+---
+
+## Questions for Bunte (derived from the open items)
+
+1. **Bill of quantities** (Leistungsverzeichnis / GAEB) and the **reference quantities**, per item and interval → B1, B4, L3, L6
+2. **Road layer build-up** (layer types and thicknesses, per cross-section type) → L1, L2
+3. Is the **asphalt surface course** laid on the new road as of 05.11.2026? → L4
+4. **Contractual measurement rules** and **billing tolerance** → B2, B5
+5. **Drainage plan** (manhole, gully, inlet positions; pipe runs) and **retention basin / ditch designs** → D3, O2, O3
+6. **Soil conditions**, preload/surcharge, settlement, soil replacement → L5, M2
+7. Current **design versions** and change orders; is the **bridge** in scope; other contractors on site? → D1, D2, D4, B6
+8. **Orthophotos for 2025-01 and 2026-01**; Propeller **accuracy / GCP report**; height datum → O1, A2, A3
+9. Permission to send **image crops or quantities to external AI APIs** → T1

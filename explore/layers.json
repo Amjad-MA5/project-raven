@@ -1,0 +1,214 @@
+{
+ "design": {
+  "okd_area_m2": 71146.75,
+  "okd_with_ep_m2": 68010.75,
+  "core_carriageway_m2": 53972.25,
+  "thickness_p5_p50_p95": [
+   0.24790492057800292,
+   0.5071307420730591,
+   0.5204124450683594
+  ]
+ },
+ "peaks_depth_below_OKD_m": {
+  "2025-01-22": [
+   [
+    -0.005,
+    102
+   ],
+   [
+    0.175,
+    113
+   ],
+   [
+    0.275,
+    114
+   ],
+   [
+    0.495,
+    106
+   ],
+   [
+    0.665,
+    146
+   ],
+   [
+    0.755,
+    151
+   ],
+   [
+    0.865,
+    133
+   ],
+   [
+    0.915,
+    132
+   ],
+   [
+    1.235,
+    113
+   ],
+   [
+    1.385,
+    91
+   ]
+  ],
+  "2026-01-15": [
+   [
+    -0.015,
+    979
+   ],
+   [
+    0.295,
+    921
+   ],
+   [
+    0.515,
+    220
+   ],
+   [
+    0.655,
+    74
+   ],
+   [
+    0.805,
+    82
+   ],
+   [
+    0.955,
+    57
+   ],
+   [
+    1.225,
+    121
+   ],
+   [
+    1.465,
+    81
+   ]
+  ],
+  "2026-11-05": [
+   [
+    0.015,
+    5879
+   ],
+   [
+    0.155,
+    122
+   ],
+   [
+    0.235,
+    145
+   ],
+   [
+    0.505,
+    386
+   ]
+  ]
+ },
+ "state_defs": [
+  [
+   "asphalt (0\u201312 cm below OKD)",
+   -0.05,
+   0.12
+  ],
+  [
+   "upper base (12\u201322 cm below)",
+   0.12,
+   0.22
+  ],
+  [
+   "unbound base / gravel top (22\u201340 cm below)",
+   0.22,
+   0.4
+  ],
+  [
+   "subgrade level (40\u201360 cm below)",
+   0.4,
+   0.6
+  ],
+  [
+   "below subgrade (>60 cm, earthworks missing)",
+   0.6,
+   99
+  ],
+  [
+   "above design (>5 cm above OKD)",
+   -99,
+   -0.05
+  ]
+ ],
+ "state_area_m2": {
+  "2025-01-22": {
+   "asphalt (0\u201312 cm below OKD)": 1799.25,
+   "upper base (12\u201322 cm below)": 1258.5,
+   "unbound base / gravel top (22\u201340 cm below)": 2747.0,
+   "subgrade level (40\u201360 cm below)": 3199.5,
+   "below subgrade (>60 cm, earthworks missing)": 34230.0,
+   "above design (>5 cm above OKD)": 3485.25,
+   "rough/vehicle": 20651.75,
+   "no data": 639.5
+  },
+  "2026-01-15": {
+   "asphalt (0\u201312 cm below OKD)": 10036.75,
+   "upper base (12\u201322 cm below)": 3528.5,
+   "unbound base / gravel top (22\u201340 cm below)": 11177.0,
+   "subgrade level (40\u201360 cm below)": 3184.0,
+   "below subgrade (>60 cm, earthworks missing)": 28843.0,
+   "above design (>5 cm above OKD)": 4197.5,
+   "rough/vehicle": 6494.0,
+   "no data": 550.0
+  },
+  "2026-11-05": {
+   "asphalt (0\u201312 cm below OKD)": 54466.75,
+   "upper base (12\u201322 cm below)": 1325.5,
+   "unbound base / gravel top (22\u201340 cm below)": 1541.0,
+   "subgrade level (40\u201360 cm below)": 2683.5,
+   "below subgrade (>60 cm, earthworks missing)": 3653.25,
+   "above design (>5 cm above OKD)": 1166.25,
+   "rough/vehicle": 3145.0,
+   "no data": 29.5
+  }
+ },
+ "transitions_m2": {
+  "2025-01-22->2026-01-15": {
+   "below subgrade -> below subgrade": 17884,
+   "below subgrade -> unbound base / gravel top": 7010,
+   "below subgrade -> asphalt": 3338,
+   "below subgrade -> upper base": 2274,
+   "above design -> asphalt": 1383,
+   "asphalt -> asphalt": 1018,
+   "below subgrade -> above design": 928,
+   "above design -> above design": 808,
+   "below subgrade -> subgrade level": 771,
+   "subgrade level -> subgrade level": 756,
+   "unbound base / gravel top -> unbound base / gravel top": 709,
+   "unbound base / gravel top -> asphalt": 663,
+   "subgrade level -> asphalt": 654,
+   "unbound base / gravel top -> above design": 589,
+   "subgrade level -> above design": 558,
+   "subgrade level -> unbound base / gravel top": 506,
+   "upper base -> asphalt": 444,
+   "above design -> unbound base / gravel top": 380,
+   "subgrade level -> below subgrade": 340,
+   "above design -> subgrade level": 304,
+   "unbound base / gravel top -> subgrade level": 214,
+   "upper base -> upper base": 205
+  },
+  "2026-01-15->2026-11-05": {
+   "below subgrade -> asphalt": 22226,
+   "unbound base / gravel top -> asphalt": 10386,
+   "asphalt -> asphalt": 9569,
+   "upper base -> asphalt": 3246,
+   "above design -> asphalt": 2934,
+   "below subgrade -> below subgrade": 2700,
+   "subgrade level -> asphalt": 2014,
+   "below subgrade -> subgrade level": 1668,
+   "below subgrade -> upper base": 714,
+   "above design -> above design": 595,
+   "below subgrade -> unbound base / gravel top": 542,
+   "unbound base / gravel top -> unbound base / gravel top": 434,
+   "subgrade level -> subgrade level": 388,
+   "subgrade level -> below subgrade": 292
+  }
+ }
+}

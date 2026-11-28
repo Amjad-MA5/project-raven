@@ -1,0 +1,25 @@
+# Confidential data – never commit
+data/
+explore/cache/
+explore/samples/
+*.laz
+*.las
+*.tif
+*.tiff
+.venv/
+__pycache__/
+.DS_Store
+
+# HF download folder (confidential)
+hackathon-2026/
+
+# Viewer imagery (derived from confidential data; regenerate with scripts/make_viewer.py)
+explore/viewer/img/
+explore/viewer/data.js
+
+# Engine outputs (derived from confidential data)
+outputs/
+
+# Exploration figures are rendered from confidential imagery/point clouds (regenerate with scripts/explore_*.py)
+explore/figs/
+explore/logs/
