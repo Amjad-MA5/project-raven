@@ -52,10 +52,44 @@ pixi run test-dash                    # synthetic GeoTIFF and a stand-in segment
 
 ## TIFF bounding-box annotator
 
-From the annotator worktree, run `pixi run annotate /absolute/path/to/image.tif` and open
-`http://127.0.0.1:8098`. Forward port 8098 when working remotely. Use `--port` to choose another port.
-The editor reads the same 8-bit TIFF windows as the dashboard. Labeling works in the default Pixi environment.
-For the live road overlay, run `pixi run -e sam3 annotate /absolute/path/to/image.tif` with the model available.
+### Set up
+
+Use a Linux x86-64 machine with Git, Pixi, and read access to the survey files. To get this branch in a
+separate folder, run the following once. If you already have the annotator worktree on the K158 machine,
+start with `cd /root/project-raven-annotator` and skip the clone.
+
+```bash
+git clone --branch feature/tiff-box-annotation --single-branch https://github.com/Amjad-MA5/project-raven.git project-raven-annotator
+cd project-raven-annotator
+pixi install --locked -e default
+```
+
+If Pixi is installed under your home directory and your shell cannot find it, run
+`export PATH="$HOME/.pixi/bin:$PATH"`. The default environment supports labeling and comparison.
+The optional live road overlay uses `pixi run -e sam3 annotate` with the SAM 3 model available.
+
+### Launch
+
+For one local 8-bit TIFF, run `pixi run annotate /absolute/path/to/latest.tif`. To compare surveys, add
+`--before /absolute/path/to/earlier.tiff`. Comparison uses the CRS and transform in each GeoTIFF.
+Both commands run from the annotator repository root.
+
+On the K158 machine, this opens the November 5 survey together with the January 15 survey:
+
+```bash
+cd /root/project-raven-annotator
+export PATH="$HOME/.pixi/bin:$PATH"
+surveys=/root/project-raven/data/raw/challenges/eyes-in-the-sky/orthophotos
+pixi run annotate "$surveys/K158_2026-11-05.tif" \
+  --before "$surveys/24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+```
+
+Open [the annotator](http://127.0.0.1:8098/) in your browser. On a remote machine, forward port
+`8098` using the VS Code **Ports** tab, or run `ssh -N -L 8098:127.0.0.1:8098 user@server`
+from your laptop. Keep the server terminal open while labeling and press Ctrl+C there to stop it.
+The server accepts `--port` if you need another port. The original dashboard command is `pixi run dashboard` on port 8097.
+
+### Label and save
 
 In **Label** mode, click an object to center a box on it. Drag a corner or edge handle to resize the box.
 The next click uses the last resized dimensions. Click a box to select it, drag its body to move it, or press
@@ -74,12 +108,6 @@ measured from the top-left. Right and bottom bounds are exclusive. If a save fai
 address the reported error, and click **Retry**.
 
 ### Compare two surveys
-
-Open both orthophotos with the latest survey first:
-
-```bash
-pixi run annotate /path/to/latest.tif --before /path/to/earlier.tiff
-```
 
 **Swipe** shows the earlier flight on the left and the latest on the right. Drag the divider on the map or use
 the slider in **Survey comparison**. Switch to **Earlier** or **Latest** to see either date across the whole map.

@@ -9,6 +9,11 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 > `laz-loader/out/`, `tif-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
 > unless you pass `--allow-remote`.
 
+## Run the TIFF annotator
+
+The annotator runs on port 8098. It supports named bounding boxes and before-and-after survey comparison.
+[Setup, K158 launch commands, and labeling instructions](dashboard/README.md#tiff-bounding-box-annotator).
+
 ## What is in this repo
 
 | Path | What it is |
