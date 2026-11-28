@@ -19,7 +19,15 @@
   "ok": true,
   "detail": ""
  },
- "oversized body is refused": {
+ "oversized Content-Length is answered 413 without waiting for the body, and the connection is closed": {
+  "ok": true,
+  "detail": "413, Connection: close"
+ },
+ "oversized body sent in full is refused with 413 every time (25 of 25; it used to fail now and then with a broken pipe)": {
+  "ok": true,
+  "detail": "25 of 25"
+ },
+ "negative or malformed Content-Length is a 400": {
   "ok": true,
   "detail": ""
  },

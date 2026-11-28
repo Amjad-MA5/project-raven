@@ -58,7 +58,18 @@ st, info = call("/api/info"); check("info: engine, labels, source", st == 200 an
 check("wrong Host header is refused (DNS rebinding)", call("/api/info", headers={"Host": "evil.example"})[0] == 403)
 check("POST without application/json is refused", call("/api/segment", b"{}", ctype="text/plain")[0] == 415)
 check("path traversal under /static and /exports gets 404", call("/static/../app.py", raw=True)[0] == 404 and call("/exports/../app.py")[0] == 404 and call("/exports/%2e%2e/app.py")[0] == 404)
-check("oversized body is refused", call("/api/segment", b"{" + b" " * 2_100_000 + b"}")[0] == 413)
+import http.client
+def raw(headers, body=b"", send_body=True):
+    h = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10); h.putrequest("POST", "/api/segment")
+    for k, v in headers.items(): h.putheader(k, v)
+    h.endheaders()
+    if send_body and body: h.send(body)
+    r_ = h.getresponse(); out = (r_.status, r_.getheader("Connection")); h.close(); return out
+st_hdr, conn_hdr = raw({"Content-Type": "application/json", "Content-Length": "2100000"}, send_body=False)
+check("oversized Content-Length is answered 413 without waiting for the body, and the connection is closed", st_hdr == 413 and (conn_hdr or "").lower() == "close", f"{st_hdr}, Connection: {conn_hdr}")
+codes = [call("/api/segment", b"{" + b" " * 2_100_000 + b"}")[0] for _ in range(25)]
+check("oversized body sent in full is refused with 413 every time (25 of 25; it used to fail now and then with a broken pipe)", codes == [413] * 25, f"{codes.count(413)} of 25")
+check("negative or malformed Content-Length is a 400", raw({"Content-Type": "application/json", "Content-Length": "-1"}, send_body=False)[0] == 400 and raw({"Content-Type": "application/json", "Content-Length": "abc"}, send_body=False)[0] == 400)
 check("malformed sid is a 400, unknown sid a 404", call("/api/segment", {"sid": "zz", "sets": []})[0] == 400 and call("/api/segment", {"sid": "0123456789", "sets": []})[0] == 404)
 st, e = call("/api/load", {"tile": "/etc/passwd"}); check("the API takes tile numbers, never file paths (a path is a 400)", st == 400, e.get("error", ""))
 

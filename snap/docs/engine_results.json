@@ -29,11 +29,11 @@
  },
  "checkpoint: matching keys -> 0 missing": {
   "ok": true,
-  "detail": "{'missing': 0, 'unexpected': 0, 'total': 2, 'missing_examples': []}"
+  "detail": "{'missing': 0, 'unexpected': 0, 'total': 2, 'missing_examples': [], 'unexpected_modules': []}"
  },
  "checkpoint: a file with none of the model's weights is refused (the GUI would run on random weights)": {
   "ok": true,
-  "detail": "2 of 2 model weights were not found in /tmp/tmp__ivj5v5/bad.pth; wrong file, or not a SNAP"
+  "detail": "2 of 2 model weights were not found in /tmp/tmp7zbr_ljt/bad.pth; wrong file, or not a SNAP"
  },
  "Aerial vocabulary = STPLS3D + DALES classes from SNAP's code": {
   "ok": true,

@@ -103,9 +103,27 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True):
                 return self._json(403, {"error": "host not allowed"})
             if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
                 return self._json(415, {"error": "Content-Type must be application/json"})
-            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self.close_connection = True
+                return self._json(400, {"error": "bad Content-Length"})
+            if n < 0:                                                         # read(-1) would block until the client closes
+                self.close_connection = True
+                return self._json(400, {"error": "bad Content-Length"})
             if n > MAX_BODY:
-                return self._json(413, {"error": "request too large"})
+                self.close_connection = True                                  # the unread body must not be parsed as the next request
+                self._send(413, json.dumps({"error": "request too large"}).encode("utf-8"), "application/json", {"Connection": "close"})
+                left = min(n, 8 * MAX_BODY)                                   # let a client that is still sending finish and read the answer (bounded)
+                try:
+                    while left > 0:
+                        chunk = self.rfile.read(min(65536, left))
+                        if not chunk:
+                            break
+                        left -= len(chunk)
+                except OSError:
+                    pass
+                return
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):

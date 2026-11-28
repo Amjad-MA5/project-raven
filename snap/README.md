@@ -5,7 +5,7 @@ browser. The GUI's model half (`iterative_gui_demo.py: SegmentationModel`) is po
 clear), and tiles come from `laz-loader` (`LazSource`) instead of one small file. Nothing here changes `laz-loader/`, `viz/` or the repo's root `pixi.toml`.
 
     snap/
-      pixi.toml  pixi.lock     own pixi workspace for the TESTS and the mock engine (CPU). Not the repo's root environment (see "Why a separate environment")
+      pixi.toml  pixi.lock     own pixi workspace: `default` = tests + mock engine (CPU), `engine` = the real SNAP model (GPU). Not the repo's root environment (see "Why a separate environment")
       run_webapp.py            starts the server
       snapweb/                 bridge.py (laz-loader tile -> SNAP input, masks -> every original point), engine_snap.py (real model), engine_mock.py (CPU stand-in),
                                postproc.py (Segment Everything loop, NMS, text ranking), app.py (sessions, jobs, export), server.py (stdlib HTTP)
@@ -22,13 +22,19 @@ Mock engine (CPU, no SNAP model; a banner says so; for trying the interface):
     cd /root/project-raven/snap && pixi install
     pixi run python run_webapp.py --laz /path/to/K158_2026-11-05.laz --snap-root /root/SNAP --engine mock --port 8081
 
-Real engine (**not run yet**, see below), inside SNAP's own environment, with `laz-loader/` on the path (default `--loader-dir ../laz-loader`) and `laspy`, `lazrs` installed in it:
+Real engine (GPU), in the pixi environment `engine` of this folder (Python 3.10, torch 2.4.1+cu121, spconv, torch-scatter, CLIP, timm; about 5.7 GB; built and run on the Colab T4 on 2026-11-28):
 
-    python run_webapp.py --laz K158_2026-11-05.laz --snap-root /root/SNAP --ckpt /root/SNAP/checkpoints/SNAP_Aerial.pth --no-flash --port 8081
+    pixi install -e engine
+    pixi run -e engine gdown 1VnRuXuLfxs-CTG5_bAbJ5MO7Kd-MSCAK -O /root/SNAP/checkpoints/SNAP_Aerial.pth      # 199 MB, SHA-256 0c5870513430d5d3c5412911a4203fdebfc6cce7292c422c5f601b45fa44b79f
+    pixi run -e engine python run_webapp.py --laz /root/project-raven/data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz \
+        --snap-root /root/SNAP --ckpt /root/SNAP/checkpoints/SNAP_Aerial.pth --no-flash --port 8081
+    # check the model without a browser (prints checks, writes a JSON; --dump saves voxels and masks for rendering):
+    pixi run -e engine python tests/real_engine_check.py --snap /root/SNAP --ckpt /root/SNAP/checkpoints/SNAP_Aerial.pth --loader ../laz-loader \
+        --laz <K158 .laz> --tile 2212 --out docs/real_engine_k158.json
 
 Use another port than 8080 (Colab's own app holds it). The server binds to 127.0.0.1: forward the port to your browser (VS Code Ports tab, or `ssh -L`). The first start builds laz-loader's
 chunk index (47-55 s once per file, a sidecar in `laz-loader/.cache/index/`). Pick a tile on the density map (double-click loads it). The SNAP Aerial checkpoint is a Google Drive file
-(id `1VnRuXuLfxs-CTG5_bAbJ5MO7Kd-MSCAK`, `gdown`); it has not been downloaded here.
+(id `1VnRuXuLfxs-CTG5_bAbJ5MO7Kd-MSCAK`); the file is a plain weights file and is loaded with `weights_only=True`.
 
 ## Controls (same as SNAP's GUI)
 
@@ -54,7 +60,7 @@ chunk index (47-55 s once per file, a sidecar in `laz-loader/.cache/index/`). Pi
 ## Tests
 
     cd /root/project-raven/snap && export PATH=/root/.pixi/bin:$PATH
-    pixi run test            # bridge 20 + backend/HTTP 29 + engine plumbing 10 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
+    pixi run test            # bridge 20 + backend/HTTP 31 + engine plumbing 10 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
     pixi run test-ui         # 35 checks of the real static/app.js in jsdom against a live server (installs jsdom once, needs network)
     pixi run test --snap /other/SNAP
 
@@ -65,9 +71,10 @@ chunk index (47-55 s once per file, a sidecar in `laz-loader/.cache/index/`). Pi
 | Segment Everything loop, NMS, text ranking (numpy port of the GUI code) | **tested** with the mock engine only |
 | SnapEngine tensor plumbing, checkpoint guard, the 22 Aerial class names | **tested** with a stand-in model that returns the shapes the GUI code implies (`docs/engine_results.json`) |
 | browser logic: events, shortcuts, picking, camera maths, API use, recolouring, export | **tested** in jsdom with stubbed canvases (`docs/ui_results.json`) |
-| the real SNAP model, CLIP, the checkpoint | **NOT RUN.** The first GPU start is the real test |
+| the real SNAP Aerial model, CLIP and the checkpoint on the T4 | **run** (2026-11-28): `tests/real_engine_check.py` 11/11 checks on the synthetic scene (`docs/real_engine_synthetic.json`) and on K158 tile 2212 (`docs/real_engine_k158.json`); the server was also driven over HTTP with the real engine (load, click, Segment Everything, text search, export, a malformed request gets a 400). See "First real run" |
+| accuracy of the segmentations and of the text search on construction scenes | **NOT measured.** There are no labels; one real tile (a bridge) was inspected by eye |
 | WebGL rendering in a real browser | **NOT RUN** (the headless-Chromium T4 recipe in the compute notes would do it) |
-| real K158 data (colour scale of the 16-bit RGB, tile sizes, speed) | **NOT RUN.** The tests use a synthetic scene; the 2026-11-05 `.laz` was not on the VM when this was built |
+| real K158 data | **one tile** (2212, the one with the most points): raw colour maximum 65535, so the 16-bit scaling holds, 554,910 points -> 60,601 voxels. Other tiles, other dates and the 142 M-point files were not run |
 
 Known limits: text search always returns a best mask even when nothing matches (read the similarity); mask labels come from a fixed list (STPLS3D + DALES names, 22 for Aerial, no excavator or
 stockpile); SNAP was trained on urban airborne LiDAR, so small construction machinery at a 0.33 m grid is a domain-gap risk; picking scans all voxels on the CPU per click (meant for 50-70 m tiles,
@@ -77,11 +84,21 @@ about 100 k voxels); the weight licence is not stated in the SNAP repo (training
 
 SNAP's model needs Python 3.10, torch 2.4.1 + CUDA 12.4, spconv, torch-cluster/scatter, CLIP and (off a T4) flash-attn; the repo's root environment is Python 3.13 with torch 2.14. They cannot be solved
 together, and `pixi.lock` of the root should not change for an experiment. `snap/pixi.toml` therefore only holds what the tests and the mock engine need (numpy, scipy, laspy, lazrs, a CPU torch, nodejs).
-Building SNAP's own stack under pixi (conda + pypi dependencies) has not been tried; SNAP's `environment.yaml` lists its pinned conda packages.
+The real model therefore has its own pixi environment `engine` in this folder (`pixi.toml`, feature `engine`): conda Python 3.10, numpy<2, scipy, laspy, lazrs; PyPI torch 2.4.1 (the wheel carries CUDA 12.1 and runs on the Colab driver), torchvision, spconv-cu120, torch-scatter (PyG wheel by direct URL: pixi's `find-links` hid PyPI), timm, addict, CLIP (git, built without isolation against conda `setuptools<81`), gdown, huggingface_hub. flash-attn is not installed (`--no-flash`).
+
+## First real run (2026-11-28, Tesla T4, SNAP Aerial checkpoint, `--no-flash`)
+
+- **Loading.** 0 of 1162 model keys missing, no shape mismatches. The checkpoint holds 30 more tensors than the released model code defines (`merge_text.*`, `confidence_head.*`, `iou_token_queries`, `bg_query_feat`); the released decoder never uses them, so the released code may not reproduce everything the checkpoint was trained with. The pickle references only `collections.OrderedDict` and torch storages (checked before loading).
+- **Speed and memory.** Features for one tile 1-2 s, 24 click decodes 0.3 s, Segment Everything 2.6 s, peak GPU memory about 2.9 GB (60 k voxels).
+- **Synthetic scene (clean boxes, only a coordinate-chain check).** A click on the truck-sized box gives a mask with IoU 0.91 against the box, so the chain tile -> SNAP input -> model -> voxel ids is consistent. Predicted IoUs stay at or below 0.51, so Segment Everything with the GUI's 0.5 bar returns no masks there; labels are meaningless on boxes ("Vegetation").
+- **K158 tile 2212** (the tile with the most points; 60 x 60 m; a bridge crossing, terrain about 10 m below the deck). Segment Everything keeps 5 masks (predicted IoU 0.72-0.82): the deck as one 20,626-voxel mask labelled `Buildings`, and four small masks of 183-341 voxels (3-11 m tall columns that hang below the deck level, 2-8 m across; labelled `Poles`, `clutter`, `clutter`, `Buildings`) which look like piers but were not checked against the orthophoto or design. 64% of the voxels (the terrain below) are in no mask. All 24 automatic click prompts, which sit on deck edges, return the deck or most of it. Every click mask contains the clicked voxel.
+- **Labels.** Names come from the fixed list of 22 STPLS3D and DALES classes; a bridge deck gets `Buildings`.
+- **Text search.** Works mechanically but is a weak signal here: for "building", "bridge", "pier" and "road" the best mask scored 0.29, 0.11, 0.13 and 0.05; the query "segment pier" has cosine 0.84-0.89 with every class phrase, and mask tokens have cosine 0.41 at most with their best class phrase. Tokens do differ between prompts (24 of 24 distinct); similar spots on one deck give near-identical tokens (mean cosine 0.95). Nothing here shows that free-text queries such as "excavator" or "stockpile" work.
+- **Figure of this tile:** saved with the session artifacts (derived from partner data: keep screenshots out of the repo, `AGENT.md` 5.4).
 
 ## Pins
 
-SNAP commit `59fa79b3948e2a9aec4e69efccb1f0677bdb4295` (2026-05-09), the one the tests ran against. laz-loader 0.2.0 (repo commit `8917bc2`). The port follows `iterative_gui_demo.py` of that commit
+SNAP commit `59fa79b3948e2a9aec4e69efccb1f0677bdb4295` (2026-05-09), the one the tests ran against; checkpoint `SNAP_Aerial.pth` SHA-256 `0c5870513430d5d3c5412911a4203fdebfc6cce7292c422c5f601b45fa44b79f`. laz-loader 0.2.0 (repo commit `8917bc2`). The port follows `iterative_gui_demo.py` of that commit
 (SegmentationModel, segment_everything with its Aerial constants, find_best_mask_from_text, NMS); SNAP's licence (MIT, (c) 2025 neu-vi) applies to those ported parts.
 
 ## Security

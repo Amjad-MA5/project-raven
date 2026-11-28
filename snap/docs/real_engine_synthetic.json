@@ -1,0 +1,337 @@
+{
+ "checks": {
+  "checkpoint: every model key found (extra checkpoint tensors are reported, not an error)": {
+   "ok": true,
+   "detail": "0 of 1162 model keys missing; 30 checkpoint tensors the released model code does not define: ['bg_query_feat', 'confidence_head', 'iou_token_queries', 'merge_text']"
+  },
+  "tile: features extracted on the GPU, voxel count in a plausible range": {
+   "ok": true,
+   "detail": "380,470 points -> 66,000 voxels, load+backbone 1.5 s, peak GPU 3064 MB"
+  },
+  "backbone: one finite feature row per voxel": {
+   "ok": true,
+   "detail": "feat (66000, 128)"
+  },
+  "decode: shapes and dtypes": {
+   "ok": true,
+   "detail": "24 prompts -> masks (24, 66000), tokens (24, 512), 0.33 s"
+  },
+  "decode: finite outputs": {
+   "ok": true,
+   "detail": "iou range 0.090..0.511"
+  },
+  "decode: deterministic (same prompts twice -> identical masks)": {
+   "ok": true,
+   "detail": ""
+  },
+  "decode: a click's mask contains the clicked voxel (frame/coordinate sanity)": {
+   "ok": true,
+   "detail": "100% of 24 prompts; mask sizes median 382, min 12, max 2389 voxels"
+  },
+  "backend.segment: one object per click set with label, iou and voxel ids": {
+   "ok": true,
+   "detail": "Vegetation iou 0.51 n 1797; Vegetation iou 0.48 n 1515; Vegetation iou 0.23 n 20"
+  },
+  "segment everything: runs end to end (no exception)": {
+   "ok": true,
+   "detail": "GUI thresholds: 0 masks; masks used below: 55 (rerun with min predicted IoU 0: the model predicts IoU below the GUI's 0.5 for every proposal); labels {'Vegetation': 3, 'Ground': 52}; 2.7 s first pass"
+  },
+  "text search: returns ranked masks with finite similarities for every query": {
+   "ok": true,
+   "detail": "truck: Ground 0.07; building: Ground 0.10; car: Ground 0.05; tree: Ground 0.15; ground: Ground 0.40; road: Ground 0.15; excavator: Ground 0.08; stockpile: Ground 0.11; power line: Ground 0.07"
+  },
+  "export: one instance id per original point, ids 0..K": {
+   "ok": true,
+   "detail": "173,079 of 380,470 points labelled, 55 instances"
+  }
+ },
+ "info": {
+  "gpu": "Tesla T4",
+  "torch": "2.4.1+cu121",
+  "engine_load_s": 15.5,
+  "checkpoint": {
+   "missing": 0,
+   "unexpected": 30,
+   "total": 1162,
+   "unexpected_modules": [
+    "bg_query_feat",
+    "confidence_head",
+    "iou_token_queries",
+    "merge_text"
+   ]
+  },
+  "tile": {
+   "n": 0,
+   "candidates": 3,
+   "index_points_in_blocks": 800000
+  },
+  "load_tile_s": 1.5,
+  "points": 380470,
+  "voxels": 66000,
+  "rgb_raw_max": 64017.0,
+  "rgb_scale_detected": "u16",
+  "color_mean_rgb_0_255": [
+   125.3,
+   113.7,
+   95.8
+  ],
+  "color_std": 23.7,
+  "gpu_mem_after_features_MB": 3064,
+  "click_masks": {
+   "prompts": 24,
+   "contains_clicked_voxel": 1.0,
+   "sizes_voxels": [
+    12,
+    17,
+    18,
+    20,
+    24,
+    25,
+    33,
+    37,
+    44,
+    48,
+    71,
+    381,
+    383,
+    401,
+    704,
+    740,
+    947,
+    1120,
+    1515,
+    1685,
+    1797,
+    2145,
+    2271,
+    2389
+   ],
+   "decode_s": 0.33
+  },
+  "click_labels": {
+   "Vegetation": 23,
+   "Ground": 1
+  },
+  "everything_s": 2.7,
+  "everything": {
+   "gui_thresholds": true,
+   "masks": 0,
+   "labels": {},
+   "sizes_voxels": [],
+   "log": [
+    "round 1: 16 prompts (voxel 20 m) -> 0 masks kept, 0% of voxels covered",
+    "round 2: 36 prompts (voxel 10 m) -> 0 masks kept, 0% of voxels covered",
+    "round 3: 144 prompts (voxel 5 m) -> 0 masks kept, 0% of voxels covered",
+    "segment everything: 0 masks cached for text search (2.7 s)"
+   ],
+   "voxels_covered_pct_of_masks_used_below": 45.5
+  },
+  "everything_iou0": {
+   "masks": 55,
+   "labels": {
+    "Vegetation": 3,
+    "Ground": 52
+   },
+   "predicted_iou": [
+    0.07,
+    0.08,
+    0.08,
+    0.09,
+    0.09,
+    0.1,
+    0.1,
+    0.1,
+    0.1,
+    0.11,
+    0.11,
+    0.11,
+    0.11,
+    0.12,
+    0.12,
+    0.12,
+    0.12,
+    0.13,
+    0.13,
+    0.13,
+    0.13,
+    0.13,
+    0.13,
+    0.13,
+    0.13,
+    0.14,
+    0.14,
+    0.14,
+    0.14,
+    0.14,
+    0.14,
+    0.14,
+    0.15,
+    0.15,
+    0.15,
+    0.15,
+    0.15,
+    0.15,
+    0.16,
+    0.16,
+    0.16,
+    0.17,
+    0.18,
+    0.18,
+    0.19,
+    0.2,
+    0.21,
+    0.21,
+    0.21,
+    0.21,
+    0.21,
+    0.24,
+    0.25,
+    0.28,
+    0.39
+   ],
+   "log": [
+    "round 1: 16 prompts (voxel 20 m) -> 16 masks kept, 17% of voxels covered",
+    "round 2: 36 prompts (voxel 10 m) -> 36 masks kept, 52% of voxels covered",
+    "round 3: 142 prompts (voxel 5 m) -> 141 masks kept, 94% of voxels covered",
+    "NMS (IoU > 0.02): 193 -> 55 masks",
+    "segment everything: 55 masks cached for text search (3.1 s)"
+   ]
+  },
+  "text_search_top3": {
+   "truck": [
+    [
+     "Ground",
+     0.0662
+    ],
+    [
+     "Ground",
+     0.065
+    ],
+    [
+     "Ground",
+     0.0643
+    ]
+   ],
+   "building": [
+    [
+     "Ground",
+     0.1027
+    ],
+    [
+     "Ground",
+     0.1027
+    ],
+    [
+     "Ground",
+     0.1027
+    ]
+   ],
+   "car": [
+    [
+     "Ground",
+     0.0542
+    ],
+    [
+     "Ground",
+     0.0533
+    ],
+    [
+     "Ground",
+     0.0528
+    ]
+   ],
+   "tree": [
+    [
+     "Ground",
+     0.1532
+    ],
+    [
+     "Ground",
+     0.153
+    ],
+    [
+     "Ground",
+     0.1518
+    ]
+   ],
+   "ground": [
+    [
+     "Ground",
+     0.4015
+    ],
+    [
+     "Ground",
+     0.3999
+    ],
+    [
+     "Ground",
+     0.3989
+    ]
+   ],
+   "road": [
+    [
+     "Ground",
+     0.1547
+    ],
+    [
+     "Ground",
+     0.1527
+    ],
+    [
+     "Ground",
+     0.1515
+    ]
+   ],
+   "excavator": [
+    [
+     "Ground",
+     0.0831
+    ],
+    [
+     "Ground",
+     0.0821
+    ],
+    [
+     "Ground",
+     0.082
+    ]
+   ],
+   "stockpile": [
+    [
+     "Ground",
+     0.1145
+    ],
+    [
+     "Ground",
+     0.1139
+    ],
+    [
+     "Ground",
+     0.1135
+    ]
+   ],
+   "power line": [
+    [
+     "Ground",
+     0.0702
+    ],
+    [
+     "Ground",
+     0.0683
+    ],
+    [
+     "Ground",
+     0.0671
+    ]
+   ]
+  },
+  "synthetic_truck_click": {
+   "gt_voxels": 1661,
+   "mask_voxels": 1797,
+   "iou_vs_box": 0.912,
+   "label": "Vegetation",
+   "label_cos": 0.392,
+   "pred_iou": 0.5105828046798706
+  }
+ }
+}

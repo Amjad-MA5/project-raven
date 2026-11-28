@@ -1,6 +1,6 @@
 # snap/: SNAP (neu-3dvi/SNAP) in the browser, fed by laz-loader tiles.
-# This environment is for the TESTS and the mock engine (CPU, no SNAP model). The real SNAP model needs SNAP's own stack (Python 3.10, torch 2.4.1 + CUDA 12.4,
-# spconv, torch-cluster/scatter, flash-attn or --no-flash, CLIP), which cannot share the repo root's Python 3.13 environment: see snap/README.md, "Real engine".
+# Environment `default` is for the TESTS and the mock engine (CPU, no SNAP model). Environment `engine` (bottom of this file) runs the real SNAP model on a GPU
+# (Python 3.10, torch 2.4.1+cu121, spconv, torch-scatter, CLIP); neither can share the repo root's Python 3.13 environment: see snap/README.md, "Run".
 #
 #   cd /root/project-raven/snap && export PATH=/root/.pixi/bin:$PATH
 #   git clone --depth 1 https://github.com/neu-3dvi/SNAP.git /root/SNAP        # once per machine; tests read its transforms (pinned commit in README)
@@ -52,3 +52,37 @@ args = [{ arg = "snap", default = "/root/SNAP" }]
 cmd = "python tests/test_ui.py --loader ../laz-loader --snap {{ snap }} --node node --node-modules tests/.node/node_modules --out docs/ui_results.json"
 depends-on = [{ task = "ui-deps" }]
 description = "the real static/app.js in jsdom against a live server (mock engine)"
+
+# ---- real SNAP engine (GPU) -------------------------------------------------------------------------------------------------------------------
+# Environment `engine`: SNAP's pinned Python 3.10 and torch 2.4.1 (the PyPI wheel carries CUDA 12.1 and runs on the Colab driver 580), spconv, torch-scatter (PyG wheel
+# for torch 2.4 + cu121), CLIP, timm. No conda package that depends on `pytorch` may go here (it would pull a second torch). flash-attn is not installed: use --no-flash
+# (the T4 is Turing). Everything for the real run lives in this environment:   pixi run -e engine python run_webapp.py --engine snap --no-flash ...
+[feature.engine.dependencies]
+python = "3.10.*"
+numpy = "<2"                # torch 2.4.1 wheels and torch-scatter are built against numpy 1.x
+scipy = ">=1.10"
+laspy = ">=2.5"
+lazrs-python = ">=0.8"
+pyproj = ">=3.6"
+setuptools = "<81"          # CLIP's setup.py imports pkg_resources; built without isolation (below)
+wheel = "*"
+
+[feature.engine.pypi-options]
+no-build-isolation = ["clip"]
+
+[feature.engine.pypi-dependencies]
+torch = "==2.4.1"
+torchvision = "==0.19.1"    # timm imports it
+spconv-cu120 = "*"
+torch-scatter = { url = "https://data.pyg.org/whl/torch-2.4.0%2Bcu121/torch_scatter-2.1.2%2Bpt24cu121-cp310-cp310-linux_x86_64.whl" }   # PyG wheel for torch 2.4 + cu121
+timm = "*"
+addict = "*"
+ftfy = "*"
+regex = "*"
+tqdm = "*"
+clip = { git = "https://github.com/openai/CLIP.git" }
+gdown = "*"                 # the checkpoint is a Google Drive file
+huggingface_hub = "*"       # `hf download` for the K158 point clouds
+
+[environments]
+engine = { features = ["engine"], no-default-feature = true }

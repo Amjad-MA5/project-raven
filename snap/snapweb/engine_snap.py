@@ -77,12 +77,18 @@ class SnapEngine:
 
     # ---- weights -----------------------------------------------------------------------------------------------------------
     def _load(self, path):
-        """The GUI loads with strict=False and discards the report, so a wrong file would silently run on random weights. Report it, refuse a mostly-missing load."""
-        sd = self.torch.load(path, map_location=self.device)["model"]
+        """The GUI loads with strict=False and discards the report, so a wrong file would silently run on random weights. Report it, refuse a mostly-missing load.
+        Loaded with weights_only=True (SNAP's own GUI and demo use a plain torch.load, which would execute any code inside a pickle)."""
+        try:                                                                  # weights_only: a checkpoint is a pickle, this refuses anything but tensors and plain containers
+            sd = self.torch.load(path, map_location=self.device, weights_only=True)["model"]
+        except Exception as e:
+            raise RuntimeError(f"{path} is not a plain weights file (tensors and dicts only): {type(e).__name__}: {str(e)[:200]}") from e
         rep = self.model.load_state_dict(sd, strict=False)
         total = len(self.model.state_dict())
-        out = dict(missing=len(rep.missing_keys), unexpected=len(rep.unexpected_keys), total=total, missing_examples=list(rep.missing_keys[:5]))
-        self.log(f"checkpoint {Path(path).name}: {out['missing']} of {total} model keys missing, {out['unexpected']} unexpected")
+        out = dict(missing=len(rep.missing_keys), unexpected=len(rep.unexpected_keys), total=total, missing_examples=list(rep.missing_keys[:5]),
+                   unexpected_modules=sorted({k.split(".")[0] for k in rep.unexpected_keys}))
+        self.log(f"checkpoint {Path(path).name}: {out['missing']} of {total} model keys missing, {out['unexpected']} checkpoint tensors the model code does not define"
+                 + (f" ({', '.join(out['unexpected_modules'])})" if out["unexpected_modules"] else ""))
         if total and out["missing"] > 0.05 * total:
             raise RuntimeError(f"{out['missing']} of {total} model weights were not found in {path}; wrong file, or not a SNAP checkpoint (e.g. {out['missing_examples']})")
         return out

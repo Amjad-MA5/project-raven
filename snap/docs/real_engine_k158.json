@@ -1,0 +1,269 @@
+{
+ "checks": {
+  "checkpoint: every model key found (extra checkpoint tensors are reported, not an error)": {
+   "ok": true,
+   "detail": "0 of 1162 model keys missing; 30 checkpoint tensors the released model code does not define: ['bg_query_feat', 'confidence_head', 'iou_token_queries', 'merge_text']"
+  },
+  "tile: features extracted on the GPU, voxel count in a plausible range": {
+   "ok": true,
+   "detail": "554,910 points -> 60,601 voxels, load+backbone 1.9 s, peak GPU 2874 MB"
+  },
+  "backbone: one finite feature row per voxel": {
+   "ok": true,
+   "detail": "feat (60601, 128)"
+  },
+  "decode: shapes and dtypes": {
+   "ok": true,
+   "detail": "24 prompts -> masks (24, 60601), tokens (24, 512), 0.29 s"
+  },
+  "decode: finite outputs": {
+   "ok": true,
+   "detail": "iou range 0.209..0.789"
+  },
+  "decode: deterministic (same prompts twice -> identical masks)": {
+   "ok": true,
+   "detail": ""
+  },
+  "decode: a click's mask contains the clicked voxel (frame/coordinate sanity)": {
+   "ok": true,
+   "detail": "100% of 24 prompts; mask sizes median 15076, min 1127, max 20896 voxels"
+  },
+  "backend.segment: one object per click set with label, iou and voxel ids": {
+   "ok": true,
+   "detail": "Buildings iou 0.61 n 19497; Buildings iou 0.66 n 20834; Buildings iou 0.66 n 20896"
+  },
+  "segment everything: runs end to end (no exception)": {
+   "ok": true,
+   "detail": "GUI thresholds: 5 masks; masks used below: 5; labels {'Poles': 1, 'clutter': 2, 'Buildings': 2}; 2.6 s first pass"
+  },
+  "text search: returns ranked masks with finite similarities for every query": {
+   "ok": true,
+   "detail": "truck: Buildings 0.00; building: Buildings 0.29; car: Buildings 0.00; tree: clutter 0.11; ground: clutter 0.13; road: clutter 0.05; excavator: Buildings 0.05; stockpile: clutter 0.17; power line: clutter 0.04"
+  },
+  "export: one instance id per original point, ids 0..K": {
+   "ok": true,
+   "detail": "192,187 of 554,910 points labelled, 5 instances"
+  }
+ },
+ "info": {
+  "gpu": "Tesla T4",
+  "torch": "2.4.1+cu121",
+  "engine_load_s": 14.9,
+  "checkpoint": {
+   "missing": 0,
+   "unexpected": 30,
+   "total": 1162,
+   "unexpected_modules": [
+    "bg_query_feat",
+    "confidence_head",
+    "iou_token_queries",
+    "merge_text"
+   ]
+  },
+  "tile": {
+   "n": 2212,
+   "candidates": 767,
+   "index_points_in_blocks": 1500000
+  },
+  "load_tile_s": 1.9,
+  "points": 554910,
+  "voxels": 60601,
+  "rgb_raw_max": 65535.0,
+  "rgb_scale_detected": "u16",
+  "color_mean_rgb_0_255": [
+   132.6,
+   136.6,
+   139.2
+  ],
+  "color_std": 64.5,
+  "gpu_mem_after_features_MB": 2874,
+  "click_masks": {
+   "prompts": 24,
+   "contains_clicked_voxel": 1.0,
+   "sizes_voxels": [
+    1127,
+    1386,
+    5287,
+    6348,
+    7043,
+    10916,
+    11911,
+    12507,
+    12599,
+    12671,
+    14381,
+    15011,
+    15141,
+    15260,
+    16591,
+    16628,
+    16776,
+    19028,
+    19497,
+    19591,
+    19614,
+    20580,
+    20834,
+    20896
+   ],
+   "decode_s": 0.29
+  },
+  "click_labels": {
+   "Buildings": 23,
+   "Fences": 1
+  },
+  "everything_s": 2.6,
+  "everything": {
+   "gui_thresholds": true,
+   "masks": 5,
+   "labels": {
+    "Poles": 1,
+    "clutter": 2,
+    "Buildings": 2
+   },
+   "sizes_voxels": [
+    20632,
+    341,
+    245,
+    206,
+    183
+   ],
+   "log": [
+    "round 1: 16 prompts (voxel 20 m) -> 3 masks kept, 34% of voxels covered",
+    "round 2: 49 prompts (voxel 10 m) -> 4 masks kept, 35% of voxels covered",
+    "round 3: 164 prompts (voxel 5 m) -> 6 masks kept, 37% of voxels covered",
+    "NMS (IoU > 0.02): 13 -> 5 masks",
+    "segment everything: 5 masks cached for text search (2.6 s)"
+   ],
+   "voxels_covered_pct_of_masks_used_below": 35.6
+  },
+  "text_search_top3": {
+   "truck": [
+    [
+     "Buildings",
+     0.0019
+    ],
+    [
+     "Buildings",
+     -0.002
+    ],
+    [
+     "clutter",
+     -0.0164
+    ]
+   ],
+   "building": [
+    [
+     "Buildings",
+     0.2917
+    ],
+    [
+     "Buildings",
+     0.2907
+    ],
+    [
+     "clutter",
+     0.2267
+    ]
+   ],
+   "car": [
+    [
+     "Buildings",
+     0.0009
+    ],
+    [
+     "Buildings",
+     -0.0029
+    ],
+    [
+     "clutter",
+     -0.0185
+    ]
+   ],
+   "tree": [
+    [
+     "clutter",
+     0.1116
+    ],
+    [
+     "Buildings",
+     0.0921
+    ],
+    [
+     "clutter",
+     0.0902
+    ]
+   ],
+   "ground": [
+    [
+     "clutter",
+     0.132
+    ],
+    [
+     "clutter",
+     0.0916
+    ],
+    [
+     "Buildings",
+     0.0402
+    ]
+   ],
+   "road": [
+    [
+     "clutter",
+     0.053
+    ],
+    [
+     "clutter",
+     0.0288
+    ],
+    [
+     "Buildings",
+     0.01
+    ]
+   ],
+   "excavator": [
+    [
+     "Buildings",
+     0.0492
+    ],
+    [
+     "Buildings",
+     0.0448
+    ],
+    [
+     "clutter",
+     0.0029
+    ]
+   ],
+   "stockpile": [
+    [
+     "clutter",
+     0.1665
+    ],
+    [
+     "clutter",
+     0.1578
+    ],
+    [
+     "Buildings",
+     0.1135
+    ]
+   ],
+   "power line": [
+    [
+     "clutter",
+     0.0426
+    ],
+    [
+     "clutter",
+     -0.0345
+    ],
+    [
+     "Poles",
+     -0.0534
+    ]
+   ]
+  }
+ }
+}
