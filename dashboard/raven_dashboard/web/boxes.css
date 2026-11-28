@@ -24,3 +24,17 @@ body.box-editor { --accent: #ffcf71; }
 #box-class-name { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border-radius: 5px;
   border: 1px solid #455768; background: #12181d; color: inherit; }
 #box-selected-class-row { margin-top: 6px; }
+
+#survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
+#survey-panel label { font-size: 12px; font-weight: 600; }
+.survey-dates { display: flex; justify-content: space-between; gap: 8px; }
+.survey-dates span { min-width: 0; overflow-wrap: anywhere; }
+#survey-split { accent-color: var(--accent); }
+#coverage-key i { display: inline-block; width: 16px; height: 12px; vertical-align: middle;
+  background: repeating-linear-gradient(-45deg, #2b2b2b 0 5px, #454545 5px 8px); border: 1px solid #77828a; }
+.change-scale { height: 7px; margin: 8px 0 3px; background: linear-gradient(90deg, #292929, #ffa52e); }
+#swipe-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 15px; transform: translateX(-50%);
+  cursor: ew-resize; touch-action: none; background: linear-gradient(90deg, transparent 6px, #18212a 6px 7px,
+  #fff 7px 9px, #18212a 9px 10px, transparent 10px); }
+#swipe-divider span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  border: 1px solid white; border-radius: 16px; padding: 1px 6px; background: #222c34; color: white; }

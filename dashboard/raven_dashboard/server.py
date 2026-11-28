@@ -38,6 +38,7 @@ BACKGROUND = (18, 22, 27)
 OVERVIEW_SIDE = 360
 MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
+COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MASK_PATH = re.compile(r"^/mask/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
@@ -131,8 +132,12 @@ def source_info(source, tiles) -> dict:
             "prompt": PROMPT}
 
 
-def make_server(source, tiles: Tiles, analyzer, port: int, *, annotations: AnnotationStore | None = None) -> ThreadingHTTPServer:
-    info = json.dumps(source_info(source, tiles)).encode()
+def make_server(source, tiles: Tiles, analyzer, port: int, *, annotations: AnnotationStore | None = None,
+                comparison=None) -> ThreadingHTTPServer:
+    metadata = source_info(source, tiles)
+    if comparison:
+        metadata["comparison"] = {"earlier": comparison.earlier.path.name, "latest": source.path.name}
+    info = json.dumps(metadata).encode()
     overview = tiles.overview()
 
     class Handler(BaseHTTPRequestHandler):
@@ -186,6 +191,12 @@ def make_server(source, tiles: Tiles, analyzer, port: int, *, annotations: Annot
                     body = analyzer.mask(grid.Chip(level, i, j))
                     if body is not None:
                         return self._send(200, body, "image/png")
+                match = COMPARE_PATH.fullmatch(url.path)
+                if comparison and match:
+                    mode, z, x, y = match.groups()
+                    body = comparison.get(mode, int(z), int(x), int(y))
+                    if body is not None:
+                        return self._send(200, body, "image/jpeg")
                 match = TILE_PATH.match(url.path)
                 if match:
                     body = tiles.get(*map(int, match.groups()))

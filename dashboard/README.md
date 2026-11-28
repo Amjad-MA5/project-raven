@@ -72,3 +72,20 @@ directory to resume. The image key includes the resolved TIFF path, size, and mo
 Each box has a stable ID and integer `x`, `y`, `width`, and `height` in original raster pixels,
 measured from the top-left. Right and bottom bounds are exclusive. If a save fails, keep the tab open,
 address the reported error, and click **Retry**.
+
+### Compare two surveys
+
+Open both orthophotos with the latest survey first:
+
+```bash
+pixi run annotate /path/to/latest.tif --before /path/to/earlier.tiff
+```
+
+**Swipe** shows the earlier flight on the left and the latest on the right. Drag the divider on the map or use
+the slider in **Survey comparison**. Switch to **Earlier** or **Latest** to see either date across the whole map.
+Both surveys use the latest TIFF's map grid. Pan, zoom, boxes, and class labels stay registered as you switch.
+
+**Difference** blends stronger RGB changes toward amber over a dim grayscale view of the latest survey.
+Hatching marks pixels without valid imagery from both dates. Compare highlighted features in Swipe to identify
+construction: shadows, seasonal vegetation, lighting, and small survey offsets can also produce color change.
+Boxes and classes save against the latest survey, including while reviewing earlier imagery.

@@ -42,6 +42,24 @@
     <div class="muted" id="name">loading…</div>
     <div class="muted" id="model" style="margin-top:6px"><span class="dot"></span>connecting</div>
   </section>
+  <section id="survey-panel" hidden>
+    <h2>Survey comparison</h2>
+    <label for="survey-mode">View</label>
+    <select id="survey-mode">
+      <option value="swipe">Swipe</option><option value="latest">Latest</option>
+      <option value="earlier">Earlier</option><option value="difference">Difference</option>
+    </select>
+    <div id="swipe-controls">
+      <div class="survey-dates muted"><span id="earlier-date"></span><span id="latest-date"></span></div>
+      <input type="range" id="survey-split" min="0" max="100" value="50" aria-label="Swipe position">
+    </div>
+    <div id="change-key" hidden>
+      <div class="change-scale" aria-hidden="true"></div>
+      <div class="survey-dates muted"><span>Similar</span><span>Greater color change</span></div>
+      <p class="muted">Use Swipe to check bright areas for construction, shadows, or seasonal changes.</p>
+    </div>
+    <div id="coverage-key" class="muted"><i aria-hidden="true"></i> <span></span></div>
+  </section>
   <section>
     <h2><span class="swatch"></span>Road segmentation</h2>
     <label class="row"><input type="checkbox" id="show" checked> show road mask (H)</label>
@@ -56,6 +74,7 @@
 </aside>
 <main>
   <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
+  <div id="swipe-divider" aria-hidden="true" hidden><span>↔</span></div>
   <div class="overlay" id="banner" hidden></div>
   <div id="zoom"><button id="in" title="Zoom in (+)">+</button><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Whole raster (0)">⤢</button></div>
   <div class="overlay" id="coords">–</div>
@@ -67,6 +86,7 @@ const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
 let editor = null;
+let surveyMode = 'latest', split = 0.5;
 let result = null, miniImage = null;
 
 // ---------------------------------------------------------------- settings kept in this browser
@@ -89,7 +109,7 @@ function clampView() {
 }
 
 // ---------------------------------------------------------------- tiles
-const tiles = new Map();                 // "z/x/y" -> {img, ok, failed}
+const tiles = new Map();                 // "layer/z/x/y" -> {img, ok, failed}
 let loading = 0, wanted = [];
 function pumpTiles() {
   while (loading < 6 && wanted.length) {
@@ -99,28 +119,31 @@ function pumpTiles() {
     tiles.set(key, tile); loading++;
     tile.img.onload = () => { tile.ok = true; loading--; draw(); pumpTiles(); };
     tile.img.onerror = () => { loading--; setTimeout(() => { tiles.delete(key); draw(); }, 3000); pumpTiles(); };
-    tile.img.src = `/tiles/${key}.jpg`;
+    tile.img.src = `/${key}.jpg`;
     if (tiles.size > 700) for (const [old, t] of tiles) { if (t.ok) { tiles.delete(old); break; } }
   }
 }
-function drawTiles() {
+function drawTiles(layerPath, left, right, need) {
   const dpr = window.devicePixelRatio || 1;
   const z = Math.min(info.max_level, Math.max(0, Math.floor(Math.log2(view.scale / Math.min(dpr, 1.5)))));
-  const span = info.tile * 2 ** z, [x0, y0, x1, y1] = visible(), need = [];
+  if (left >= right) return;
+  const span = info.tile * 2 ** z, [x0, y0] = toRaster(left, 0), [x1, y1] = toRaster(right, size().h);
+  const [ax, ay] = toScreen(0, 0), [bx, by] = toScreen(info.width, info.height);
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, right - left, size().h); ctx.clip();
+  ctx.beginPath(); ctx.rect(ax, ay, bx - ax, by - ay); ctx.clip();
   for (let ty = Math.max(0, Math.floor(y0 / span)); ty * span < Math.min(y1, info.height); ty++)
     for (let tx = Math.max(0, Math.floor(x0 / span)); tx * span < Math.min(x1, info.width); tx++) {
       const [sx, sy] = toScreen(tx * span, ty * span), side = span / view.scale;
-      const key = `${z}/${tx}/${ty}`, tile = tiles.get(key);
+      const key = `${layerPath}/${z}/${tx}/${ty}`, tile = tiles.get(key);
       if (tile?.ok) { tiles.delete(key); tiles.set(key, tile); ctx.drawImage(tile.img, sx, sy, side + .5, side + .5); continue; }
       if (!tile) need.push({ key, d: (sx + side / 2 - size().w / 2) ** 2 + (sy + side / 2 - size().h / 2) ** 2 });
       for (let up = 1; z + up <= info.max_level; up++) {           // meanwhile show the matching part of a coarser tile
-        const f = 2 ** up, parent = tiles.get(`${z + up}/${Math.floor(tx / f)}/${Math.floor(ty / f)}`);
+        const f = 2 ** up, parent = tiles.get(`${layerPath}/${z + up}/${Math.floor(tx / f)}/${Math.floor(ty / f)}`);
         if (parent?.ok) { const p = info.tile / f;
           ctx.drawImage(parent.img, (tx % f) * p, (ty % f) * p, p, p, sx, sy, side + .5, side + .5); break; }
       }
     }
-  wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
-  pumpTiles();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- road masks
@@ -218,7 +241,19 @@ function frame() {
   if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
   ctx.imageSmoothingEnabled = view.scale > 0.5;
-  drawTiles(); drawMasks(); drawPending(); editor?.paint(); drawMini();
+  const need = [];
+  const divider = surveyMode === 'swipe' ? s.w * split : 0;
+  if (surveyMode === 'swipe') drawTiles('compare/earlier', 0, divider, need);
+  if (surveyMode === 'latest' || surveyMode === 'swipe') {
+    drawTiles('tiles', divider, s.w, need);
+    ctx.save(); ctx.beginPath(); ctx.rect(divider, 0, s.w - divider, s.h); ctx.clip();
+    drawMasks(); drawPending(); ctx.restore();
+  } else {
+    drawTiles('compare/' + surveyMode, 0, s.w, need);
+  }
+  wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
+  pumpTiles();
+  editor?.paint(); drawMini();
 }
 function drawMini() {
   if (!miniImage) return;
@@ -343,6 +378,47 @@ $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
 window.addEventListener('resize', () => info && moved());
 
+// ---------------------------------------------------------------- comparing surveys
+function surveyLabel(filename) {
+  const iso = filename.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) return iso[0];
+  const k158 = filename.match(/_(\d{2})(\d{2})(\d{2})_Bestand/i);
+  return k158 ? `20${k158[1]}-${k158[2]}-${k158[3]}` : filename;
+}
+function startComparison(pair) {
+  const panel = $('#survey-panel'), mode = $('#survey-mode'), slider = $('#survey-split'), divider = $('#swipe-divider');
+  const earlier = surveyLabel(pair.earlier), latest = surveyLabel(pair.latest);
+  $('#earlier-date').textContent = earlier;
+  $('#latest-date').textContent = latest;
+  mode.querySelector('[value=earlier]').textContent = 'Earlier · ' + earlier;
+  mode.querySelector('[value=latest]').textContent = 'Latest · ' + latest;
+  $('#mini').title = 'Latest survey overview';
+  function changeMode() {
+    surveyMode = mode.value;
+    divider.hidden = $('#swipe-controls').hidden = surveyMode !== 'swipe';
+    $('#change-key').hidden = surveyMode !== 'difference';
+    $('#coverage-key').hidden = surveyMode === 'latest';
+    $('#coverage-key span').textContent = surveyMode === 'difference' ? 'No shared imagery' : 'No earlier imagery';
+    draw();
+  }
+  function setSplit(percent) {
+    slider.value = String(percent);
+    split = Number(slider.value) / 100;
+    divider.style.left = slider.value + '%';
+    draw();
+  }
+  slider.oninput = () => setSplit(slider.value);
+  function dragDivider(e) {
+    const bounds = map.getBoundingClientRect();
+    setSplit(100 * (e.clientX - bounds.left) / bounds.width);
+  }
+  divider.onpointerdown = e => { divider.setPointerCapture(e.pointerId); dragDivider(e); };
+  divider.onpointermove = e => { if (divider.hasPointerCapture(e.pointerId)) dragDivider(e); };
+  mode.onchange = changeMode;
+  panel.hidden = false;
+  changeMode();
+}
+
 // ---------------------------------------------------------------- start
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1)), E = parseFloat(h.get('E')), N = parseFloat(h.get('N')), width = parseFloat(h.get('width'));
@@ -362,6 +438,7 @@ async function start() {
   mini.width = Math.round(info.width * k); mini.height = Math.round(info.height * k);
   image.src = '/overview.jpg';
   if (window.createBoxEditor) editor = window.createBoxEditor({map, ctx, info, toScreen, toRaster, local, draw});
+  if (info.comparison) startComparison(info.comparison);
   if (!fromHash()) view = { x: info.width / 2, y: info.height / 2, scale: fitScale() };
   moved(); map.focus();
 }

@@ -10,9 +10,10 @@ from tif_loader import TifSource
 
 from .analyzer import Analyzer
 from .annotations import AnnotationStore
+from .comparison import SurveyComparison
 from .detector import Sam3Road
 from .grid import Coverage
-from .server import Tiles, make_server
+from .server import TILE, Tiles, make_server
 
 DEFAULT_PORT = 8097
 K158 = (Path(__file__).resolve().parents[2]
@@ -26,6 +27,8 @@ def main(argv=None, *, annotate=False) -> int:
     parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the K158 orthophoto in data/)")
     parser.add_argument("--port", type=int, default=8098 if annotate else DEFAULT_PORT)
     if annotate:
+        parser.add_argument("--before", type=Path, metavar="OLDER_TIFF",
+                            help="compare an earlier georeferenced survey with the primary TIFF")
         parser.add_argument("--labels-dir", type=Path, default=Path(__file__).resolve().parents[1] / "labels",
                             help="directory for per-image annotation JSON files (default: dashboard/labels)")
     args = parser.parse_args(argv)
@@ -38,7 +41,12 @@ def main(argv=None, *, annotate=False) -> int:
         tiles = Tiles(source, coverage)
         analyzer = Analyzer(source, coverage, Sam3Road())
         annotations = AnnotationStore(source, args.labels_dir) if annotate else None
-        server = make_server(source, tiles, analyzer, args.port, annotations=annotations)
+        comparison = None
+        if annotate and args.before:
+            earlier = TifSource(args.before)
+            comparison = SurveyComparison(source, earlier, TILE)
+            print(f"comparing {earlier.path.name} with {source.path.name}", flush=True)
+        server = make_server(source, tiles, analyzer, args.port, annotations=annotations, comparison=comparison)
         if annotations:
             print(f"labels: {annotations.path}", flush=True)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:

@@ -1,4 +1,5 @@
 """Pixel geometry, durability and the browser editing workflow on a small known raster."""
+import io
 import json
 import shutil
 import threading
@@ -9,13 +10,15 @@ from uuid import uuid4
 import numpy as np
 import pytest
 import rasterio
+from PIL import Image
 from rasterio.transform import from_origin
 from tif_loader import TifSource
 
 from raven_dashboard.analyzer import Analyzer
 from raven_dashboard.annotations import AnnotationStore, Conflict
+from raven_dashboard.comparison import SurveyComparison
 from raven_dashboard.grid import Coverage
-from raven_dashboard.server import Tiles, make_server
+from raven_dashboard.server import TILE, Tiles, make_server
 
 
 @pytest.fixture
@@ -85,18 +88,58 @@ def test_classes_in_legacy_annotations(raster, tmp_path):
     assert AnnotationStore(source, tmp_path).read() == {"image": store.image, "classes": ["Storm drain"], "boxes": []}
 
 
+@pytest.fixture
+def past_raster(tmp_path):
+    # The same red landmark on a cropped survey with twice the pixel size.
+    path = tmp_path / "site_2026-01-15.tif"
+    rgba = np.full((4, 225, 300), 60, dtype="uint8")
+    rgba[3] = 255
+    rgba[0, 40:60, 40:60] = 240
+    rgba[:3, 75:95, 130:150] = 230  # Only visible on the earlier survey.
+    rgba[3, 120:140, 40:60] = 0
+    with rasterio.open(path, "w", driver="GTiff", width=300, height=225, count=4, dtype="uint8",
+                       crs="EPSG:25832", transform=from_origin(390002.5, 5882998.75, .05, .05)) as ds:
+        ds.write(rgba)
+    return path
+
+
+def test_survey_alignment_and_common_mask(raster, past_raster):
+    with rasterio.open(raster, "r+") as ds:
+        mask = np.full(ds.shape, 255, dtype="uint8")
+        mask[80:110, 140:170] = 0
+        ds.write_mask(mask)
+    comp = SurveyComparison(TifSource(raster), TifSource(past_raster), TILE)
+
+    def tile(mode, col=0, row=0, level=0):
+        return np.array(Image.open(io.BytesIO(comp.get(mode, level, col, row))))
+
+    older = tile("earlier")
+    assert older[150, 200, 0] > 220 and older[150, 200, 2] < 80
+    assert abs(int(older[80, 200, 0]) - 60) < 5
+    delta = tile("difference")
+    assert np.ptp(delta[150, 200]) < 5  # Aligned red landmark has no change.
+    changed = tile("difference", col=1)[220, 380 - 256]
+    assert changed[0] > 230 and changed[1] > 135 and changed[2] < 75
+    for region in (delta[:30, :30], delta[85:100, 145:160],
+                   tile("difference", row=1)[45:60, 188:202]):
+        assert region.max() - region.min() > 14 and region.max() < 90  # Hatch outside shared coverage.
+    assert tile("earlier", level=1)[75, 100, 0] > 220
+    assert comp.get("difference", 0, 10, 10) is None
+
+
 class OfflineRoad:
     def load(self):
         raise RuntimeError("SAM unavailable during labeling test")
 
 
 @contextmanager
-def serve(path, directory, annotate=True):
+def serve(path, directory, annotate=True, before=None):
     source = TifSource(path)
     coverage = Coverage.from_source(source)
     analyzer = Analyzer(source, coverage, OfflineRoad()).start()
     store = AnnotationStore(source, directory) if annotate else None
-    server = make_server(source, Tiles(source, coverage), analyzer, 0, annotations=store)
+    comparison = SurveyComparison(source, TifSource(before), TILE) if before else None
+    server = make_server(source, Tiles(source, coverage), analyzer, 0, annotations=store, comparison=comparison)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -109,7 +152,7 @@ def serve(path, directory, annotate=True):
         source.close()
 
 
-def test_box_editor_in_chromium(raster, tmp_path):
+def test_box_editor_in_chromium(raster, past_raster, tmp_path):
     from playwright.sync_api import Error, expect, sync_playwright
 
     with sync_playwright() as playwright:
@@ -245,5 +288,29 @@ def test_box_editor_in_chromium(raster, tmp_path):
             expect(page.locator("#box-count")).to_have_text("4")
             expect(names.locator("option")).to_have_text(["Unassigned", "Storm drain", "Manhole"])
             assert page.request.get(restarted + "/api/annotations").json() == recorded
+        with serve(raster, directory, before=past_raster) as (compare_url, store):
+            page.goto(compare_url)
+            saved()
+            mode = page.locator("#survey-mode")
+            expect(mode).to_have_value("swipe")
+            expect(page.locator("#earlier-date")).to_have_text("2026-01-15")
+            # x=380 is bright in the earlier survey and gray in the latest.
+            def wait_color(color):
+                page.wait_for_function("""color => ctx.getImageData(380*2,220*2,1,1).data
+                                       .slice(0, 3).every((v,i) => Math.abs(v-color[i]) < 8)""", arg=color)
+
+            wait_color([230, 230, 230])
+            drag((700, 300), (500, 300))
+            wait_color([60, 60, 60])
+            assert store.read() == recorded  # Dragging the divider cannot place a box.
+            mode.select_option("difference")
+            wait_color([255, 165, 46])
+            assert pixel(380, 220)[2] < 75
+            mode.select_option("earlier")
+            wait_color([230, 230, 230])
+            mode.select_option("latest")
+            wait_color([60, 60, 60])
+            assert store.read() == recorded
+
         assert not errors
         browser.close()
