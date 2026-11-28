@@ -12,6 +12,10 @@ from pathlib import Path
 from uuid import UUID
 
 
+# Optional provenance of an imported box: "model" until a person edits or confirms it.
+SOURCES = ("model", "model-checked")
+
+
 class Conflict(ValueError):
     """Another editor or a different raster has superseded this edit."""
 
@@ -33,8 +37,10 @@ class AnnotationStore:
             raise ValueError("use a single line of text for the class name")
 
     def _check_box(self, box):
-        if not isinstance(box, dict) or box.keys() - {"class", "angle"} != {"id", "x", "y", "width", "height"}:
+        if not isinstance(box, dict) or box.keys() - {"class", "angle", "source"} != {"id", "x", "y", "width", "height"}:
             raise ValueError("expected a bounding box")
+        if box.get("source", "model") not in SOURCES:
+            raise ValueError("box source must be one of " + ", ".join(SOURCES))
         if "class" in box:
             self._check_class(box["class"])
         if not isinstance(box["id"], str) or str(UUID(box["id"])) != box["id"]:

@@ -38,7 +38,15 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       <select id="box-selected-class"><option value="">Unassigned</option></select>
     </div>
     <div class="box-save"><span id="box-status" class="muted" role="status"></span>
-      <button id="box-retry" hidden>Retry</button></div>`;
+      <button id="box-retry" hidden>Retry</button></div>
+    <div id="box-model" hidden>
+      <header><h2>Model boxes</h2><span id="box-model-count"></span></header>
+      <p class="muted">Dashed boxes come from the detector and are not checked yet. Move, resize, rotate or
+        reclassify one, or press <b>C</b>, to mark it checked (solid). <b>Delete</b> removes a wrong one.
+        <b>]</b> / <b>[</b> select the next / previous unchecked box in the active class.</p>
+      <div id="box-model-classes"></div>
+      <div id="box-model-current" class="muted"></div>
+    </div>`;
   document.querySelector('aside section').after(panel);
   const el = id => panel.querySelector('#box-' + id);
   const boxes = new Map();
@@ -50,6 +58,11 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
   const pending = [];
   let labeling = true, selected = null, gesture = null, lastSize = null;
   let imageId = null, saving = false, failure = '';
+  let activeClass = null;
+  const CLASS_COLORS = {manhole: '#4fd1e8', gully: '#ff9b54', 'pipe outlet': '#7ee081', unsure: '#c59bff'};
+  const classColor = name => CLASS_COLORS[(name ?? '').toLowerCase()] ?? '#fff';
+  const isModel = box => box?.source === 'model' || box?.source === 'model-checked';
+  const unchecked = box => box?.source === 'model';
 
   function updatePanel() {
     el('count').textContent = String(boxes.size);
@@ -63,6 +76,64 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     el('status').textContent = failure || (!imageId ? 'Loading labels…' : pending.length ? 'Saving…' : 'All edits saved');
     el('status').dataset.error = String(Boolean(failure));
     el('retry').hidden = !failure;
+    updateModelPanel();
+  }
+
+  function modelClasses() {
+    const names = new Map();
+    for (const box of boxes.values()) if (isModel(box)) {
+      const name = box.class ?? 'Unassigned', n = names.get(name) ?? {open: 0, all: 0};
+      n.all++; if (unchecked(box)) n.open++; names.set(name, n);
+    }
+    return names;
+  }
+
+  function updateModelPanel() {
+    const names = modelClasses(), list = el('model-classes');
+    el('model').hidden = !names.size;
+    if (!names.size) return;
+    let open = 0, all = 0;
+    for (const n of names.values()) { open += n.open; all += n.all; }
+    el('model-count').textContent = `${open} to check / ${all}`;
+    if (!activeClass || !names.has(activeClass)) activeClass = [...names].find(([, n]) => n.open)?.[0] ?? [...names.keys()][0];
+    const key = [...names].map(([k, n]) => k + n.open + '/' + n.all).join('|') + activeClass;
+    if (list.dataset.key === key) return;
+    list.dataset.key = key;
+    list.replaceChildren();
+    for (const [name, n] of names) {
+      const row = document.createElement('div');
+      row.className = 'box-model-row' + (name === activeClass ? ' active' : '');
+      row.innerHTML = '<span class="name"><i></i><span></span></span><span class="n"></span>'
+        + '<button data-step="-1" title="Previous unchecked">‹</button><button data-step="1" title="Next unchecked">›</button>';
+      row.querySelector('i').style.background = classColor(name === 'Unassigned' ? '' : name);
+      row.querySelector('.name span').textContent = name;
+      row.querySelector('.n').textContent = `${n.open} / ${n.all}`;
+      for (const b of row.querySelectorAll('button')) b.onclick = () => { activeClass = name; step(+b.dataset.step); map.focus(); };
+      list.append(row);
+    }
+  }
+
+  // Select the next unchecked model box of the active class and centre the map on it.
+  function step(direction) {
+    const items = [...boxes.values()].filter(b => unchecked(b) && (b.class ?? 'Unassigned') === activeClass);
+    if (!items.length) { el('model-current').textContent = `No unchecked ${activeClass} boxes left.`; updateModelPanel(); return; }
+    const at = items.findIndex(b => b.id === selected);
+    const box = items[at < 0 ? (direction > 0 ? 0 : items.length - 1) : (at + direction + items.length) % items.length];
+    selected = box.id;
+    const [a, b, c, d, e, f] = info.transform, cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const width = Math.max(8, 6 * Math.max(box.width, box.height) * info.resolution[0]);
+    location.hash = `E=${(a * cx + b * cy + c).toFixed(2)}&N=${(d * cx + e * cy + f).toFixed(2)}&width=${width.toFixed(0)}`;
+    el('model-current').textContent = `${activeClass}: ${items.indexOf(box) + 1} of ${items.length} unchecked`;
+    updatePanel();
+    draw();
+  }
+
+  function confirmSelected() {
+    const before = boxes.get(selected);
+    if (!labeling || gesture || !unchecked(before)) return;
+    const after = {...before, source: 'model-checked'};
+    boxes.set(before.id, after);
+    enqueue({before, after});
   }
 
   async function loadBoxes() {
@@ -109,6 +180,10 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     draw();
   }
   function commit(before, after) {
+    if (after && unchecked(before)) {
+      after = {...after, source: 'model-checked'};
+      boxes.set(after.id, after);
+    }
     enqueue({before, after});
   }
 
@@ -252,22 +327,25 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       const [sx, sy] = toScreen(cx, cy);
       const [ux, uy] = toScreen(box.x, box.y);
       const w = 2 * (sx - ux), h = 2 * (sy - uy);
-      const color = box.id === selected ? '#ffcf71' : '#fff';
+      const color = box.id === selected ? '#ffcf71' : classColor(box.class);
       ctx.save(); ctx.translate(sx, sy); ctx.rotate((box.angle ?? 0) * degrees);
       ctx.strokeStyle = '#18212a'; ctx.lineWidth = 4;
       ctx.strokeRect(-w / 2, -h / 2, w, h);
       ctx.strokeStyle = color; ctx.lineWidth = 2;
+      if (unchecked(box)) ctx.setLineDash([7, 4]);
       ctx.strokeRect(-w / 2, -h / 2, w, h);
+      ctx.setLineDash([]);
       ctx.restore();
-      if (box.class) {
+      if (box.class || isModel(box)) {
+        const tag = (box.class ?? 'Unassigned') + (unchecked(box) ? ' · model?' : box.source === 'model-checked' ? ' · model ✓' : '');
         ctx.font = '600 12px system-ui, sans-serif';
-        const tagWidth = Math.min(ctx.measureText(box.class).width + 10, map.clientWidth);
+        const tagWidth = Math.min(ctx.measureText(tag).width + 10, map.clientWidth);
         const left = Math.max(0, Math.min(x, map.clientWidth - tagWidth));
         const top = y >= 21 ? y - 20 : Math.max(0, y + 4);
         ctx.fillStyle = '#18212a';
         ctx.fillRect(left, top, tagWidth, 17);
         ctx.fillStyle = color;
-        ctx.fillText(box.class, left + 5, top + 12, tagWidth - 10);
+        ctx.fillText(tag, left + 5, top + 12, tagWidth - 10);
       }
     }
     if (labeling && selected) {
@@ -412,6 +490,11 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
   el('label').onclick = () => setMode(true);
   el('navigate').onclick = () => setMode(false);
   el('delete').onclick = remove;
+  window.addEventListener('keydown', event => {
+    if (event.target.matches('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === ']' || event.key === '[') { if (activeClass) { event.preventDefault(); step(event.key === ']' ? 1 : -1); } }
+    else if (event.key === 'c' || event.key === 'C') { event.preventDefault(); confirmSelected(); }
+  });
   window.addEventListener('keydown', event => {
     if (event.key !== 'Delete' || event.target.matches('input, select, textarea') || !labeling || !selected) return;
     event.preventDefault();

@@ -378,3 +378,14 @@ def test_box_editor_in_chromium(raster, past_raster, tmp_path):
 
         assert not errors
         browser.close()
+
+
+def test_model_source_is_optional_and_validated(raster, tmp_path):
+    store = AnnotationStore(SimpleNamespace(path=raster, width=800, height=600), tmp_path / "labels")
+    box = dict(id=str(uuid4()), x=1, y=2, width=10, height=10, source="model")
+    store.apply({"image": store.image["id"], "before": None, "after": box})
+    checked = dict(box, x=5, source="model-checked")
+    store.apply({"image": store.image["id"], "before": box, "after": checked})
+    assert store.read()["boxes"] == [checked]
+    with pytest.raises(ValueError, match="source"):
+        store.apply({"image": store.image["id"], "before": checked, "after": dict(checked, source="robot")})

@@ -42,3 +42,15 @@ body.box-editor { --accent: #ffcf71; }
 .box-angle-row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
 #box-angle { width: 6em; padding: 4px 6px; border: 1px solid #455768; border-radius: 5px;
   background: #12181d; color: inherit; font: inherit; }
+
+#box-model { margin-top: 16px; padding-top: 12px; border-top: 1px solid #2c3944; }
+#box-model header { display: flex; justify-content: space-between; align-items: baseline; }
+#box-model-count { color: var(--accent); font-variant-numeric: tabular-nums; }
+#box-model p { line-height: 1.4; margin: 6px 0 8px; }
+.box-model-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 5px; }
+.box-model-row.active { background: #12181d; }
+.box-model-row .name { flex: 1; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.box-model-row i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.box-model-row .n { font-variant-numeric: tabular-nums; font-size: 12px; color: #aab4ba; }
+.box-model-row button { padding: 1px 8px; }
+#box-model-current { margin-top: 6px; min-height: 1.4em; }
