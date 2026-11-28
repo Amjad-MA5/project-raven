@@ -94,3 +94,13 @@ engine = { features = ["engine"], no-default-feature = true }
 [feature.engine.tasks.download-checkpoint]
 cmd = "python download_checkpoint.py"
 description = "download and verify SNAP_Aerial.pth from Google Drive (pass --out PATH, --force, --accept-any-hash)"
+
+[tasks.index]
+cmd = "python -m laz_loader index"
+env = { PYTHONPATH = "../laz-loader" }
+description = "build laz-loader's chunk index of a .laz once (separately, before the web app): pixi run index FILE [--force] [--no-sha] [--cache-dir DIR]"
+
+[tasks.index-info]
+cmd = "python -m laz_loader info"
+env = { PYTHONPATH = "../laz-loader" }
+description = "header facts of a .laz and whether its chunk index exists and is valid: pixi run index-info FILE [--cache-dir DIR]"

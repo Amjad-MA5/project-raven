@@ -145,6 +145,27 @@ st, ev1 = call("/api/everything", {"sid": sid1}); e1 = wait(ev1["job"])["result"
 check("tile 1 (building): everything finds a building", "building" in {o_["label"] for o_ in e1}, f"labels {sorted({o_['label'] for o_ in e1})}")
 st, tx1 = call("/api/text", {"sid": sid1, "prompt": "building"}); check("text search 'building' on tile 1", tx1["results"][0]["label"] == "building", f"{tx1['results'][:2]}")
 
+# ---- run_webapp.py and the chunk index: built separately, never silently --------------------------------------------------------------------------------
+import subprocess
+def run_app(laz_path, cache):
+    return subprocess.run([sys.executable, str(root / "run_webapp.py"), "--laz", str(laz_path), "--snap-root", a.snap, "--engine", "mock", "--loader-dir", a.loader,
+                           "--port", "0", "--cache-dir", str(cache)], capture_output=True, text=True, timeout=60)
+laz2 = S.make(tmp / "noindex.laz"); cache2 = tmp / "idx_none"; cache2.mkdir()
+t0 = time.time(); r2 = run_app(laz2, cache2)
+check("run_webapp without an index stops at once (exit 2), says how to build it, and builds nothing", r2.returncode == 2 and "no chunk index" in r2.stderr and "pixi run index" in r2.stderr and not list(cache2.iterdir()) and time.time() - t0 < 30,
+      f"exit {r2.returncode}, {time.time() - t0:.1f} s, cache dir entries: {len(list(cache2.iterdir()))}")
+LazSource(laz2, cache_dir=cache2).build_index()
+old_sidecar = next(cache2.iterdir()); old_bytes = old_sidecar.read_bytes()
+with open(laz2, "ab") as f_: f_.write(b"\0" * 10)                                    # the file changes after it was indexed
+r3 = run_app(laz2, cache2)
+check("a file that changed after indexing does not use the old sidecar (its name carries the file fingerprint): refused, says to build the index",
+      r3.returncode == 2 and "no chunk index" in r3.stderr and old_sidecar.read_bytes() == old_bytes and len(list(cache2.iterdir())) == 1, f"exit {r3.returncode}; sidecars in the cache: {len(list(cache2.iterdir()))}")
+from laz_loader.index import index_path
+import shutil
+shutil.copy(old_sidecar, index_path(laz2, cache2))                                    # a sidecar of ANOTHER state of the file placed under this file's sidecar name
+r4 = run_app(laz2, cache2)
+check("a sidecar that does not describe the file (copied under its name) is refused with the --force rebuild command", r4.returncode == 2 and "does not match" in r4.stderr and "--force" in r4.stderr, r4.stderr.strip()[-130:])
+
 httpd.shutdown()
 json.dump(res, open(a.out, "w"), indent=1)
 print(f"\n{sum(v['ok'] for v in res.values())}/{len(res)} checks passed")

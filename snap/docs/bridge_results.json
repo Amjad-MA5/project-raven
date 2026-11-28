@@ -77,6 +77,6 @@
  },
  "all tiles prepare without error": {
   "ok": true,
-  "detail": "3 tiles, 1,010,021 points -> 218,284 voxels, 1.1 s total on CPU; largest tile 101,415 voxels"
+  "detail": "3 tiles, 1,010,021 points -> 218,284 voxels, 0.4 s total on CPU; largest tile 101,415 voxels"
  }
 }

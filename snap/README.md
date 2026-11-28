@@ -16,6 +16,13 @@ clear), and tiles come from `laz-loader` (`LazSource`) instead of one small file
 
 ## Run
 
+Index the point cloud once, separately (laz-loader's chunk index: one streaming pass that never holds the file in memory; **49 s for the 108 M-point K158 2026-11-05 file on the 2-CPU VM**, a 201 KB sidecar in `laz-loader/.cache/index/` that the `ll` command and this app share):
+
+    pixi run index /root/project-raven/data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz       # [--force] [--no-sha] [--cache-dir DIR]
+    pixi run index-info <same file>                                                                                        # is there a valid index?
+
+`run_webapp.py` does **not** build it on its own: without a sidecar it stops within a second, before any model is loaded, and prints this command (`--build-index` makes it build the index itself, as `ll serve --build-index` does). The sidecar's name carries a fingerprint of the file, so a file that changed never matches an old sidecar.
+
 Mock engine (CPU, no SNAP model; a banner says so; for trying the interface):
 
     export PATH=/root/.pixi/bin:$PATH
@@ -33,8 +40,8 @@ Real engine (GPU), in the pixi environment `engine` of this folder (Python 3.10,
     pixi run -e engine python tests/real_engine_check.py --snap /root/SNAP --ckpt /root/SNAP/checkpoints/SNAP_Aerial.pth --loader ../laz-loader \
         --laz <K158 .laz> --tile 2212 --out docs/real_engine_k158.json
 
-Use another port than 8080 (Colab's own app holds it). The server binds to 127.0.0.1: forward the port to your browser (VS Code Ports tab, or `ssh -L`). The first start builds laz-loader's
-chunk index (47-55 s once per file, a sidecar in `laz-loader/.cache/index/`). Pick a tile on the density map (double-click loads it). The SNAP Aerial checkpoint is a Google Drive file
+Use another port than 8080 (Colab's own app holds it). The server binds to 127.0.0.1: forward the port to your browser (VS Code Ports tab, or `ssh -L`). The point cloud must have been indexed
+first (see above). Pick a tile on the density map (double-click loads it). The SNAP Aerial checkpoint is a Google Drive file
 (id `1VnRuXuLfxs-CTG5_bAbJ5MO7Kd-MSCAK`); `download_checkpoint.py` fetches it with `gdown`, compares the SHA-256 with the pinned one (`0c5870513430d5d3c5412911a4203fdebfc6cce7292c422c5f601b45fa44b79f`), refuses a tiny (error page) or mismatching download and leaves an existing different file alone unless `--force`; the file is a plain weights file and is loaded with `weights_only=True`. If the SNAP authors replace the file on Drive, the hash check fails on purpose: use `--accept-any-hash` (or `--sha256 NEW`) after looking at the new file.
 
 ## Controls (same as SNAP's GUI)
@@ -61,7 +68,7 @@ chunk index (47-55 s once per file, a sidecar in `laz-loader/.cache/index/`). Pi
 ## Tests
 
     cd /root/project-raven/snap && export PATH=/root/.pixi/bin:$PATH
-    pixi run test            # bridge 20 + backend/HTTP 31 + engine plumbing 10 + checkpoint download 15 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
+    pixi run test            # bridge 20 + backend/HTTP 34 + engine plumbing 10 + checkpoint download 15 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
     pixi run test-ui         # 35 checks of the real static/app.js in jsdom against a live server (installs jsdom once, needs network)
     pixi run test --snap /other/SNAP
 

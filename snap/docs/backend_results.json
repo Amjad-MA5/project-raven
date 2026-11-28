@@ -122,5 +122,17 @@
  "text search 'building' on tile 1": {
   "ok": true,
   "detail": "[{'id': 'm2', 'similarity': 1.0, 'label': 'building'}, {'id': 'm1', 'similarity': 0.0, 'label': 'ground'}]"
+ },
+ "run_webapp without an index stops at once (exit 2), says how to build it, and builds nothing": {
+  "ok": true,
+  "detail": "exit 2, 0.3 s, cache dir entries: 0"
+ },
+ "a file that changed after indexing does not use the old sidecar (its name carries the file fingerprint): refused, says to build the index": {
+  "ok": true,
+  "detail": "exit 2; sidecars in the cache: 1"
+ },
+ "a sidecar that does not describe the file (copied under its name) is refused with the --force rebuild command": {
+  "ok": true,
+  "detail": "an noindex.laz (size or content fingerprint differs); rebuild it). Rebuild it: pixi run index /tmp/tmpdcb62rlv/noindex.laz --force"
  }
 }

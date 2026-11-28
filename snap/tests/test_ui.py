@@ -13,7 +13,7 @@ import synth_scene
 tmp = Path(tempfile.mkdtemp()); laz = synth_scene.make(tmp / "scene.laz")
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 srv = subprocess.Popen([sys.executable, str(here.parent / "run_webapp.py"), "--laz", str(laz), "--snap-root", a.snap, "--engine", "mock", "--loader-dir", a.loader,
-                        "--port", str(port), "--export-dir", str(tmp / "exports")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        "--port", str(port), "--export-dir", str(tmp / "exports"), "--build-index", "--cache-dir", str(tmp / "idx")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 try:
     for _ in range(300):
         try:
