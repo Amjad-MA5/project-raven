@@ -1,0 +1,25 @@
+=== a: center=391079.3,5882471.3&size=100&max_points=1000000
+WebGL renderer: ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA Tesla T4 (0x00001EB8)), NVIDIA)
+launcher: 1.00 M pts handed to the viewer (a random subset of the 1.34 M pts in the window) · built in 2.776 s · 9.0 MB · 3.4 s in all (after 3.8 s)
+viewer says opened: True (after 7.9 s)
+viewer text: Orbit | Walk | Fly | Pan | More | Navigation | Click the scan to look around | WASD to move · Esc or click to release | Drag to orbit · Scroll to zoom · Double-click to focus | × | Top | N | Opened K158_2026-11-05_w391029_5882421_391129_5882521.laz.
+frames per second, idle:  57.3  (114 frames in 2.0 s)
+frames per second, orbit: 120.5  (485 frames in 4.0 s, 197 mouse moves)
+problems: none | screenshot: /root/od_shots_k158/k158_batch_a.png
+=== b: center=391079.3,5882471.3&size=100&max_points=1000000&pdal=outlier,voxel:0.1
+WebGL renderer: ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA Tesla T4 (0x00001EB8)), NVIDIA)
+launcher: 1.00 M pts handed to the viewer (a random subset of the 1.34 M pts in the window) · built in 16.639 s · 8.9 MB · PDAL outlier,voxel:0.1 · 17.8 s in all (after 18.4 s)
+viewer says opened: True (after 22.0 s)
+viewer text: Orbit | Walk | Fly | Pan | More | Navigation | Click the scan to look around | WASD to move · Esc or click to release | Drag to orbit · Scroll to zoom · Double-click to focus | × | Top | N | Opened K158_2026-11-05_w391029_5882421_391129_5882521.laz.
+frames per second, idle:  60.7  (121 frames in 2.0 s)
+frames per second, orbit: 120.4  (485 frames in 4.0 s, 187 mouse moves)
+problems: none | screenshot: /root/od_shots_k158/k158_batch_b.png
+=== c: window=390927.5,5882619.5,391027.5,5882719.5&max_points=3000000
+WebGL renderer: ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA Tesla T4 (0x00001EB8)), NVIDIA)
+launcher: 1.17 M pts handed to the viewer · built in 1.613 s · 10.7 MB · 2.3 s in all (after 2.8 s)
+viewer says opened: True (after 6.3 s)
+viewer text: Orbit | Walk | Fly | Pan | More | Navigation | Click the scan to look around | WASD to move · Esc or click to release | Drag to orbit · Scroll to zoom · Double-click to focus | × | Top | N | Opened K158_2026-11-05_w390928_5882620_391028_5882720.laz.
+frames per second, idle:  60.7  (121 frames in 2.0 s)
+frames per second, orbit: 120.6  (487 frames in 4.0 s, 212 mouse moves)
+problems: none | screenshot: /root/od_shots_k158/k158_batch_c.png
+ALL-DONE

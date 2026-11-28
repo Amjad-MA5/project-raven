@@ -1,0 +1,16 @@
+source.json: K158_2026-11-05.laz 108,174,739 points, 2164 blocks, crs ETRS89 / UTM zone 32N, 0.01 s
+overview.json: 90x96 cells, counts sum 108,174,739 (= points 108,174,739), non-empty cells 1618, 32 KB, 0.00 s
+100 m window, all points, laz: HTTP 200, in window 1167278, sent 1167278, 10.7 MB, server 1.714 s, wall 1.73 s, decoded 2000000
+   equals library window: True (library 1,167,278 points in 1.16 s); expected count from the PDAL-checked window: False
+same, las: 42.0 MB, server 1.218 s, wall 1.27 s
+same, default budget: sent 1000000 of 1167278, 9.2 MB, server 1.553 s, wall 1.56 s
+with PDAL outlier,voxel:0.1: sent 936221 of 1167278, 8.6 MB, server 15.093 s, wall 15.10 s
+with PDAL ground, 200k budget: server 2.396 s, classes {np.uint8(1): np.int64(10768), np.uint8(2): np.int64(189232)}
+tile 0 (100 m): HTTP 200, tiles with points 219, 4 points, wall 0.09 s
+tile 100: HTTP 200, 414155 of 414155 points, row,col 15,8, wall 0.63 s
+random 0: HTTP 200, 523686 of 523686, wall 1.56 s
+refusal check window=390000,5882000,391000.5,5883000: HTTP 413 in 0.00 s: window sides may be at most 1000 m
+refusal check center=391000,5882600&size=1000: HTTP 413 in 0.01 s: the window would decode about 64,900,000 points (limit 24,000,000); ask for a smaller window
+refusal check window=1,2,3,4: HTTP 404 in 0.00 s: no points in this window
+refusal check center=391000,5882600&size=500: HTTP 413 in 0.00 s: the window would decode about 30,650,000 points (limit 24,000,000); ask for a smaller window
+server process RSS after all requests: 461 MB

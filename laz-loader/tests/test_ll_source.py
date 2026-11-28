@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from synth_formats import FORMATS, X_RANGE, Y_RANGE, Z_RANGE, make_any
-from laz_loader import Batch, ChunkIndex, ChunkIndexError, LazSource
+from laz_loader import Batch, ChunkIndex, ChunkIndexError, LazSource, WindowTooLarge
 from laz_loader import index as index_mod
 from laz_loader.source import to_int
 
@@ -350,6 +350,19 @@ def test_empty_batch_is_a_valid_batch(sources):
     assert laspy.read(io.BytesIO(e.to_laz_bytes())).header.point_count == 0
     with pytest.raises(ValueError):
         e.extent_int()
+
+
+def test_decode_limit_counts_the_points_of_the_candidate_blocks_and_is_inclusive(sources):
+    src = sources["tiles"]
+    x0, y0, _, _ = src.extent_m()
+    bx = (x0 + 0.5, y0 + 5.0, x0 + 2.5, y0 + 30.0)
+    lo, hi, zi = src.int_box(bx)
+    need = int(src.index.count[src.index.select(lo, hi, zi)].sum())
+    assert need > 0
+    assert len(src.window(bx, max_decode=need)) > 0, "a window that needs exactly the limit is allowed"
+    with pytest.raises(WindowTooLarge) as e:
+        src.window(bx, max_decode=need - 1)
+    assert e.value.need == need and e.value.limit == need - 1
 
 
 def test_a_forked_child_reads_after_the_parent_did_without_hanging(sources):

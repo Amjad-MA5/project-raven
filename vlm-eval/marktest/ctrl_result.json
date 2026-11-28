@@ -1,0 +1,144 @@
+{
+ "model": "gpt-5.4",
+ "prompt": "mark arrows on road",
+ "runs": 3,
+ "effort": null,
+ "tiles": {
+  "t1": {
+   "ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "raw": [
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrows are visible; candidates appear to be lane dashes, edge markings, or small bright artifacts."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrow markings are visible; candidates appear to be lane/edge markings or small bright artifacts."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrow markings are visible; candidates appear to be lane dashes, edge markings, or small bright artifacts."
+    }
+   ],
+   "selected": [],
+   "votes": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0,
+    "8": 0,
+    "9": 0,
+    "10": 0,
+    "11": 0,
+    "12": 0
+   },
+   "unsure_votes": {},
+   "runs_ok": 3,
+   "runs_saying_object_visible": 0,
+   "invalid_ids": []
+  },
+  "t2": {
+   "ids": [
+    13,
+    14,
+    15,
+    16
+   ],
+   "raw": [
+    {
+     "selected": [],
+     "unsure": [
+      13
+     ],
+     "object_visible": false,
+     "note": "No clear road arrow is visible. Candidate 13 is on the roadway but does not clearly form part of an arrow; 14, 15, and 16 are off the road near the path/grass."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrow is visible; candidates appear to be small bright markings/edge features rather than parts of an arrow."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrows are visible in this view; candidates appear to be small bright markings/noise off the roadway or lane markings rather than arrow symbols."
+    }
+   ],
+   "selected": [],
+   "votes": {
+    "13": 0,
+    "14": 0,
+    "15": 0,
+    "16": 0
+   },
+   "unsure_votes": {
+    "13": 1
+   },
+   "runs_ok": 3,
+   "runs_saying_object_visible": 0,
+   "invalid_ids": []
+  },
+  "t3": {
+   "ids": [
+    17
+   ],
+   "raw": [
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible in this view. Candidate 17 is off the road on the path/edge area and not part of an arrow."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible; candidate 17 is off the road and not part of an arrow."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible; candidate 17 is off the road and not part of an arrow."
+    }
+   ],
+   "selected": [],
+   "votes": {
+    "17": 0
+   },
+   "unsure_votes": {},
+   "runs_ok": 3,
+   "runs_saying_object_visible": 0,
+   "invalid_ids": []
+  }
+ },
+ "selected_all": {
+  "t1": [],
+  "t2": [],
+  "t3": []
+ }
+}

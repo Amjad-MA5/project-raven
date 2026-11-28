@@ -11,7 +11,7 @@ from . import index as index_mod
 from . import lasio
 from .batch import Batch
 from .index import ChunkIndex, ChunkIndexError
-from .sampling import NoBatch, SamplingMixin
+from .sampling import NoBatch, SamplingMixin, WindowTooLarge
 
 MAX_READ_BLOCKS = 40          # at most this many blocks are decoded at once (bounds memory for large windows)
 
@@ -193,11 +193,12 @@ class LazSource(SamplingMixin):
         return lo, hi, zi
 
     # ---- reading -----------------------------------------------------------------------------------------------------------
-    def window(self, bounds=None, *, z=None, int_bounds=None, int_z=None, _cache: BlockCache | None = None) -> Batch:
+    def window(self, bounds=None, *, z=None, int_bounds=None, int_z=None, max_decode: int | None = None, _cache: BlockCache | None = None) -> Batch:
         """The points with  x0 <= x < x1  and  y0 <= y < y1  (metres in the file's CRS; optional z=(z0, z1) the same way).
 
         The box is half-open on the stored integer coordinates (like the pieces of `plan`/`crop`), so neighbouring windows never share a point.
-        Pass `int_bounds=((xlo, ylo), (xhi, yhi))` to give stored integers directly.
+        Pass `int_bounds=((xlo, ylo), (xhi, yhi))` to give stored integers directly. `max_decode` refuses (WindowTooLarge) a window whose
+        blocks hold more points than that, judged from the index before anything is decoded.
         """
         if int_bounds is None:
             if bounds is None:
@@ -211,6 +212,8 @@ class LazSource(SamplingMixin):
             self.log("no index: scanning the whole file (build_index() makes windows fast)")
             return self._scan(lo, hi, zi)
         ids = idx.select(lo, hi, zi)
+        if max_decode is not None and int(idx.count[ids].sum()) > max_decode:
+            raise WindowTooLarge(int(idx.count[ids].sum()), max_decode)
         b = self.read_blocks(ids, lo, hi, zi, cache=_cache)
         b.info.update(window_int=[list(map(int, lo)), list(map(int, hi))], blocks_read=int(len(ids)), blocks_total=int(idx.n))
         return b

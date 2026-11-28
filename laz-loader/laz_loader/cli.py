@@ -177,15 +177,38 @@ def cmd_viewer(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    out = _out(args)
-    man = crop_mod.load_manifest(out)
-    if man is None or not man.get("pieces"):
-        print(f"error: {out} has no pieces yet; run `crop` first", file=sys.stderr)
-        return 1
-    ids = [e["id"] for e in man["pieces"]]
-    print(f"pieces available: {', '.join(ids)}")
-    print(f"open  http://127.0.0.1:{args.port}/?piece={ids[0]}   (forward the port from a remote machine; do not bind wider)")
-    server_mod.serve(out, viewer_mod.paths()["dist"], port=args.port, bind=args.bind, allow_remote=args.allow_remote)
+    from .ondemand import OnDemand
+    ondemand, out, ids = None, None, []
+    if args.source:
+        from .source import LazSource
+        src = LazSource(args.source, cache_dir=args.cache_dir)
+        if src.index is None:
+            if not args.build_index:
+                print(f"error: {src.path.name} has no chunk index yet: run `ll index {args.source}` once (about 50 s for 108 M points), or add --build-index", file=sys.stderr)
+                return 1
+            src.build_index(log=lambda m: print(m, flush=True))
+        ondemand = OnDemand(src, {k: v for k, v in (("max_points", args.max_points), ("max_decode_points", args.max_decode_points)) if v})
+    if args.out or not args.source:
+        out = _out(args)
+        man = crop_mod.load_manifest(out)
+        if man is None or not man.get("pieces"):
+            if ondemand is None:
+                print(f"error: {out} has no pieces yet; run `crop` first", file=sys.stderr)
+                return 1
+            print(f"note: {out} has no pieces; serving batches from the source only")
+            out = None
+        else:
+            ids = [e["id"] for e in man["pieces"]]
+            print(f"pieces available: {', '.join(ids)}")
+    if ondemand is not None:
+        ov = ondemand.overview_json()
+        k = max(range(len(ov["counts"])), key=ov["counts"].__getitem__)                 # the densest cell of the footprint map
+        (x0, y0, x1, y1), (r, c) = ov["bounds"], divmod(k, ov["nx"])
+        cx, cy = x0 + (c + 0.5) * (x1 - x0) / ov["nx"], y1 - (r + 0.5) * (y1 - y0) / ov["ny"]
+        print(f"open  http://127.0.0.1:{args.port}/?center={cx:.1f},{cy:.1f}&size=100   (a 100 m square in the densest part; forward the port from a remote machine, do not bind wider)")
+    elif ids:
+        print(f"open  http://127.0.0.1:{args.port}/?piece={ids[0]}   (forward the port from a remote machine; do not bind wider)")
+    server_mod.serve(out, viewer_mod.paths()["dist"], port=args.port, bind=args.bind, allow_remote=args.allow_remote, ondemand=ondemand)
     return 0
 
 
@@ -384,8 +407,13 @@ def build_parser() -> argparse.ArgumentParser:
     vw.add_argument("--lines", type=int, default=12)
     vw.set_defaults(fn=cmd_viewer)
 
-    sv = sub.add_parser("serve", help="serve the viewer, the launcher and this run's pieces (loopback only)")
-    sv.add_argument("--out")
+    sv = sub.add_parser("serve", help="serve the viewer, the launcher, a run's pieces and/or on-demand batches from a source (loopback only)")
+    sv.add_argument("--out", help="a run directory (its pieces appear in the launcher)")
+    sv.add_argument("--source", help="a .laz with a chunk index: batches are built in memory per request and sent to the viewer, never saved")
+    sv.add_argument("--build-index", action="store_true", help="build the chunk index of --source if it has none")
+    sv.add_argument("--cache-dir", help="where the chunk index sidecar lives")
+    sv.add_argument("--max-points", type=int, help="server limit for one batch (default 3,000,000)")
+    sv.add_argument("--max-decode-points", type=int, help="refuse windows whose blocks hold more points than this (default 24,000,000)")
     sv.add_argument("--port", type=int, default=DEFAULT_PORT)
     sv.add_argument("--bind", default="127.0.0.1")
     sv.add_argument("--allow-remote", action="store_true", help="allow a non-loopback address (the data leaves this machine!)")

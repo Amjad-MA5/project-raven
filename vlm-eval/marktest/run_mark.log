@@ -1,0 +1,10 @@
+=== CONTROL: real p01, no arrows exist (correct answer: nothing)
+t1: selected [] | votes {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0} | runs ok 3/3 | object_visible in 0 | invalid []
+t2: selected [] | votes {13: 0, 14: 0, 15: 0, 16: 0} | runs ok 3/3 | object_visible in 0 | invalid []
+t3: selected [] | votes {17: 0} | runs ok 3/3 | object_visible in 0 | invalid []
+=== SYNTHETIC: one painted arrow = candidate 14 in tile t2 (correct answer: only 14)
+t1: selected [] | votes {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0} | runs ok 3/3 | object_visible in 0 | invalid []
+t2: selected [14] | votes {13: 1, 14: 3, 15: 0, 16: 0, 17: 0} | runs ok 3/3 | object_visible in 3 | invalid []
+t3: selected [] | votes {18: 0} | runs ok 3/3 | object_visible in 0 | invalid []
+MARK_DONE
+FINISHED

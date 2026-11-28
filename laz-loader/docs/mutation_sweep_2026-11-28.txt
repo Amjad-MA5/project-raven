@@ -1,0 +1,26 @@
+{'mutation': 'window decode limit ignored', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 57 deselected in 1.87s'}
+{'mutation': 'window decode limit off by one (>= instead of >)', 'caught': False, 'seconds': 3, 'last_line': '1 passed, 106 deselected in 2.27s'}
+{'mutation': 'tile budget seed ignores the tile number', 'caught': True, 'seconds': 5, 'last_line': '1 failed, 57 deselected in 4.13s'}
+{'mutation': 'window side limit removed', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 18 passed, 24 deselected in 2.80s'}
+{'mutation': 'max_points server limit removed', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 23 deselected in 2.44s'}
+{'mutation': 'PDAL preset names not checked', 'caught': False, 'seconds': 3, 'last_line': '34 passed, 24 deselected in 2.58s'}
+{'mutation': 'one-batch lock off', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 56 deselected in 2.10s'}
+{'mutation': 'byte limit off', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 57 deselected in 3.22s'}
+{'mutation': 'overview rounding drops points', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 57 deselected in 2.65s'}
+{'mutation': 'HEAD builds a batch (guard off)', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 57 deselected in 3.04s'}
+{'mutation': 'Host check off for GET', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 88 deselected in 2.03s'}
+{'mutation': 'internal errors leak details', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 57 deselected in 1.88s'}
+{'mutation': 'points_in_window not recorded', 'caught': False, 'seconds': 9, 'last_line': '3 passed, 55 deselected in 7.82s'}
+{'mutation': 'preset arguments not validated', 'caught': True, 'seconds': 1, 'last_line': '1 failed, 2 passed, 57 deselected in 0.27s'}
+{'mutation': 'COPC empty window crashes again', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 83 deselected in 3.03s'}
+{'mutation': 'with_dimension stores wrapped values', 'caught': True, 'seconds': 5, 'last_line': '1 failed, 19 deselected in 3.72s'}
+{'mutation': 'collate offset not cumulative', 'caught': True, 'seconds': 7, 'last_line': '1 failed, 18 deselected in 5.59s'}
+{'mutation': 'collated origin applied to the wrong rows', 'caught': True, 'seconds': 5, 'last_line': '1 failed, 18 deselected in 3.85s'}
+{'mutation': 'local coordinates cast from absolute float32', 'caught': True, 'seconds': 5, 'last_line': '1 failed, 19 deselected in 3.44s'}
+ALL FILES RESTORED (sha256 unchanged): True
+SWEEP DONE
+{'mutation': 'window decode limit off by one (>= instead of >)', 'caught': True, 'seconds': 3, 'last_line': '1 failed, 107 deselected in 1.95s'}
+{'mutation': 'PDAL preset names not checked', 'caught': True, 'seconds': 5, 'last_line': '1 failed, 34 passed, 24 deselected in 3.86s'}
+{'mutation': 'points_in_window not recorded', 'caught': True, 'seconds': 4, 'last_line': '1 failed, 2 passed, 55 deselected in 3.12s'}
+ALL FILES RESTORED (sha256 unchanged): True
+SWEEP DONE

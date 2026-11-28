@@ -1,0 +1,46 @@
+{
+ "device": "cuda",
+ "gpu": "Tesla T4",
+ "torch": "2.14.1",
+ "points_in_file": 108174739,
+ "throughput": [
+  {
+   "workers": 0,
+   "crop_m": 60.0,
+   "points_per_crop": 16384,
+   "batch": 8,
+   "batches": 10,
+   "first_batch_s": 4.43,
+   "batches_per_s_after_first": 0.2,
+   "crops_per_s_after_first": 1.6,
+   "points_per_s_after_first": 25929
+  },
+  {
+   "workers": 2,
+   "crop_m": 60.0,
+   "points_per_crop": 16384,
+   "batch": 8,
+   "batches": 10,
+   "first_batch_s": 10.43,
+   "batches_per_s_after_first": 0.23,
+   "crops_per_s_after_first": 1.8,
+   "points_per_s_after_first": 29947
+  }
+ ],
+ "training": {
+  "crops": 48,
+  "val_crops": 16,
+  "crop_m": 40.0,
+  "points_per_crop": 8192,
+  "labelled_points_train": 393216,
+  "ground_fraction_train": 0.938,
+  "majority_baseline_acc": 0.938,
+  "prep_s": 37.2,
+  "steps": 300,
+  "loss_first": 0.3089,
+  "loss_last": 0.0767,
+  "step_ms": 20.8,
+  "val_accuracy": 0.95,
+  "val_points": 131072
+ }
+}

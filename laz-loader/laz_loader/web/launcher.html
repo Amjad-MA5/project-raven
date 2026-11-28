@@ -14,23 +14,49 @@
   #pieces li:hover { background: #1b2230; } #pieces li.active { background: #20324f; border-color: #3b5b8c; }
   #pieces li .id { font-weight: 600; } #pieces li .meta { display: block; color: #8d98ad; font-size: 11px; }
   #pieces li.big .meta::after { content: " · above the viewer's point budget"; color: #ffd479; }
-  #nav { display: flex; gap: 6px; margin: 6px 0; } button { background: #2a3447; color: #e8e8e8; border: 0; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+  #nav, .row { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; align-items: center; }
+  button { background: #2a3447; color: #e8e8e8; border: 0; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
   a { color: #8fb8ff; }
   button:hover { background: #3a4660; } button:disabled { opacity: .4; cursor: default; }
+  #tabs { display: flex; gap: 4px; margin: 6px 0; } #tabs button.on { background: #3b5b8c; }
   #msg { margin: 8px 0; color: #ffd479; min-height: 1.4em; } #msg.error { color: #ff8a80; }
   #main { flex: 1; position: relative; } iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #030817; }
   .hint { color: #8d98ad; font-size: 11px; margin-top: 10px; }
+  #map { display: block; background: #030817; border: 1px solid #263044; cursor: crosshair; margin: 6px 0; }
+  label { color: #b9c3d6; font-size: 12px; } input, select { background: #0b0f17; color: #e8e8e8; border: 1px solid #263044; border-radius: 4px; padding: 3px 5px; }
+  input[type=number] { width: 88px; } select { max-width: 150px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="layout">
   <div id="side">
-    <h1>Pieces <span id="count"></span></h1>
+    <h1 id="title">laz-loader</h1>
     <div class="sub" id="src"></div>
-    <div id="nav"><button id="prev">&#9650; previous</button><button id="next">next &#9660;</button><button id="reload" title="Re-read the manifest (new pieces appear)">refresh</button></div>
+    <div id="tabs" hidden><button id="tab-source">Source</button><button id="tab-pieces">Pieces</button></div>
+
+    <section id="sec-source" hidden>
+      <canvas id="map" width="264" height="264" title="Point density of the source (from its chunk index). Click to load a batch there."></canvas>
+      <div class="row"><label>size (m) <input id="size" type="number" min="1" step="10" value="100"></label>
+        <label>max points <input id="maxpts" type="number" min="1000" step="100000" value="1000000"></label></div>
+      <div class="row"><label>PDAL <select id="preset"></select></label></div>
+      <div id="nav"><button id="here" disabled title="Load a square of this size around the marker">load at marker</button>
+        <button id="rand" title="A random crop, reproducible by its number">random crop</button>
+        <button id="tprev" title="Previous tile that holds points">&#9664; tile</button><button id="tnext" title="Next tile that holds points">tile &#9654;</button></div>
+      <div class="row"><a id="save" href="#" download hidden title="Build this batch again and save it as a .laz file">save this batch as .laz</a></div>
+    </section>
+
+    <section id="sec-pieces" hidden>
+      <h1>Pieces <span id="count"></span></h1>
+      <div id="nav2"><div id="pnav" class="row"><button id="prev">&#9650; previous</button><button id="next">next &#9660;</button><button id="reload" title="Re-read the manifest (new pieces appear)">refresh</button></div></div>
+      <ul id="pieces"></ul>
+    </section>
+
     <div id="msg"></div>
-    <ul id="pieces"></ul>
-    <div class="hint">Top of the scene first. Each piece is a plain .laz opened by OpenLiDARViewer in the frame on the right;
+    <div class="hint" id="hint-source" hidden>A batch is built in memory from the source for each request and handed to the viewer with its own <code>load-file</code> embed message: nothing is written to disk
+      and nothing leaves this machine. Deep links: <code>/?center=x,y&amp;size=100</code>, <code>/?window=x0,y0,x1,y1</code>, <code>/?tile=3&amp;size=100</code>, <code>/?random=2&amp;seed=0&amp;size=100</code>,
+      with <code>max_points</code> and <code>pdal</code> (e.g. <code>outlier,voxel:0.1</code>). Tiles are numbered from the top-left.</div>
+    <div class="hint" id="hint-pieces" hidden>Top of the scene first. Each piece is a plain .laz opened by OpenLiDARViewer in the frame on the right;
       this page hands it over with the viewer's own <code>load-file</code> embed message, so nothing is uploaded anywhere.
       The viewer runs in its embed mode (top bar and tool dock hidden, measurement panel kept), the only mode in which it accepts a file from its parent.
       Link to a piece directly with <code>/?piece=p01</code>; the full interface, where you drop a file yourself, is at <a href="/viewer.html" target="_blank" rel="noopener">/viewer.html</a>.</div>
@@ -39,27 +65,50 @@
 </div>
 <script>
 "use strict";
-/* No dataset names here: everything comes from /api/manifest.json. */
+/* No dataset names here: everything comes from /api/manifest.json and /api/source.json. */
 var MAX_EMBED_BYTES = 256 * 1024 * 1024;     /* the viewer's cap on a load-file message */
 var BUDGET_POINTS = 3000000;                 /* the viewer's stated load budget on a capable desktop */
 var manifest = null, pieces = [], current = null, token = 0;
+var source = null, overview = null, centre = null, lastWindow = null, tileNo = 0, tileCount = null, randNo = 0, mapImage = null;
 function el(id) { return document.getElementById(id); }
 function setMsg(t, err) { var m = el("msg"); m.textContent = t || ""; m.className = err ? "error" : ""; }
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(2) + " M pts" : (n / 1e3).toFixed(0) + " k pts"; }
 
-async function loadManifest() {
+/* Hand a file to a fresh viewer in the frame: load the viewer, wait for its `ready` message, post the bytes (transferred, not copied). */
+function handOver(buf, name, my) {
+  var frame = el("frame");
+  var ready = new Promise(function (resolve, reject) {
+    var timer = setTimeout(function () { window.removeEventListener("message", on); reject(new Error("the viewer did not announce itself within 60 s")); }, 60000);
+    function on(ev) {
+      if (ev.source === frame.contentWindow && ev.origin === window.location.origin && ev.data && ev.data.source === "openlidarviewer" && ev.data.type === "ready") {
+        clearTimeout(timer); window.removeEventListener("message", on); resolve();
+      }
+    }
+    window.addEventListener("message", on);
+  });
+  frame.src = "/viewer.html?embed=1&measurements=1&file=" + encodeURIComponent(name);        /* a fresh viewer per file = a clean state */
+  return ready.then(function () {
+    if (my !== token) return false;                                            /* the user picked something else meanwhile */
+    frame.contentWindow.postMessage({ type: "load-file", buffer: buf, name: name }, window.location.origin, [buf]);
+    return true;
+  });
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ pieces of a run */
+async function loadManifest(quiet) {
   try {
     var r = await fetch("/api/manifest.json", { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     manifest = await r.json();
-  } catch (e) { manifest = null; pieces = []; setMsg("No manifest yet: run `crop` first (" + e.message + ").", true); render(); return; }
+  } catch (e) { manifest = null; pieces = []; if (!quiet) setMsg("No manifest yet: run `crop` first (" + e.message + ").", true); renderPieces(); return false; }
   pieces = (manifest.pieces || []).slice().sort(function (a, b) { return a.rank - b.rank; });
-  el("src").textContent = (manifest.source && manifest.source.name || "") + (manifest.source && manifest.source.crs ? " · " + manifest.source.crs : "");
-  if (!pieces.length) setMsg("The manifest lists no pieces yet.", true);
-  render();
+  if (!source) el("src").textContent = (manifest.source && manifest.source.name || "") + (manifest.source && manifest.source.crs ? " · " + manifest.source.crs : "");
+  if (!pieces.length && !quiet) setMsg("The manifest lists no pieces yet.", true);
+  renderPieces();
+  return pieces.length > 0;
 }
 
-function render() {
+function renderPieces() {
   var ul = el("pieces"); ul.textContent = "";
   pieces.forEach(function (p) {
     var li = document.createElement("li");
@@ -85,7 +134,7 @@ async function openPiece(id) {
     setMsg(p.id + " is " + (p.bytes / 1e6).toFixed(0) + " MB, above the viewer's 256 MiB embed limit. Download /pieces/" + p.id + ".laz and drop it onto the viewer (open /viewer.html).", true);
     return;
   }
-  current = id; render(); setMsg("Loading " + p.id + " (" + (p.bytes / 1e6).toFixed(1) + " MB) ...");
+  current = id; renderPieces(); setMsg("Loading " + p.id + " (" + (p.bytes / 1e6).toFixed(1) + " MB) ...");
   window.history.replaceState(null, "", "/?piece=" + encodeURIComponent(id));
   var frame = el("frame");
   var ready = new Promise(function (resolve, reject) {
@@ -110,13 +159,175 @@ async function openPiece(id) {
 }
 
 function step(d) { var i = pieces.findIndex(function (p) { return p.id === current; }); var j = i + d; if (j >= 0 && j < pieces.length) openPiece(pieces[j].id); }
+
+/* -------------------------------------------------------------------------------------------------------- batches built on demand */
+async function loadSource() {
+  try {
+    var r = await fetch("/api/source.json", { cache: "no-store" });
+    if (!r.ok) return false;
+    source = await r.json();
+    if (!source.available) { source = null; return false; }
+    var o = await fetch("/api/overview.json", { cache: "no-store" });
+    overview = o.ok ? await o.json() : null;
+  } catch (e) { source = null; return false; }
+  el("src").textContent = source.name + " · " + fmt(source.points) + (source.crs ? " · " + source.crs : "");
+  var sel = el("preset"); sel.textContent = "";
+  source.presets.forEach(function (p) { var o2 = document.createElement("option"); o2.value = p.value; o2.textContent = p.label; sel.appendChild(o2); });
+  el("size").value = source.default_size || 100;
+  el("maxpts").value = source.limits.default_points;
+  el("maxpts").max = source.limits.max_points;
+  makeMapImage(); drawMap();
+  return true;
+}
+
+function makeMapImage() {
+  if (!overview) return;
+  var c = document.createElement("canvas"); c.width = overview.nx; c.height = overview.ny;
+  var ctx = c.getContext("2d"), img = ctx.createImageData(overview.nx, overview.ny);
+  var mx = 1; overview.counts.forEach(function (v) { if (v > mx) mx = v; });
+  overview.counts.forEach(function (v, i) {
+    var t = v > 0 ? Math.log(1 + v) / Math.log(1 + mx) : 0;                    /* density on a log scale */
+    img.data[4 * i] = Math.round(30 + 200 * t); img.data[4 * i + 1] = Math.round(50 + 170 * t * t); img.data[4 * i + 2] = Math.round(90 + 120 * (1 - t)); img.data[4 * i + 3] = v > 0 ? 255 : 0;
+  });
+  ctx.putImageData(img, 0, 0); mapImage = c;
+  var cv = el("map"), w = overview.bounds[2] - overview.bounds[0], h = overview.bounds[3] - overview.bounds[1];       /* fit a 264 px box, keep the aspect */
+  if (w >= h) { cv.width = 264; cv.height = Math.max(40, Math.round(264 * h / w)); } else { cv.height = 264; cv.width = Math.max(40, Math.round(264 * w / h)); }
+}
+
+function toPx(x, y) {
+  var b = overview.bounds, cv = el("map");
+  return [(x - b[0]) / (b[2] - b[0]) * cv.width, (b[3] - y) / (b[3] - b[1]) * cv.height];
+}
+
+function drawMap() {
+  var cv = el("map"), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!overview || !mapImage) return;
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(mapImage, 0, 0, cv.width, cv.height);
+  if (lastWindow) {
+    var a = toPx(lastWindow[0], lastWindow[3]), b = toPx(lastWindow[2], lastWindow[1]);
+    ctx.strokeStyle = "#ffd479"; ctx.lineWidth = 1.5; ctx.strokeRect(a[0], a[1], Math.max(3, b[0] - a[0]), Math.max(3, b[1] - a[1]));
+  }
+  if (centre) {
+    var p = toPx(centre[0], centre[1]); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(p[0] - 6, p[1]); ctx.lineTo(p[0] + 6, p[1]); ctx.moveTo(p[0], p[1] - 6); ctx.lineTo(p[0], p[1] + 6); ctx.stroke();
+  }
+}
+
+function common(extra) {
+  var q = new URLSearchParams(extra);
+  q.set("size", String(Math.max(1, Number(el("size").value) || 100)));
+  q.set("max_points", String(Math.max(1000, Math.round(Number(el("maxpts").value) || source.limits.default_points))));
+  if (el("preset").value) q.set("pdal", el("preset").value);
+  return q;
+}
+
+function applyParams(p) {                                                       /* controls follow a deep link */
+  if (p.get("size")) el("size").value = p.get("size");
+  if (p.get("max_points")) el("maxpts").value = p.get("max_points");
+  if (p.get("pdal") !== null) {
+    var sel = el("preset"), v = p.get("pdal");
+    if (!Array.prototype.some.call(sel.options, function (o) { return o.value === v; })) { var o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); }
+    sel.value = v;
+  }
+  if (p.get("tile") !== null) tileNo = Number(p.get("tile")) || 0;
+  if (p.get("random") !== null) randNo = (Number(p.get("random")) || 0) + 1;
+  if (p.get("center")) { var c = p.get("center").split(",").map(Number); if (c.length === 2 && isFinite(c[0]) && isFinite(c[1])) centre = c; }
+}
+
+/* Returns "ok", "empty" (only with skipEmpty: the server found no points in a tile the index listed), "error" or "stale". */
+async function openBatch(qs, skipEmpty) {
+  var my = ++token;
+  setMsg("Building the batch ...");
+  var t0 = performance.now();
+  try {
+    var resp = await fetch("/api/batch?" + qs, { cache: "no-store" });
+    if (!resp.ok) {
+      var err = null; try { err = (await resp.json()).error; } catch (e) { /* not JSON */ }
+      if (skipEmpty && resp.status === 404 && /no points in this window/.test(err || "")) return "empty";
+      throw new Error(err || ("HTTP " + resp.status));
+    }
+    var h = function (k) { return resp.headers.get(k); };
+    var buf = await resp.arrayBuffer();
+    if (my !== token) return "stale";
+    if (buf.byteLength > MAX_EMBED_BYTES) throw new Error("the batch is above the viewer's 256 MiB embed limit; lower max points");
+    var disp = h("Content-Disposition") || "", m = /filename="([^"]+)"/.exec(disp), name = m ? m[1] : "batch.laz";
+    var nPts = Number(h("X-LL-Points")), nWin = Number(h("X-LL-Points-In-Window")), secs = h("X-LL-Seconds"), bytes = buf.byteLength;
+    var win = (h("X-LL-Window") || "").split(",").map(Number);
+    if (win.length === 4 && win.every(isFinite)) { lastWindow = win; centre = [(win[0] + win[2]) / 2, (win[1] + win[3]) / 2]; }
+    if (h("X-LL-Tiles")) { tileCount = Number(h("X-LL-Tiles")); tileNo = Number(h("X-LL-Tile")); } else { tileCount = null; }
+    window.history.replaceState(null, "", "/?" + qs);
+    var s = new URLSearchParams(qs); s.set("download", "1"); s.delete("format");
+    el("save").href = "/api/batch?" + s.toString(); el("save").hidden = false; el("save").setAttribute("download", name);
+    updateButtons(); drawMap();
+    setMsg("Handing " + fmt(nPts) + " to the viewer ...");
+    var ok = await handOver(buf, name, my);
+    var presets = h("X-LL-Presets");
+    if (ok) setMsg(fmt(nPts) + " handed to the viewer" + (nWin > nPts ? (presets ? " (the window holds " + fmt(nWin) + "; the PDAL filters and the budget thinned it)" : " (a random subset of the " + fmt(nWin) + " in the window)") : "") + " · built in " + secs + " s · " + (bytes / 1e6).toFixed(1) + " MB"
+                   + (presets ? " · PDAL " + presets : "") + " · " + ((performance.now() - t0) / 1000).toFixed(1) + " s in all");
+    return ok ? "ok" : "stale";
+  } catch (e) { if (my === token) setMsg("No batch: " + e.message, true); return "error"; }
+}
+
+/* Tile k of the grid. The index only says which tiles may hold points, so one can turn out empty: step on in the same direction. */
+async function openTile(k, dir) {
+  for (var tries = 0; tries < 40; tries++) {
+    tileNo = k;
+    var r = await openBatch(common({ tile: String(k) }).toString(), true);
+    if (r !== "empty") return;
+    k += dir;
+    if (k < 0) { setMsg("No earlier tile holds points.", true); return; }
+    setMsg("Tile " + (k - dir) + " holds no points; trying tile " + k + " ...");
+  }
+  setMsg("No tile with points within 40 steps.", true);
+}
+
+function updateButtons() {
+  el("here").disabled = !centre;
+  el("tprev").disabled = tileCount === null ? false : tileNo <= 0;
+  el("tnext").disabled = tileCount === null ? false : tileNo >= tileCount - 1;
+}
+
+function showMode(m) {
+  el("sec-source").hidden = m !== "source"; el("sec-pieces").hidden = m !== "pieces";
+  el("hint-source").hidden = m !== "source"; el("hint-pieces").hidden = m !== "pieces";
+  el("tab-source").className = m === "source" ? "on" : ""; el("tab-pieces").className = m === "pieces" ? "on" : "";
+  el("title").textContent = m === "source" ? "Batches from the source" : "Pieces";
+  if (m === "source") { makeMapImage(); drawMap(); updateButtons(); }
+}
+
 el("prev").addEventListener("click", function () { step(-1); });
 el("next").addEventListener("click", function () { step(1); });
 el("reload").addEventListener("click", function () { loadManifest(); });
-loadManifest().then(function () {
-  var want = new URLSearchParams(window.location.search).get("piece");
-  if (want) openPiece(want);
+el("tab-source").addEventListener("click", function () { showMode("source"); });
+el("tab-pieces").addEventListener("click", function () { showMode("pieces"); });
+el("map").addEventListener("click", function (ev) {
+  if (!overview) return;
+  var cv = el("map"), r = cv.getBoundingClientRect(), b = overview.bounds;
+  var x = b[0] + (ev.clientX - r.left) / r.width * (b[2] - b[0]), y = b[3] - (ev.clientY - r.top) / r.height * (b[3] - b[1]);
+  centre = [x, y]; drawMap(); openBatch(common({ center: x.toFixed(2) + "," + y.toFixed(2) }).toString());
 });
+el("here").addEventListener("click", function () { if (centre) openBatch(common({ center: centre[0].toFixed(2) + "," + centre[1].toFixed(2) }).toString()); });
+el("rand").addEventListener("click", function () { var k = randNo++; openBatch(common({ random: String(k), seed: "0" }).toString()); });
+el("tprev").addEventListener("click", function () { openTile(tileCount === null ? 0 : Math.max(0, tileNo - 1), tileCount === null ? 1 : -1); });
+el("tnext").addEventListener("click", function () { openTile(tileCount === null ? 0 : tileNo + 1, 1); });
+
+(async function init() {
+  var params = new URLSearchParams(window.location.search);
+  var wantsBatch = ["window", "center", "tile", "random"].some(function (k) { return params.has(k); });
+  var hasSource = await loadSource();
+  var hasPieces = await loadManifest(hasSource);
+  el("tabs").hidden = !(hasSource && hasPieces);
+  if (hasSource && (wantsBatch || !params.has("piece") || !hasPieces)) {
+    showMode("source");
+    if (wantsBatch) { applyParams(params); openBatch(params.toString()); }
+    else setMsg("Click the map to load a batch there, or press 'random crop'.");
+  } else {
+    showMode("pieces");
+    var want = params.get("piece");
+    if (want) openPiece(want);
+  }
+})();
 </script>
 </body>
 </html>

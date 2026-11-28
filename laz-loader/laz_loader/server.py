@@ -1,10 +1,12 @@
-"""serve: a loopback-only server that hosts the built viewer, a launcher page and the pieces of one run.
+"""serve: a loopback-only server that hosts the built viewer, a launcher page, the pieces of one run and, with a source, batches built on demand.
 
   /                       launcher page (laz_loader/web/launcher.html)      /viewer.html   the built viewer's index.html
   /api/manifest.json      this run's manifest (never cached)                /pieces/<id>.laz   only files listed in the manifest
+  /api/source.json, /api/overview.json, /api/batch?...   on-demand batches from one indexed source (see ondemand.py); built in memory, nothing saved
   everything else         the built viewer (assets, workers, wasm, icons)
 
-Guards: Host-header check, no CORS header, path containment, no directory listings, only manifest-listed pieces. Range requests are supported.
+Guards: Host-header check, no CORS header, path containment, no directory listings, only manifest-listed pieces, GET only for the API
+(HEAD never builds a batch). Range requests are supported for pieces.
 """
 from __future__ import annotations
 
@@ -16,6 +18,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .config import DEFAULT_PORT, PACKAGE_DIR
+from .ondemand import RequestError
+
+API_PATHS = ("/api/source.json", "/api/overview.json", "/api/batch")
+MAX_URL = 2000
 
 LAUNCHER = PACKAGE_DIR / "web" / "launcher.html"
 
@@ -45,13 +51,16 @@ def is_loopback(bind: str) -> bool:
         return False
 
 
-def make_handler(run_dir: Path, dist: Path, allowed_hosts: set | None = None):
-    run_dir, dist = Path(run_dir).resolve(), Path(dist).resolve()
-    manifest_path = run_dir / "manifest.json"
+def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = None, ondemand=None):
+    """run_dir may be None (only on-demand batches); ondemand is an OnDemand or None (only the pieces of the run)."""
+    run_dir, dist = (Path(run_dir).resolve() if run_dir else None), Path(dist).resolve()
+    manifest_path = run_dir / "manifest.json" if run_dir else None
     piece_re = re.compile(r"^/pieces/([A-Za-z0-9._-]+\.laz)$")
 
     def served_pieces() -> dict[str, Path]:
         """file name -> path, only for pieces the manifest lists (re-read each time, so newly cropped pieces appear)."""
+        if manifest_path is None:
+            return {}
         try:
             m = json.loads(manifest_path.read_text())
         except (OSError, json.JSONDecodeError):
@@ -78,7 +87,7 @@ def make_handler(run_dir: Path, dist: Path, allowed_hosts: set | None = None):
             if path == "/viewer.html":
                 return dist / "index.html"
             if path == "/api/manifest.json":
-                return manifest_path if manifest_path.is_file() else None
+                return manifest_path if manifest_path is not None and manifest_path.is_file() else None
             m = piece_re.match(path)
             if m:
                 return served_pieces().get(m.group(1))
@@ -95,9 +104,10 @@ def make_handler(run_dir: Path, dist: Path, allowed_hosts: set | None = None):
             return None
 
         def end_headers(self):
-            self.send_header("Accept-Ranges", "bytes")
             p = self.path.split("?")[0]
-            if p == "/api/manifest.json" or p == "/" or p.startswith("/pieces/"):
+            if not p.startswith("/api/"):
+                self.send_header("Accept-Ranges", "bytes")
+            if p == "/" or p.startswith("/api/") or p.startswith("/pieces/"):
                 self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             super().end_headers()
@@ -105,14 +115,79 @@ def make_handler(run_dir: Path, dist: Path, allowed_hosts: set | None = None):
         def _host_ok(self) -> bool:
             return allowed_hosts is None or (self.headers.get("Host") or "").lower() in allowed_hosts
 
+        def _json(self, status: int, obj, retry_after: int | None = None):
+            body = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            if retry_after:
+                self.send_header("Retry-After", str(retry_after))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _api(self, parts):
+            if ondemand is None:
+                if parts.path == "/api/source.json":                       # the launcher asks this on every start: answer 200, so a server without a source logs no error
+                    return self._json(200, {"available": False, "reason": "this server was started without --source: only the pieces of the run are available"})
+                return self._json(404, {"error": "this server was started without --source: only the pieces of the run are available"})
+            if len(self.path) > MAX_URL:
+                return self._json(414, {"error": "request too long"})
+            try:
+                params = urllib.parse.parse_qs(parts.query, keep_blank_values=True, max_num_fields=20)
+            except ValueError:
+                return self._json(400, {"error": "too many parameters"})
+            try:
+                if parts.path == "/api/source.json":
+                    if params:
+                        raise RequestError(400, "source.json takes no parameters")
+                    return self._json(200, ondemand.source_json())
+                if parts.path == "/api/overview.json":
+                    extra = set(params) - {"cells"}
+                    if extra or len(params.get("cells", [""])) != 1:
+                        raise RequestError(400, "overview.json takes only cells=<8..192>")
+                    cells = params.get("cells", ["96"])[0]
+                    if not cells.isdigit():
+                        raise RequestError(400, "cells must be a whole number")
+                    return self._json(200, ondemand.overview_json(int(cells)))
+                res = ondemand.batch(params)
+            except RequestError as e:
+                return self._json(e.status, {"error": e.message}, e.retry_after)
+            except Exception:                                                  # never show paths or stack frames to the client
+                import traceback
+                traceback.print_exc()
+                return self._json(500, {"error": "internal error while building the batch (see the server's log)"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(res.body)))
+            self.send_header("Content-Disposition", f'{"attachment" if res.download else "inline"}; filename="{res.filename}"')
+            for k, v in res.headers.items():
+                self.send_header(k, v)
+            self.end_headers()
+            try:
+                self.wfile.write(res.body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
         def do_GET(self):
             if not self._host_ok():
                 return self.send_error(403, "Host not allowed")
+            parts = urllib.parse.urlsplit(self.path)
+            if parts.path in API_PATHS:
+                return self._api(parts)
+            if parts.path == "/api/manifest.json" and manifest_path is None:    # started with a source only: no run, so no pieces (200, not a logged 404)
+                return self._json(200, {"pieces": []})
             super().do_GET()
 
         def do_HEAD(self):
             if not self._host_ok():
                 return self.send_error(403, "Host not allowed")
+            if urllib.parse.urlsplit(self.path).path in API_PATHS:
+                self.send_response(405)
+                self.send_header("Allow", "GET")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             super().do_HEAD()
 
         def send_head(self):
@@ -148,15 +223,16 @@ def make_handler(run_dir: Path, dist: Path, allowed_hosts: set | None = None):
     return Handler
 
 
-def serve(run_dir, dist, port: int = DEFAULT_PORT, bind: str = "127.0.0.1", allow_remote: bool = False) -> None:
+def serve(run_dir, dist, port: int = DEFAULT_PORT, bind: str = "127.0.0.1", allow_remote: bool = False, ondemand=None) -> None:
     if not is_loopback(bind) and not allow_remote:
         raise SystemExit(f"refusing to bind to {bind}: the data may not leave your machine. Use 127.0.0.1 (and forward the port), "
                          f"or pass --allow-remote if you really mean it.")
     if not (Path(dist) / "index.html").is_file():
         raise SystemExit("the viewer is not built yet: run `python -m laz_loader viewer setup`")
     allowed = None if allow_remote else {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
-    httpd = ThreadingHTTPServer((bind, port), make_handler(run_dir, dist, allowed))
-    print(f"serving {run_dir} on http://{bind}:{port}/  (Ctrl-C to stop)", flush=True)
+    httpd = ThreadingHTTPServer((bind, port), make_handler(run_dir, dist, allowed, ondemand))
+    what = [x for x in (str(run_dir) if run_dir else None, f"batches from {ondemand.source.path.name}" if ondemand else None) if x]
+    print(f"serving {' and '.join(what)} on http://{bind}:{port}/  (Ctrl-C to stop)", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

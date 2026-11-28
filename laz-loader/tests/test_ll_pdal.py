@@ -144,6 +144,20 @@ def test_stages_can_be_chained_and_mixed(sources):
     assert 0 < len(out) < len(b) and out.info["pdal"][-1] == "filters.voxeldownsize"
 
 
+@pytest.mark.parametrize("spec", ["voxel:abc", "voxel", "voxel:0", "voxel:-1", "voxel:nan", "voxel:inf", "voxel:1e9", "voxel:1:center", "sample:x", "sample", "sample:0",
+                                  "ground:zz", "ground:-3", "hag:0", "outlier:a", "outlier:0", "outlier:8:0", "outlier:8:3:9", "outlier:1.5", "normals:1.5",
+                                  "normals:1", "normals:99999", "ground:1:2", "writers.las", "", ":", "voxel:0.1:first:x"])
+def test_preset_arguments_are_validated(spec):
+    with pytest.raises(PdalError):
+        pt.resolve(spec)
+
+
+@pytest.mark.parametrize("spec", ["outlier", "outlier:12", "outlier:12:2.5", "voxel:0.1", "voxel:0.1:first", "sample:0.5", "ground", "ground:2.5", "hag:1", "normals", "normals:12"])
+def test_valid_presets_resolve(spec):
+    stages, extras, copy_back = pt.resolve(spec)
+    assert stages and all(isinstance(s, dict) and s["type"].startswith(("filters.",)) for s in stages)
+
+
 def test_a_pipeline_that_keeps_nothing_returns_an_empty_batch_with_its_dimensions(sources):
     b = small(sources, "pf7")
     nothing = {"type": "filters.range", "limits": "Z[1e6:2e6]"}

@@ -1,0 +1,159 @@
+{
+ "model": "gpt-5.4",
+ "prompt": "mark arrows on road",
+ "runs": 3,
+ "effort": null,
+ "tiles": {
+  "t1": {
+   "ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "raw": [
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrow markings are visible; candidates appear to be lane dashes, edge markings, or small bright artifacts."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrow markings are visible; candidates appear to be lane dashes, edge markings, or small bright artifacts."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No clear road arrows are visible; candidates appear to be lane markings, edge markings, or small bright artifacts rather than arrow symbols."
+    }
+   ],
+   "selected": [],
+   "votes": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0,
+    "8": 0,
+    "9": 0,
+    "10": 0,
+    "11": 0,
+    "12": 0
+   },
+   "unsure_votes": {},
+   "runs_ok": 3,
+   "runs_saying_object_visible": 0,
+   "invalid_ids": []
+  },
+  "t2": {
+   "ids": [
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "raw": [
+    {
+     "selected": [
+      14
+     ],
+     "unsure": [
+      13
+     ],
+     "object_visible": true,
+     "note": "A clear road arrow is visible on the road, and candidate 14 outlines its main arrowhead/body. Candidate 13 appears to be a separate small bright fragment above it and is uncertain. Candidates 15, 16, and 17 are off the road on the path/edge and are not part of the road arrow."
+    },
+    {
+     "selected": [
+      14
+     ],
+     "unsure": [
+      13
+     ],
+     "object_visible": true,
+     "note": "A clear road arrow is visible; candidate 14 covers the main arrow marking. Candidate 13 may be a separate bright fragment near the arrow but is not clearly part of the arrow from image 1. Candidates 15, 16, and 17 are off the road/path edge and not arrow markings."
+    },
+    {
+     "selected": [
+      13,
+      14
+     ],
+     "unsure": [],
+     "object_visible": true,
+     "note": "13 and 14 are parts of the visible road arrow marking. 15, 16, and 17 are off the road on/near the path edge and are not part of the arrow."
+    }
+   ],
+   "selected": [
+    14
+   ],
+   "votes": {
+    "13": 1,
+    "14": 3,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   },
+   "unsure_votes": {
+    "13": 2
+   },
+   "runs_ok": 3,
+   "runs_saying_object_visible": 3,
+   "invalid_ids": []
+  },
+  "t3": {
+   "ids": [
+    18
+   ],
+   "raw": [
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible in this view; candidate 18 is off the road and not part of an arrow."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible in this view; candidate 18 is off the road edge and not part of an arrow."
+    },
+    {
+     "selected": [],
+     "unsure": [],
+     "object_visible": false,
+     "note": "No road arrow is visible in this view; candidate 18 is off the road edge/path side and not part of an arrow."
+    }
+   ],
+   "selected": [],
+   "votes": {
+    "18": 0
+   },
+   "unsure_votes": {},
+   "runs_ok": 3,
+   "runs_saying_object_visible": 0,
+   "invalid_ids": []
+  }
+ },
+ "selected_all": {
+  "t1": [],
+  "t2": [
+   14
+  ],
+  "t3": []
+ }
+}

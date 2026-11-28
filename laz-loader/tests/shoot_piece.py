@@ -1,6 +1,8 @@
-"""Open one piece of a running `laz_loader serve` in headless Chromium, orbit the camera, report the viewer's frame rate and save a screenshot.
+"""Open one piece, or one on-demand batch, of a running `laz_loader serve` in headless Chromium, orbit the camera, report the viewer's frame rate and
+save a screenshot.
 
     pixi run python laz-loader/tests/shoot_piece.py --base http://127.0.0.1:8095 --piece p01 --gl vulkan --out p01.png
+    pixi run python laz-loader/tests/shoot_piece.py --base http://127.0.0.1:8096 --query "center=390977.5,5882669.5&size=100&max_points=1000000" --out batch.png
 
 Generic: works on any run. The screenshot shows the data, so keep it with the data (the output folder is git-ignored); do not commit it.
 """
@@ -26,6 +28,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8095")
     ap.add_argument("--piece", default="p01")
+    ap.add_argument("--query", help="open an on-demand batch instead of a piece: the query string of /api/batch (a server started with --source)")
     ap.add_argument("--gl", choices=sorted(GL_SETS), default="vulkan")
     ap.add_argument("--out", default="piece.png")
     ap.add_argument("--orbit-seconds", type=float, default=4.0)
@@ -37,10 +40,10 @@ def main() -> int:
         pg = Page(ctx, a.base)
         print("WebGL renderer:", pg.renderer())
         t0 = time.time()
-        pg.goto(f"/?piece={a.piece}")
-        ok = pg.wait_msg(f"{a.piece} handed to the viewer", timeout=240)
-        print("launcher:", pg.msg()[:110], f"(after {time.time() - t0:.1f} s)")
-        opened = pg.viewer_says(f"Opened {a.piece}.laz", timeout=240)
+        pg.goto(f"/?{a.query}" if a.query else f"/?piece={a.piece}")
+        ok = pg.wait_msg("handed to the viewer" if a.query else f"{a.piece} handed to the viewer", timeout=240)
+        print("launcher:", pg.msg()[:230], f"(after {time.time() - t0:.1f} s)")
+        opened = pg.viewer_says("Opened " if a.query else f"Opened {a.piece}.laz", timeout=240)
         print("viewer says opened:", opened, f"(after {time.time() - t0:.1f} s)")
         time.sleep(a.settle)
         text = [l.strip() for l in pg.page.frame_locator("iframe").locator("body").inner_text().splitlines() if l.strip()]

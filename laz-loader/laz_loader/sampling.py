@@ -18,6 +18,14 @@ class NoBatch(ValueError):
     """No batch satisfying the request (min_points) could be found."""
 
 
+class WindowTooLarge(ValueError):
+    """The index says a window would decode more points than the caller allows (nothing has been decoded yet)."""
+
+    def __init__(self, need: int, limit: int):
+        super().__init__(f"the window would decode about {need:,} points (limit {limit:,}); ask for a smaller window")
+        self.need, self.limit = int(need), int(limit)
+
+
 class SamplingMixin:
     def _need_index(self):
         idx = self.index
@@ -26,6 +34,7 @@ class SamplingMixin:
         return idx
 
     def _budget(self, b: Batch, max_points, subsample, voxel, voxel_mode, seed_seq, pdal=None) -> Batch:
+        b.info["points_in_window"] = len(b)         # before any PDAL filter or point budget
         if pdal:
             b = b.pdal(pdal)                       # PDAL cleaning first (outliers, voxel thinning, ...), then the point budget
         if max_points is None and subsample != "voxel":
@@ -79,7 +88,8 @@ class SamplingMixin:
 
     # ---- random crops ------------------------------------------------------------------------------------------------------
     def random_batch(self, index: int, *, size: float = 100.0, seed: int = 0, bounds=None, min_points: int = 1, max_points: int | None = None,
-                     subsample: str | None = "random", voxel: float | None = None, voxel_mode: str = "first", max_tries: int = 25, pdal=None) -> Batch:
+                     subsample: str | None = "random", voxel: float | None = None, voxel_mode: str = "first", max_tries: int = 25, pdal=None,
+                     max_decode: int | None = None) -> Batch:
         """Crop number `index`: a square of `size` metres centred on a real point. Pure function of (seed, index): any order or worker gives the same crop.
 
         The block is drawn with probability proportional to its points (so dense places are drawn more often, as a uniform draw over points would),
@@ -111,7 +121,7 @@ class SamplingMixin:
                 continue
             k = int(rng.integers(len(a)))
             cx, cy = int(a["X"][k]), int(a["Y"][k])
-            b = self.window(int_bounds=((cx - half[0], cy - half[1]), (cx + half[0] + 1, cy + half[1] + 1)))
+            b = self.window(int_bounds=((cx - half[0], cy - half[1]), (cx + half[0] + 1, cy + half[1] + 1)), max_decode=max_decode)
             if len(b) < min_points:
                 continue
             b = self._budget(b, max_points, subsample, voxel, voxel_mode, children[max_tries], pdal)

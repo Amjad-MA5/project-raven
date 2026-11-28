@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -114,8 +115,20 @@ def read_run(path, start: int, count: int, header: laspy.LasHeader) -> np.ndarra
 
 
 # ---------------------------------------------------------------------------------------------------------------- pipelines
-def _num(s, default, cast=float):
-    return cast(s) if s not in (None, "") else default
+def _num(s, default, cast=float, *, name="argument", lo=0.0, hi=1000.0):
+    """A preset argument: a finite number above `lo` and at most `hi`; anything else is a PdalError (a bad value would otherwise reach PDAL, or raise ValueError)."""
+    if s in (None, ""):
+        return default
+    try:
+        v = cast(s)
+    except ValueError:
+        raise PdalError(f"{name} must be a {'whole ' if cast is int else ''}number, not {s!r}") from None
+    if not math.isfinite(v) or not lo < v <= hi:
+        raise PdalError(f"{name} must be above {lo:g} and at most {hi:g}, not {s!r}")
+    return v
+
+
+MAX_ARGS = {"outlier": 2, "voxel": 2, "sample": 1, "ground": 1, "hag": 1, "normals": 1}
 
 
 def resolve(spec):
@@ -143,25 +156,27 @@ def resolve(spec):
         raise PdalError(f"cannot read a PDAL stage spec from {spec!r}")
     name, *args = spec.split(":")
     a = lambda i: args[i] if len(args) > i else None
+    if name in MAX_ARGS and len(args) > MAX_ARGS[name]:
+        raise PdalError(f"{name} takes at most {MAX_ARGS[name]} argument(s): {spec!r}")
     if name == "outlier":
-        return ([{"type": "filters.outlier", "method": "statistical", "mean_k": _num(a(0), 8, int), "multiplier": _num(a(1), 3.0)},
+        return ([{"type": "filters.outlier", "method": "statistical", "mean_k": _num(a(0), 8, int, name="mean_k"), "multiplier": _num(a(1), 3.0, name="multiplier", hi=100.0)},
                  {"type": "filters.range", "limits": "Classification![7:7]"}], [], [])
     if name == "voxel":
         if not a(0):
             raise PdalError("voxel needs a size in metres: 'voxel:0.5'")
         if a(1) not in (None, "first"):
             raise PdalError("only mode 'first' keeps original points; PDAL's 'center' mode creates new points")
-        return ([{"type": "filters.voxeldownsize", "cell": float(a(0)), "mode": "first"}], [], [])
+        return ([{"type": "filters.voxeldownsize", "cell": _num(a(0), None, name="voxel size"), "mode": "first"}], [], [])
     if name == "sample":
         if not a(0):
             raise PdalError("sample needs a radius in metres: 'sample:1.0'")
-        return ([{"type": "filters.sample", "radius": float(a(0))}], [], [])
+        return ([{"type": "filters.sample", "radius": _num(a(0), None, name="sample radius")}], [], [])
     if name == "ground":
-        return ([{"type": "filters.smrf", "cell": _num(a(0), 1.0)}], [], ["Classification"])
+        return ([{"type": "filters.smrf", "cell": _num(a(0), 1.0, name="cell size")}], [], ["Classification"])
     if name == "hag":
-        return ([{"type": "filters.smrf", "cell": _num(a(0), 1.0)}, {"type": "filters.hag_nn"}], ["HeightAboveGround"], [])
+        return ([{"type": "filters.smrf", "cell": _num(a(0), 1.0, name="cell size")}, {"type": "filters.hag_nn"}], ["HeightAboveGround"], [])
     if name == "normals":
-        return ([{"type": "filters.normal", "knn": _num(a(0), 8, int)}], ["NormalX", "NormalY", "NormalZ", "Curvature"], [])
+        return ([{"type": "filters.normal", "knn": _num(a(0), 8, int, name="knn", lo=2)}], ["NormalX", "NormalY", "NormalZ", "Curvature"], [])
     raise PdalError(f"unknown preset {name!r}; presets: outlier, voxel, sample, ground, hag, normals (or give PDAL stage dicts)")
 
 

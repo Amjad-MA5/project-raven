@@ -8,6 +8,7 @@ import argparse, json, time, numpy as np, torch, utonia
 from PIL import Image
 ap = argparse.ArgumentParser(); ap.add_argument('npz'); ap.add_argument('out')
 ap.add_argument('--model', default='utonia'); ap.add_argument('--scale', type=float, default=0.2); ap.add_argument('--patch', type=int, default=1024)
+ap.add_argument('--levels', type=int, default=4, help='unpooling levels concatenated: 2 = demo visualisation (3 deepest stages), 4 = all 5 stages')
 a = ap.parse_args()
 utonia.utils.set_seed(0)
 d = np.load(a.npz)
@@ -20,7 +21,7 @@ with torch.inference_mode():
     for k in point.keys():
         if isinstance(point[k], torch.Tensor): point[k] = point[k].cuda(non_blocking=True)
     point = model(point)
-    for _ in range(2):                                   # same unpooling as demo/7_pca_outdoor.py
+    for _ in range(a.levels):                            # demo/7_pca_outdoor.py uses 2 (visualisation); its comment says 4 = all levels for quantitative use
         parent = point.pop('pooling_parent'); inv = point.pop('pooling_inverse')
         parent.feat = torch.cat([parent.feat, point.feat[inv]], dim=-1); point = parent
     while 'pooling_parent' in point.keys():

@@ -1,0 +1,73 @@
+{
+ "highest_point": [
+  389996.27,
+  5883988.3499,
+  74.87
+ ],
+ "pdal_whole_file_seconds": 105,
+ "pdal_points": 108174739,
+ "windows": [
+  {
+   "window": "100 m window (half-open)",
+   "laz_loader": 1167278,
+   "pdal": 1167278,
+   "equal": true,
+   "laz_loader_s": 1.018
+  },
+  {
+   "window": "south-west corner 20 m",
+   "laz_loader": 0,
+   "pdal": 0,
+   "equal": true,
+   "laz_loader_s": 0.0
+  },
+  {
+   "window": "north-east corner 20 m, upper edges excluded",
+   "laz_loader": 0,
+   "pdal": 0,
+   "equal": true,
+   "laz_loader_s": 0.0
+  },
+  {
+   "window": "north-west corner 50 m (outside the corridor)",
+   "laz_loader": 3,
+   "pdal": 3,
+   "equal": true,
+   "laz_loader_s": 0.03
+  },
+  {
+   "window": "1 m wide strip, full height",
+   "laz_loader": 26931,
+   "pdal": 26931,
+   "equal": true,
+   "laz_loader_s": 0.502
+  },
+  {
+   "window": "10 m around the highest point",
+   "laz_loader": 4,
+   "pdal": 4,
+   "equal": true,
+   "laz_loader_s": 0.064
+  },
+  {
+   "window": "0.5 m around the highest point",
+   "laz_loader": 2,
+   "pdal": 2,
+   "equal": true,
+   "laz_loader_s": 0.074
+  },
+  {
+   "window": "far outside the data",
+   "laz_loader": 0,
+   "pdal": 0,
+   "equal": true,
+   "laz_loader_s": 0.0
+  }
+ ],
+ "outlier_30m_around_highest": {
+  "points": 32,
+  "removed": 0,
+  "max_z_before": 74.87,
+  "max_z_after": 74.87
+ }
+}
