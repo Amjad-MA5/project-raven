@@ -1,0 +1,142 @@
+{
+ "start: info loaded, mock banner visible, defaults from the GUI (Aerial 20 m / 3 rounds / 50 pts / NMS 0.02 / IoU 0.5)": {
+  "ok": true,
+  "detail": ""
+ },
+ "start: tile list (3 tiles) and minimap drawn": {
+  "ok": true,
+  "detail": "3 tiles, 1316 density cells, 6 tile outlines"
+ },
+ "start: action buttons disabled until a tile is loaded": {
+  "ok": true,
+  "detail": ""
+ },
+ "minimap: click selects the tile under the pointer and enables Load": {
+  "ok": true,
+  "detail": "tile 0 (row 0, col 0): E 390000..390060, N 5882000..5882060"
+ },
+ "load: voxel cloud downloaded (66,000 voxels), buffers uploaded, console shows job log and ready line": {
+  "ok": true,
+  "detail": "n=66000, uploads 6"
+ },
+ "load: action buttons enabled": {
+  "ok": true,
+  "detail": ""
+ },
+ "render loop draws the cloud (drawArrays called)": {
+  "ok": true,
+  "detail": "1 draw calls"
+ },
+ "colour mode \"Height\": lowest voxel = first ramp colour (48,54,148), highest = last (217,51,38)": {
+  "ok": true,
+  "detail": "low 48,53,147, high 216,51,38"
+ },
+ "colour mode \"RGB\" restores the file colours": {
+  "ok": true,
+  "detail": "low 125,110,105"
+ },
+ "camera: the orbit target projects to the canvas centre": {
+  "ok": true,
+  "detail": "(500.0, 350.0)"
+ },
+ "camera: +x is screen-right, +z is screen-up, north (+y, away from the camera) is higher on screen, depth grows away from the camera": {
+  "ok": true,
+  "detail": "right 625, up 278, north 249, w 61<66<71"
+ },
+ "picking: the point under the cursor is within 1.5 m of the truck-top voxel and within 9 px": {
+  "ok": true,
+  "detail": "picked world 23.51,21.94,3.80"
+ },
+ "picking: empty space gives -1": {
+  "ok": true,
+  "detail": ""
+ },
+ "right-click: one click, live preview mask labelled vehicle (800..3000 voxels), prompt point stored in model frame": {
+  "ok": true,
+  "detail": "vehicle 0.9, 1542 voxels"
+ },
+ "right-click: preview voxels are painted light blue (127,178,255), others keep their colour": {
+  "ok": true,
+  "detail": "shown 127,178,255"
+ },
+ "right-click: status shows the click in world (UTM) coordinates": {
+  "ok": true,
+  "detail": "E 390023.51  N 5882021.94  Z 3.80"
+ },
+ "key N: click set finalized into a prompt set, current clicks empty": {
+  "ok": true,
+  "detail": ""
+ },
+ "second click: preview now covers both sets": {
+  "ok": true,
+  "detail": "vehicle,ground"
+ },
+ "key F: two finalized objects (vehicle, ground) in the list, clicks and preview cleared": {
+  "ok": true,
+  "detail": "vehicle:1542 ground:64458"
+ },
+ "finalized mask is painted in its own colour": {
+  "ok": true,
+  "detail": ""
+ },
+ "labels: one \"label (iou)\" per object on screen": {
+  "ok": true,
+  "detail": "vehicle (0.90)ground (0.90)"
+ },
+ "object name is editable and shows on the label": {
+  "ok": true,
+  "detail": ""
+ },
+ "key M: masks cleared": {
+  "ok": true,
+  "detail": ""
+ },
+ "typing \"e\"/\"n\" in the text box does not run Segment Everything or New Object": {
+  "ok": true,
+  "detail": ""
+ },
+ "key E: GUI algorithm ran (rounds + NMS in the console), masks include ground and vehicle, cached for text search": {
+  "ok": true,
+  "detail": "ground:64458 vehicle:1542"
+ },
+ "text: best mask for \"a yellow truck\" is the vehicle, painted red, similarity logged, row highlighted": {
+  "ok": true,
+  "detail": "m7 vehicle"
+ },
+ "export: two download links; csv has one row per object incl. a vehicle row with points and UTM bounds": {
+  "ok": true,
+  "detail": "2 rows"
+ },
+ "left-drag rotates (yaw and pitch change) and does not add a click": {
+  "ok": true,
+  "detail": "yaw -1.57 -> -1.77"
+ },
+ "shift-drag pans (target moves)": {
+  "ok": true,
+  "detail": ""
+ },
+ "wheel zooms out": {
+  "ok": true,
+  "detail": "66.0 -> 98.5"
+ },
+ "shift-click (no movement) adds a prompt point like a right-click": {
+  "ok": true,
+  "detail": ""
+ },
+ "key C: clicks and sets cleared": {
+  "ok": true,
+  "detail": ""
+ },
+ "loading tile 1 replaces the cloud and clears masks": {
+  "ok": true,
+  "detail": "101415 voxels"
+ },
+ "tile 1: \"building\" finds the building": {
+  "ok": true,
+  "detail": "m2"
+ },
+ "no script errors and no ERROR lines in the console panel": {
+  "ok": true,
+  "detail": ""
+ }
+}

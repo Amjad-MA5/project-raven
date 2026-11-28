@@ -1,0 +1,54 @@
+# snap/: SNAP (neu-3dvi/SNAP) in the browser, fed by laz-loader tiles.
+# This environment is for the TESTS and the mock engine (CPU, no SNAP model). The real SNAP model needs SNAP's own stack (Python 3.10, torch 2.4.1 + CUDA 12.4,
+# spconv, torch-cluster/scatter, flash-attn or --no-flash, CLIP), which cannot share the repo root's Python 3.13 environment: see snap/README.md, "Real engine".
+#
+#   cd /root/project-raven/snap && export PATH=/root/.pixi/bin:$PATH
+#   git clone --depth 1 https://github.com/neu-3dvi/SNAP.git /root/SNAP        # once per machine; tests read its transforms (pinned commit in README)
+#   pixi install
+#   pixi run test                      # python suites (bridge, backend + HTTP, engine plumbing)
+#   pixi run test-ui                   # browser logic in jsdom (needs network once, for jsdom)
+#   pixi run test -- ...               # all tasks take the SNAP clone path as  pixi run test --snap /other/SNAP  (default /root/SNAP)
+[workspace]
+name = "snap-web"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[dependencies]
+python = "3.13.*"
+numpy = ">=2.0"
+scipy = ">=1.11"            # SNAP's transforms.py imports scipy.ndimage/interpolate/stats; the mock engine uses ndimage and cKDTree
+laspy = ">=2.5"
+lazrs-python = ">=0.8"
+pyproj = ">=3.6"
+pytorch-cpu = "*"           # SNAP's transforms.py imports torch; CPU build is enough for every test here
+nodejs = ">=22"             # only for test-ui
+
+[tasks.test-bridge]
+args = [{ arg = "snap", default = "/root/SNAP" }]
+cmd = "python tests/test_bridge.py --loader ../laz-loader --snap {{ snap }} --out docs/bridge_results.json"
+description = "laz-loader tile -> SNAP Aerial input: 20 checks incl. identity with SNAP's DemoDatset"
+
+[tasks.test-backend]
+args = [{ arg = "snap", default = "/root/SNAP" }]
+cmd = "python tests/test_backend.py --loader ../laz-loader --snap {{ snap }} --out docs/backend_results.json"
+description = "backend + HTTP layer with the mock engine on a synthetic LAZ"
+
+[tasks.test-engine]
+args = [{ arg = "snap", default = "/root/SNAP" }]
+cmd = "python tests/test_engine_plumbing.py --snap {{ snap }} --out docs/engine_results.json"
+description = "SnapEngine tensor plumbing with a stand-in model"
+
+[tasks.test]
+depends-on = [{ task = "test-bridge" }, { task = "test-backend" }, { task = "test-engine" }]
+description = "all python suites"
+
+[tasks.ui-deps]
+cmd = "npm install --prefix tests/.node --no-audit --no-fund jsdom"
+description = "install jsdom into tests/.node (git-ignored)"
+
+[tasks.test-ui]
+args = [{ arg = "snap", default = "/root/SNAP" }]
+cmd = "python tests/test_ui.py --loader ../laz-loader --snap {{ snap }} --node node --node-modules tests/.node/node_modules --out docs/ui_results.json"
+depends-on = [{ task = "ui-deps" }]
+description = "the real static/app.js in jsdom against a live server (mock engine)"

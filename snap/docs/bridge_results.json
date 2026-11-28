@@ -1,0 +1,82 @@
+{
+ "loader yields several overlapping tiles": {
+  "ok": true,
+  "detail": "3 tiles of 60 m, stride 50 m"
+ },
+ "export: coord is tile-local float32 (not UTM)": {
+  "ok": true,
+  "detail": "max |coord| 30.0 m, z min 0.000"
+ },
+ "export: colour 0..255 and 8-bit-in-16-bit detected as 0..255": {
+  "ok": true,
+  "detail": "range 0.0..249.1, raw max 64017, mode u16"
+ },
+ "export: origin + coord reproduces the file's absolute xyz to <1e-3 m": {
+  "ok": true,
+  "detail": "max error 9.52e-07 m"
+ },
+ "prepare: keys are exactly what SNAP's demo hands the model": {
+  "ok": true,
+  "detail": "['color', 'condition', 'coord', 'domain', 'grid_coord', 'offset']"
+ },
+ "prepare: offset == number of voxels (single scene)": {
+  "ok": true,
+  "detail": "380470 points -> 66000 voxels"
+ },
+ "prepare: colour normalised into [-1, 1] and not collapsed": {
+  "ok": true,
+  "detail": "range -1.00..0.93, std 0.15"
+ },
+ "prepare: domain/condition strings": {
+  "ok": true,
+  "detail": ""
+ },
+ "prepare: grid_coord are unique non-negative voxel indices": {
+  "ok": true,
+  "detail": "max index [181 181  12]"
+ },
+ "prepare: z is tile-relative (lowest point ~0), xy centred": {
+  "ok": true,
+  "detail": "z min 0.000"
+ },
+ "inverse: one entry per original point, covers every voxel": {
+  "ok": true,
+  "detail": ""
+ },
+ "inverse: all points sharing a voxel id share one grid cell, and it is that voxel's grid_coord": {
+  "ok": true,
+  "detail": "100.0% of voxels match their grid_coord"
+ },
+ "shift: model coord + shift lands inside its own voxel (<= voxel diagonal)": {
+  "ok": true,
+  "detail": "max distance 0.493 m"
+ },
+ "fidelity: identical to SNAP's DemoDatset.process_data on the same tile and seed": {
+  "ok": true,
+  "detail": "coord True, color True, grid_coord True"
+ },
+ "guard: 0..1 colour is rejected": {
+  "ok": true,
+  "detail": "colour looks like 0..1 (maximum <= 1 over >= 1000 points); SNAP needs "
+ },
+ "guard: 16-bit colour is rejected": {
+  "ok": true,
+  "detail": "colour must be in 0..255 (SNAP divides by 127.5 and subtracts 1); got "
+ },
+ "seeds: shape (M,1,3), every seed is a real voxel point": {
+  "ok": true,
+  "detail": "225 seeds"
+ },
+ "write-back: per-voxel masks -> one id per original point, higher score wins": {
+  "ok": true,
+  "detail": "1134 / 180646 / 198690 points in mask1 / mask2 / none"
+ },
+ "nms: duplicate dropped (higher score kept), disjoint kept, empty dropped": {
+  "ok": true,
+  "detail": "kept [1, 2]"
+ },
+ "all tiles prepare without error": {
+  "ok": true,
+  "detail": "3 tiles, 1,010,021 points -> 218,284 voxels, 1.3 s total on CPU; largest tile 101,415 voxels"
+ }
+}

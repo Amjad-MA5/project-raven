@@ -1,0 +1,4 @@
+exports/
+__pycache__/
+.pixi/
+tests/.node/

@@ -1,0 +1,118 @@
+{
+ "GET / serves the page": {
+  "ok": true,
+  "detail": ""
+ },
+ "info: engine, labels, source": {
+  "ok": true,
+  "detail": "860,000 points"
+ },
+ "wrong Host header is refused (DNS rebinding)": {
+  "ok": true,
+  "detail": ""
+ },
+ "POST without application/json is refused": {
+  "ok": true,
+  "detail": ""
+ },
+ "path traversal under /static and /exports gets 404": {
+  "ok": true,
+  "detail": ""
+ },
+ "oversized body is refused": {
+  "ok": true,
+  "detail": ""
+ },
+ "malformed sid is a 400, unknown sid a 404": {
+  "ok": true,
+  "detail": ""
+ },
+ "the API takes tile numbers, never file paths (a path is a 400)": {
+  "ok": true,
+  "detail": "invalid literal for int() with base 10: '/etc/passwd'"
+ },
+ "overview: density grid sums to the file's points": {
+  "ok": true,
+  "detail": "96x44 cells"
+ },
+ "tile list: 3 overlapping tiles with metre bounds": {
+  "ok": true,
+  "detail": "[(0, 0), (1, 50), (2, 100)]"
+ },
+ "job error path: unknown tile -> state 'error' with message": {
+  "ok": true,
+  "detail": "ValueError: tile 99 does not exist for size 60 / stride 50"
+ },
+ "load: job done, log lines like the GUI console": {
+  "ok": true,
+  "detail": "380,470 points -> 66,000 voxels"
+ },
+ "cloud endpoints: float32 xyz and uint8 rgb, one row per voxel": {
+  "ok": true,
+  "detail": ""
+ },
+ "display colour round-trips (truck voxels are yellow-ish)": {
+  "ok": true,
+  "detail": "mean rgb [210. 173.  27.]"
+ },
+ "click on the truck: mask stays on the truck and is not the road": {
+  "ok": true,
+  "detail": "1542 voxels, label vehicle, 100.0% inside truck footprint, 0.00 s"
+ },
+ "click on the road: large ground mask that excludes the truck top": {
+  "ok": true,
+  "detail": "64458 voxels, label ground"
+ },
+ "click sets: two clicks are averaged to one prompt; the empty set is skipped; one object per non-empty set": {
+  "ok": true,
+  "detail": "2 objects, prompt [-6.24, -7.96, 4.16]"
+ },
+ "8 parallel segment requests all succeed with identical masks": {
+  "ok": true,
+  "detail": "sizes [64458, 1542]"
+ },
+ "segment everything (GUI algorithm): job logs rounds, returns several masks incl. ground and vehicle": {
+  "ok": true,
+  "detail": "2 masks, labels ['ground', 'vehicle']"
+ },
+ "NMS at the GUI's 0.02 IoU leaves almost no overlap": {
+  "ok": true,
+  "detail": "max pairwise IoU 0.0000"
+ },
+ "text search ranks the vehicle mask first for 'a yellow truck'": {
+  "ok": true,
+  "detail": "[{'id': 'm22', 'similarity': 1.0, 'label': 'vehicle'}, {'id': 'm21', 'similarity': 0.0, 'label': 'ground'}]"
+ },
+ "text search before any cache is a 409": {
+  "ok": true,
+  "detail": ""
+ },
+ "export: one id per original point, ids 0..K, csv has one row per instance": {
+  "ok": true,
+  "detail": "380,470 points, 2 instances, 380,470 labelled"
+ },
+ "export: truck instance bbox in world (UTM) coordinates matches the synthetic truck": {
+  "ok": true,
+  "detail": "x 20.00..28.00, y 20.00..22.50, z max 3.80"
+ },
+ "export download works and only for exported files": {
+  "ok": true,
+  "detail": ""
+ },
+ "export: the original points of the truck (not just voxels) get the truck id": {
+  "ok": true,
+  "detail": "14,558 points labelled, truck has 20,000 points + ground below"
+ },
+ "segment on an older tile after loading another still works (features re-activated)": {
+  "ok": true,
+  "detail": "64458 voxels"
+ },
+ "tile 1 (building): everything finds a building": {
+  "ok": true,
+  "detail": "labels ['building', 'ground']"
+ },
+ "text search 'building' on tile 1": {
+  "ok": true,
+  "detail": "[{'id': 'm2', 'similarity': 1.0, 'label': 'building'}, {'id': 'm1', 'similarity': 0.0, 'label': 'ground'}]"
+ }
+}
