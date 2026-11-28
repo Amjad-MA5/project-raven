@@ -6,6 +6,7 @@
  * - X89 Rechnung: the priced bill for an interim invoice, quantities times contract unit prices.
  *   Same bill structure as X86 (Award/BoQ), which validates against the official X86 schema.
  * - CSV: the same rows for Excel, semicolon separated with decimal commas.
+ * - PDF: the takeoff as a document for the client (see ../report.ts and ../pdf/reportPdf.ts).
  *
  * Only rows marked for billing are exported. Versions 3.3 (2021-05) and 3.2 (2013-10) differ
  * only in the namespace and the version header.
@@ -20,7 +21,7 @@ import { el, serialize, textEl, type XmlElement } from './xml.ts';
 
 export type GaebVersion = '3.3' | '3.2';
 export type QuantityBasis = 'cumulative' | 'period';
-export type ExportFormat = 'X31' | 'X89' | 'CSV';
+export type ExportFormat = 'X31' | 'X89' | 'CSV' | 'PDF';
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -73,12 +74,22 @@ function address(party: Party | undefined): XmlElement {
 }
 
 /** Quantity of an item or row on the chosen basis. */
-const itemQty = (s: ItemSummary, basis: QuantityBasis) => (basis === 'cumulative' ? s.cumulative : s.period);
+export const itemQty = (s: ItemSummary, basis: QuantityBasis) => (basis === 'cumulative' ? s.cumulative : s.period);
 const rowQty = (m: Measurement, basis: QuantityBasis) => (basis === 'cumulative' ? m.qtyCumulative : periodQty(m));
 
 /** Items that go into the file: in the contract, with billed rows and a quantity that is not zero. */
 export function exportItems(summary: BillingSummary, basis: QuantityBasis): ItemSummary[] {
   return summary.items.filter((s) => s.item && s.included.length > 0 && toMilli(itemQty(s, basis)) !== 0);
+}
+
+/** An item's amount on the chosen basis: its quantity times its unit price, rounded once, as billing software recomputes it. */
+export const itemAmountCents = (s: ItemSummary, basis: QuantityBasis): number =>
+  s.item ? lineTotalCents(itemQty(s, basis), s.item.unitPrice) : 0;
+
+/** Net and VAT of the bill on the chosen basis; the X89 invoice and the PDF documentation both use these. */
+export function invoiceTotals(boq: ContractBoQ, summary: BillingSummary, basis: QuantityBasis): { netCents: number; vatCents: number } {
+  const netCents = exportItems(summary, basis).reduce((sum, s) => sum + itemAmountCents(s, basis), 0);
+  return { netCents, vatCents: roundHalfAway((netCents * boq.vatPercent) / 100) };
 }
 
 /** Walks the contract's sections, keeping only those that contain exported items. */
@@ -173,8 +184,7 @@ export function writeX89(boq: ContractBoQ, set: MeasurementSet, summary: Billing
 } {
   const items = exportItems(summary, opts.basis);
   const exported = new Map(items.map((s) => [s.oz, s]));
-  // Each line is its quantity times its unit price, rounded once, as billing software recomputes it.
-  const amount = (s: ItemSummary) => lineTotalCents(itemQty(s, opts.basis), s.item!.unitPrice);
+  const amount = (s: ItemSummary) => itemAmountCents(s, opts.basis);
   const sumOf = (list: ItemSummary[]) => list.reduce((sum, s) => sum + amount(s), 0);
 
   const renderItem = (s: ItemSummary): XmlElement => {
@@ -208,8 +218,7 @@ export function writeX89(boq: ContractBoQ, set: MeasurementSet, summary: Billing
   const topItems = body.filter((e) => e.name === 'Item');
   const topCtgys = body.filter((e) => e.name !== 'Item');
 
-  const netCents = sumOf(items);
-  const vatCents = roundHalfAway((netCents * boq.vatPercent) / 100);
+  const { netCents, vatCents } = invoiceTotals(boq, summary, opts.basis);
   const root = el('GAEB', { xmlns: namespace('89', opts.version) },
     gaebInfo(opts),
     el('PrjInfo', {},
@@ -272,8 +281,8 @@ export function writeCsv(summary: BillingSummary): string {
 export function exportFileName(boq: ContractBoQ, set: MeasurementSet, opts: ExportOptions): string {
   const project = (set.project.number || boq.projectNumber || set.project.name || boq.projectName || 'Projekt')
     .replace(/[^A-Za-z0-9-]+/g, '_');
-  const kind = opts.format === 'X89' ? 'Rechnung' : 'Aufmass';
+  const kind = opts.format === 'X89' ? 'Rechnung' : opts.format === 'PDF' ? 'Aufmassdokumentation' : 'Aufmass';
   const number = opts.number ? `_${opts.number.replace(/[^A-Za-z0-9-]+/g, '_')}` : '';
-  const ext = opts.format === 'CSV' ? 'csv' : opts.format;
+  const ext = opts.format === 'CSV' || opts.format === 'PDF' ? opts.format.toLowerCase() : opts.format;
   return `${project}_${kind}${number}_${opts.date}.${ext}`;
 }

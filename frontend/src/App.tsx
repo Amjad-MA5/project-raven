@@ -288,7 +288,7 @@ export function App() {
                 />
               )}
               {tab === 'risks' && <RiskList risks={risks} items={itemsByOz} fmt={fmt} onShow={showRisk} />}
-              {tab === 'export' && <ExportPanel contract={contract} set={set} summary={summary} fmt={fmt} />}
+              {tab === 'export' && <ExportPanel contract={contract} set={set} summary={summary} risks={risks} fmt={fmt} />}
             </section>
           </div>
         ) : (
