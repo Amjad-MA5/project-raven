@@ -20,7 +20,7 @@ from pathlib import Path
 from .config import DEFAULT_PORT, PACKAGE_DIR
 from .ondemand import RequestError
 
-API_PATHS = ("/api/source.json", "/api/overview.json", "/api/batch", "/api/road-next")
+API_PATHS = ("/api/source.json", "/api/overview.json", "/api/batch", "/api/road-next", "/api/road-view")
 MAX_URL = 2000
 
 LAUNCHER = PACKAGE_DIR / "web" / "launcher.html"
@@ -124,7 +124,10 @@ def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = N
                 self.send_header("Retry-After", str(retry_after))
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
         def _api(self, parts):
             if ondemand is None:
@@ -142,7 +145,7 @@ def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = N
                     if params:
                         raise RequestError(400, "source.json takes no parameters")
                     return self._json(200, ondemand.source_json())
-                if parts.path == "/api/road-next":
+                if parts.path in ("/api/road-next", "/api/road-view"):
                     if road_navigator is None:
                         raise RequestError(404, "road navigation needs a source started with --source")
                     extra = set(params) - {"tile", "size", "stride", "previous"}
@@ -166,7 +169,9 @@ def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = N
                         raise RequestError(429, "busy: another batch is being built; try again in a moment", retry_after=1)
                     try:
                         try:
-                            result = road_navigator.next_tile(tile, size, stride, previous)
+                            result = road_navigator.next_tile(
+                                tile, size, stride, previous, aerial=parts.path == "/api/road-view"
+                            )
                         except ValueError as exc:
                             if "Hugging Face token is required" in str(exc):
                                 raise RequestError(503, str(exc)) from None

@@ -14,9 +14,9 @@ channels = ["conda-forge"]
 platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # model environments need a CUDA 12 driver
 version = "0.1.0"
 
-# viz/ and laz-loader/ are packages inside the repository: put them on the import path, so the tasks work from any directory
+# viz/, laz-loader/ and tif-loader/ are packages inside the repository: put them on the import path, so the tasks work from any directory
 [activation.env]
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader"
 
 [dependencies]
 python = "3.13.*"
@@ -62,6 +62,10 @@ description = "all tests"
 [tasks.ll]
 cmd = "python -m laz_loader"
 description = "laz-loader command line (pixi run ll plan <src.laz>)"
+
+[tasks.tif]
+cmd = "python -m tif_loader"
+description = "tif-loader command line (pixi run tif info <src.tif>)"
 
 [tasks.viz]
 cmd = "python -m viz.ingest"

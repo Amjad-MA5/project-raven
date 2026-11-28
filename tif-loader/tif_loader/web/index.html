@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tif-loader</title>
+  <style>
+    :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #111820; color: #edf3f7; }
+    body { margin: 0; }
+    header { display: flex; align-items: center; gap: 18px; padding: 12px 18px; background: #1d2933; }
+    header strong { font-size: 18px; }
+    button { color: inherit; background: #304454; border: 1px solid #587083; border-radius: 5px; padding: 7px 12px; cursor: pointer; }
+    button:hover { background: #3b5669; }
+    main { padding: 14px 18px; }
+    #status { color: #bdd1dc; margin: 0 0 12px; }
+    #stage { width: 100%; height: calc(100vh - 150px); min-height: 280px; display: grid; place-items: center; overflow: auto; background: #080c10; border: 1px solid #34434e; }
+    canvas { display: block; max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair; touch-action: none; }
+    details { margin-top: 12px; color: #b7c6d0; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .hint { color: #93a9b8; margin-left: auto; }
+  </style>
+</head>
+<body>
+  <header><strong>tif-loader</strong><button id="reset">Full raster</button><span class="hint">Drag a rectangle to zoom into a window</span></header>
+  <main>
+    <p id="status">Loading raster metadata…</p>
+    <div id="stage"><canvas id="canvas"></canvas></div>
+    <details><summary>Raster metadata</summary><pre id="info"></pre></details>
+  </main>
+  <script>
+    const canvas = document.querySelector('#canvas'), ctx = canvas.getContext('2d');
+    const status = document.querySelector('#status');
+    let sourceInfo, view, bitmap, drag;
+    async function start() {
+      sourceInfo = await (await fetch('/info')).json();
+      view = { row: 0, col: 0, height: sourceInfo.height, width: sourceInfo.width };
+      document.querySelector('#info').textContent = JSON.stringify(sourceInfo, null, 2);
+      await render();
+    }
+    async function render() {
+      status.textContent = `Reading ${view.width.toLocaleString()} × ${view.height.toLocaleString()} pixels…`;
+      const q = new URLSearchParams(view);
+      const response = await fetch(`/render.png?${q}`);
+      if (!response.ok) { status.textContent = `Read failed: ${response.statusText}`; return; }
+      bitmap = await createImageBitmap(await response.blob());
+      canvas.width = bitmap.width; canvas.height = bitmap.height;
+      ctx.drawImage(bitmap, 0, 0);
+      status.textContent = `${sourceInfo.path} — view ${view.width.toLocaleString()} × ${view.height.toLocaleString()} px`;
+    }
+    function point(event) {
+      const r = canvas.getBoundingClientRect();
+      return { x: (event.clientX - r.left) * canvas.width / r.width, y: (event.clientY - r.top) * canvas.height / r.height };
+    }
+    canvas.addEventListener('pointerdown', event => { drag = point(event); canvas.setPointerCapture(event.pointerId); });
+    canvas.addEventListener('pointermove', event => {
+      if (!drag || !bitmap) return;
+      ctx.drawImage(bitmap, 0, 0);
+      const p = point(event); ctx.fillStyle = '#32b5ff44'; ctx.strokeStyle = '#65ceff'; ctx.lineWidth = 2;
+      ctx.fillRect(drag.x, drag.y, p.x-drag.x, p.y-drag.y); ctx.strokeRect(drag.x, drag.y, p.x-drag.x, p.y-drag.y);
+    });
+    canvas.addEventListener('pointerup', async event => {
+      if (!drag) return;
+      const p = point(event), a = {x: Math.max(0, Math.min(drag.x,p.x)), y: Math.max(0, Math.min(drag.y,p.y))};
+      const b = {x: Math.min(canvas.width, Math.max(drag.x,p.x)), y: Math.min(canvas.height, Math.max(drag.y,p.y))};
+      drag = null;
+      if (b.x-a.x < 3 || b.y-a.y < 3) { if (bitmap) ctx.drawImage(bitmap,0,0); return; }
+      const sx = view.width / canvas.width, sy = view.height / canvas.height;
+      const col = view.col + Math.floor(a.x*sx), row = view.row + Math.floor(a.y*sy);
+      const width = Math.max(1, Math.ceil((b.x-a.x)*sx)), height = Math.max(1, Math.ceil((b.y-a.y)*sy));
+      view = {row, col, height, width}; await render();
+    });
+    document.querySelector('#reset').addEventListener('click', async () => {
+      view = {row: 0, col: 0, height: sourceInfo.height, width: sourceInfo.width}; await render();
+    });
+    start().catch(error => { status.textContent = `Could not open raster: ${error}`; });
+  </script>
+</body>
+</html>

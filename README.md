@@ -2,11 +2,11 @@
 
 Turn drone flights over the county-road relocation **K158** into quantities a site manager can bill
 (hackathon challenge *Eyes in the Sky*, partner Johann Bunte). Background, dataset facts and lessons learned live in
-[`AGENT.md`](AGENT.md); the design and contracts of the tools live in [`laz-loader/README.md`](laz-loader/README.md). This file is the hands-on tutorial.
+[`AGENT.md`](AGENT.md); the design and contracts of the tools live in [`laz-loader/README.md`](laz-loader/README.md) and [`tif-loader/README.md`](tif-loader/README.md). This file is the hands-on tutorial.
 
 > **Data terms:** the partner data is for the hackathon and non-commercial research. Do **not** commit or publish the raw files or anything
 > derived from them (screenshots of the pointcloud included), and do not upload them to hosted viewers. `data/`, `laz-loader/.cache/`,
-> `laz-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
+> `laz-loader/out/`, `tif-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
 > unless you pass `--allow-remote`.
 
 ## What is in this repo
@@ -14,6 +14,7 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 | Path | What it is |
 |---|---|
 | `laz-loader/` | **The tools.** Load small batches from a giant `.laz`, hand them to PyTorch, PDAL and a browser viewer, or split a `.laz` into pieces. Python library `laz_loader` and the command `pixi run ll …`. Docs: `laz-loader/README.md`; reports and raw measurements: `laz-loader/docs/`; tests: `laz-loader/tests/`; PyTorch example: `laz-loader/examples/torch_pointnet.py` |
+| `tif-loader/` | Read large `.tif` / GeoTIFF files as coordinate windows or pixel tiles without loading the whole raster. Python library `tif_loader` and the command `pixi run tif …`. Docs: `tif-loader/README.md`. |
 | `snap/` | SNAP segmentation GUI in the browser, fed by laz-loader tiles (its own pixi workspace; see `snap/README.md`) |
 | `segment-lidar/` | Python package for projecting LiDAR into images and segmenting objects with SAM 3, with a local browser GUI for tile selection, prompts, mask review, and LAZ export. It has its own `pyproject.toml`, tests, and setup instructions in [`segment-lidar/README.md`](segment-lidar/README.md). |
 | `utonia/`, `vlm-eval/` | Experiments on pieces: Utonia features and candidate segments; vision-model marking and road-edge tracing |
@@ -234,6 +235,20 @@ pixi run ll copc $K --out k158.copc.laz    # refuses when PDAL's memory estimate
 | `ll list`, `ll status` | pieces of a run and which exist; jobs of a run and their logs |
 
 `pixi run ll <command> --help` shows every flag.
+
+## Read the orthophoto by window or tile
+
+`tif-loader` opens GeoTIFF metadata without reading the raster pixels. Request coordinate windows in the file's CRS or walk fixed-size pixel tiles; data stays in memory until you explicitly save a window or choose an output directory.
+
+```bash
+T=data/hackathon-2026/challenges/eyes-in-the-sky/orthophotos/K158_2026-11-05.tif
+pixi run tif info "$T"
+pixi run tif window "$T" --bounds 390927.5 5882619.5 391027.5 5882719.5 --out window.tif
+pixi run tif tiles "$T" --size 2048 --limit 3 --out tif-loader/out/tiles
+pixi run tif serve "$T" --port 8096
+```
+
+The `serve` command opens a local browser viewer where you can drag to zoom into raster windows. Forward port 8096 to view it remotely. In Python, use `TifSource(path).window((xmin, ymin, xmax, ymax))` or `TifSource(path).tiles(2048)`. A returned `TifBatch` holds band-first pixel data, a valid-data mask, and its updated affine transform, CRS and raster tags. See [`tif-loader/README.md`](tif-loader/README.md) for details.
 
 ---
 
