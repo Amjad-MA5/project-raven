@@ -1,7 +1,7 @@
 /**
  * Site bundle: the backend's map data for the Site view (contract in
- * docs/superpowers/specs/2026-11-28-raven-site-view-design.md). One shared grid, rasters as int16 centimetres with
- * row 0 = north, everything in EPSG:25832 metres.
+ * docs/superpowers/specs/2026-11-28-raven-site-view-design.md). One shared grid, rasters as float32 (NaN = no data)
+ * or int16 centimetres, row 0 = north, everything in EPSG:25832 metres.
  */
 import { parseMeasurementJson } from '../lib/measurements.ts';
 import type { MeasurementSet } from '../lib/types.ts';
@@ -59,7 +59,8 @@ interface Source {
 /* eslint-disable @typescript-eslint/no-explicit-any -- site.json is validated field by field below */
 async function load(src: Source): Promise<SiteBundle> {
   const j: any = JSON.parse(await src.text('site.json'));
-  if (j.version !== 1 || j.grid?.encoding !== 'int16-cm') throw new SiteBundleError('bad_version');
+  const enc = j.grid?.encoding;
+  if (j.version !== 1 || (enc !== 'float32' && enc !== 'int16-cm')) throw new SiteBundleError('bad_version');
   const g = j.grid;
   const grid: GridSpec = { cellM: g.cell_m, x0: g.x0, y0: g.y0, width: g.width, height: g.height };
   const cells = grid.width * grid.height;
@@ -68,7 +69,8 @@ async function load(src: Source): Promise<SiteBundle> {
     if (buf.byteLength !== cells * bytesPerCell) throw new SiteBundleError('size_mismatch', name);
     return buf;
   };
-  const height = async (name: string) => decodeI16(await raster(name, 2), g.base_z);
+  const height = async (name: string) =>
+    enc === 'float32' ? new Float32Array(await raster(name, 4)) : decodeI16(await raster(name, 2), g.base_z);
   const image = (ref: any) => ref && { url: src.url(ref.href), bounds: ref.bounds as Bounds };
 
   const [okd, ep] = await Promise.all([height(j.design.okd), height(j.design.ep)]);

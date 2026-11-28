@@ -55,4 +55,13 @@ describe('site bundle', () => {
     expect(b.quality[0]).toEqual({ from: 'f0', to: 'f1', biasM: 0.01, nmadM: 0.02, coveragePct: 99 });
     expect(b.design.axis).toEqual([[0, 0, 0], [0, 10, 10]]);
   });
+
+  it('reads float32 rasters unquantized, NaN as no data', async () => {
+    const json = siteJson().replace('"encoding":"int16-cm","base_z":100', '"encoding":"float32"');
+    const f4 = (v: number[]) => new Float32Array(v).buffer;
+    const files = [file('site.json', json), file('okd.i16', f4([100.123, NaN])), file('ep.i16', f4([0, 0])), file('dem_f1.i16', f4([1, 2]))];
+    const b = await loadBundleFromFiles(files);
+    expect(b.design.okd[0]).toBe(Math.fround(100.123));
+    expect(Number.isNaN(b.design.okd[1])).toBe(true);
+  });
 });

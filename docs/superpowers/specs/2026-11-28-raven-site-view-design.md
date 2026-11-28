@@ -103,18 +103,17 @@ A folder with `site.json` plus binary and image files it references by relative 
     "cell_m": 1.0,
     "x0": 389090.0, "y0": 5884570.0,   // top-left corner of the top-left cell
     "width": 2660, "height": 2820,
-    "encoding": "int16-cm",       // value = round((z - base_z) * 100); -32768 = no data
-    "base_z": 0.0
+    "encoding": "float32"         // little-endian, NaN = no data ("int16-cm" + "base_z" also read)
   },
   "design": {
-    "okd": "okd.i16", "ep": "ep.i16",                  // design surfaces on the grid
+    "okd": "okd.f32", "ep": "ep.f32",                  // design surfaces on the grid
     "outline_okd": [[[x, y], ...]], "outline_ep": [[[x, y], ...]],   // polygons, metres
     "axis": [[x, y, station_m], ...]                   // main road axis, stations increasing
   },
   "flights": [
     {
       "id": "2026-11-05", "date": "2026-11-05",
-      "dem": "dem_2026-11-05.i16",                     // flight surface on the grid
+      "dem": "dem_2026-11-05.f32",                     // flight surface on the grid
       "mask": "mask_2026-11-05.u8",                    // optional: 1 = machine / stockpile / vehicle
       "image": {                                       // optional; else Raven shades the DEM
         "overview": { "href": "ortho_ov.webp", "bounds": [xmin, ymin, xmax, ymax] },
@@ -130,7 +129,8 @@ A folder with `site.json` plus binary and image files it references by relative 
 }
 ```
 
-Sizes: int16 at 1 m ≈ 15 MB per raster; K158 = 2 design + 3 flight rasters ≈ 75 MB, loaded once. Orthophoto: one
+Sizes: float32 at 1 m ≈ 30 MB per raster; K158 = 2 design + 3 flight rasters ≈ 150 MB, loaded once (cm-quantized
+int16 halves that but moves cells across the ±5 cm layer edges, so the map would disagree with the bill). Orthophoto: one
 overview at ≈ 1 m/px plus 256 m detail tiles at ≈ 0.125 m/px (2048 px), loaded only when visible and zoomed in.
 
 **Reference exporter** (`abhay_core/analysis/export_site_bundle.py`, agent's call): builds this bundle from our

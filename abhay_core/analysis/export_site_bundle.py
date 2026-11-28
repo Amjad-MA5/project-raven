@@ -1,6 +1,6 @@
 """Export a Raven site bundle (docs/superpowers/specs/2026-11-28-raven-site-view-design.md) from our analysis outputs.
 Reads analysis/out/{design_rasters,K158_<date>}.npz (one shared 1 m grid, row 0 = south edge) and the orthophoto;
-writes site.json, int16-cm rasters (row 0 = north), machine masks, orthophoto JPEG overview + tiles, and Raven's
+writes site.json, float32 rasters (row 0 = north, NaN = no data), machine masks, orthophoto JPEG overview + tiles, and Raven's
 measurements.json for the contract items we can measure.
 Usage: export_site_bundle.py <analysis_out_dir> <ortho.tif> <out_dir>      export_site_bundle.py --selftest"""
 import json, sys
@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 
 TOL, LOD, MINPTS = 0.05, 0.10, 4          # as compare.py
-NODATA = -32768
 SECTION_M, MAX_OFFSET_M = 200.0, 40.0     # bill sections; cells farther from the axis count as "off main axis"
 FIRST, PREVIOUS, CURRENT = "2025-01-22", "2026-01-15", "2026-11-05"
 VOL = "DGM-Differenz 1 m, getrennt an EP/OKD"
@@ -29,10 +28,9 @@ def load_dem(npz_path):
     return np.where(g["cnt"] >= MINPTS, g["sumz"] / np.maximum(g["cnt"], 1), np.nan).astype(np.float32)
 
 
-def to_i16(z, base_z):
-    q = np.where(np.isfinite(z), np.round((np.nan_to_num(z) - base_z) * 100), NODATA)
-    assert q[np.isfinite(z)].max(initial=0) < 32767 and q[np.isfinite(z)].min(initial=0) > NODATA, "height range"
-    return np.flipud(q).astype("<i2")
+def to_f32(z):
+    """Float32, rows flipped to north-first. Not quantized: the +-5 cm layer states flip at cm steps."""
+    return np.flipud(z).astype("<f4")
 
 
 def cell_xy(js, is_, x0, y0, cell):
@@ -260,14 +258,13 @@ def export(out_dir, ortho_path, dest):
     foot = np.isfinite(okd) | np.isfinite(ep)
     dates = [FIRST, PREVIOUS, CURRENT]
     dems = {t: load_dem(out_dir / f"K158_{t}.npz") for t in dates}
-    base = float(np.floor(min(np.nanmin(a) for a in [okd, ep, *dems.values()])))
     masks = {t: machine_mask(dems[t], okd, ep, dems[FIRST]) for t in (PREVIOUS, CURRENT)}
     axis = axis_from_okd(okd, X0, Y0, cell)
     print(f"axis {axis[-1, 2]:,.0f} m, {len(axis)} points; masks " +
           ", ".join(f"{t}: {m.sum():,} m2" for t, m in masks.items()))
 
     for name, z in [("okd", okd), ("ep", ep)] + [(f"dem_{t}", dems[t]) for t in dates]:
-        to_i16(z, base).tofile(dest / f"{name}.i16")
+        to_f32(z).tofile(dest / f"{name}.f32")
     for t, m in masks.items():
         np.flipud(m).astype(np.uint8).tofile(dest / f"mask_{t}.u8")
 
@@ -305,14 +302,14 @@ def export(out_dir, ortho_path, dest):
     site = {
         "version": 1, "crs": "EPSG:25832", "project": {"name": "K158 Verlegung", "number": "24-0698"},
         "grid": {"cell_m": cell, "x0": float(X0), "y0": float(Y0 + NY * cell), "width": NX, "height": NY,
-                 "encoding": "int16-cm", "base_z": base},
-        "design": {"okd": "okd.i16", "ep": "ep.i16",
+                 "encoding": "float32"},
+        "design": {"okd": "okd.f32", "ep": "ep.f32",
                    "outline_okd": outlines(np.isfinite(okd), X0, Y0, cell), "outline_ep": outlines(np.isfinite(ep), X0, Y0, cell),
                    "axis": [[round(x, 2), round(y, 2), round(s, 2)] for x, y, s in axis]},
-        "flights": [{"id": t, "date": t, "dem": f"dem_{t}.i16", **({"mask": f"mask_{t}.u8"} if t in masks else {}),
+        "flights": [{"id": t, "date": t, "dem": f"dem_{t}.f32", **({"mask": f"mask_{t}.u8"} if t in masks else {}),
                      **({"image": {"overview": {"href": "ortho_ov.jpg", "bounds": list(map(float, ov))}, "tiles": tiles}}
                         if t == CURRENT else {})} for t in dates],
-        "quality": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in e.items()} for e in qual],
+        "quality": [{k: (round(v, 6) if isinstance(v, float) else v) for k, v in e.items()} for e in qual],
         "objects": [],
         "measurements": "measurements.json",
     }
@@ -339,11 +336,9 @@ def selftest():
     cur = np.where(np.isfinite(okd), 100.5, prev)                   # road top where road
     cur[30:33, 13:16] += 3.0                                        # a machine on the road
 
-    # (a) int16 round trip and no data
-    z = np.array([[100.004, np.nan], [99.996, 0.0]])
-    q = to_i16(z, 0.0)
-    assert q.dtype == np.int16 and q[1, 1] == NODATA and q[0, 0] == round(99.996 * 100)  # rows flipped
-    assert np.allclose(np.flipud(q).astype(float)[np.isfinite(z)] / 100, z[np.isfinite(z)], atol=0.005)
+    # (a) raster rows flipped north-first, no data kept as NaN
+    q = to_f32(np.array([[100.004, np.nan], [99.996, 0.0]]))
+    assert q.dtype == np.dtype("<f4") and np.isnan(q[1, 1]) and q[0, 0] == np.float32(99.996)
 
     # (b) axis from the north end, stations increasing southwards, ~ road length
     axis = axis_from_okd(okd, 0.0, 0.0, 1.0)
