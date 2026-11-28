@@ -10,6 +10,11 @@ const S = {                         // all state, also exposed as window.__snap.
   cam: { target: [0, 0, 0], dist: 100, yaw: -Math.PI / 2, pitch: 1.05 }, dirty: true, busy: 0, lastPick: null,
 };
 const ACTIVE = [0.5, 0.7, 1.0], RED = [1.0, 0.2, 0.2];
+function fatal(msg) {                                           // a start-up failure must be visible on the page, not only in the console
+  const b = $('banner'); b.hidden = false; b.className = 'fatal'; b.textContent = msg; $('loading').hidden = true; log('ERROR ' + msg);
+}
+window.addEventListener('error', (e) => { if ($('banner').className === 'fatal') return; if (!window.__snap || !window.__snap.ready) fatal('JavaScript error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+window.addEventListener('unhandledrejection', (e) => { if ($('banner').className === 'fatal') return; if (!window.__snap || !window.__snap.ready) fatal('Error: ' + (e.reason && e.reason.message || e.reason)); });
 
 // ------------------------------------------------------------------------------------------------------------------------ utilities
 function log(msg) { const c = $('console'); c.textContent += msg + '\n'; c.scrollTop = c.scrollHeight; }
@@ -39,7 +44,7 @@ const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e)
 // ------------------------------------------------------------------------------------------------------------------------ WebGL
 const canvas = $('gl');
 const gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: true });
-if (!gl) log('WebGL is not available in this browser.');
+if (!gl) { fatal('WebGL is not available in this browser, so nothing can be drawn (hardware acceleration may be turned off: open chrome://gpu to check).'); throw new Error('WebGL unavailable'); }
 function compile(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
 const prog = gl.createProgram();
 gl.attachShader(prog, compile(gl.VERTEX_SHADER, `attribute vec3 aPos; attribute vec3 aCol; uniform mat4 uMVP; uniform float uSize; varying vec3 vCol;
@@ -63,6 +68,19 @@ function mvp() {
   const c = S.cam, cp = Math.cos(c.pitch), eye = [c.target[0] + c.dist * cp * Math.cos(c.yaw), c.target[1] + c.dist * cp * Math.sin(c.yaw), c.target[2] + c.dist * Math.sin(c.pitch)];
   const asp = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
   return mat4mul(perspective(0.8, asp, Math.max(c.dist * 0.01, 0.1), c.dist * 20), lookAt(eye, c.target, [0, 0, 1]));
+}
+function fitCamera() {                                         // back the camera off until (almost) every voxel is on screen
+  const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H) return;
+  for (let it = 0; it < 40; it++) {
+    S._m = null; const m = mvp(); let inside = 0, tot = 0;
+    for (let i = 0; i < S.n; i += 3) {
+      const x = S.xyz[i * 3], y = S.xyz[i * 3 + 1], z = S.xyz[i * 3 + 2], w = m[3] * x + m[7] * y + m[11] * z + m[15]; tot++;
+      if (w <= 0) continue; const sx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, sy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+      if (Math.abs(sx) <= 0.97 && Math.abs(sy) <= 0.97) inside++;
+    }
+    if (inside / tot >= 0.999) break; S.cam.dist *= 1.07;
+  }
+  S._m = null; S.dirty = true;
 }
 function resize() {
   const d = window.devicePixelRatio || 1, w = Math.max(1, Math.round(canvas.clientWidth * d)), h = Math.max(1, Math.round(canvas.clientHeight * d));
@@ -272,7 +290,7 @@ const loadTile = guard(async () => {
     const [xyz, rgb] = await Promise.all([api(`/api/cloud/${res.sid}/xyz`), api(`/api/cloud/${res.sid}/rgb`)]);
     S.sid = res.sid; S.n = res.n_voxels; S.xyz = new Float32Array(xyz); S.rgb = new Uint8Array(rgb); S.origin = res.origin; S.zRange = res.z_range; S._height = null;
     let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < S.n; i++) for (let j = 0; j < 3; j++) { const v = S.xyz[i * 3 + j]; if (v < lo[j]) lo[j] = v; if (v > hi[j]) hi[j] = v; }
-    S.cam.target = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]; S.cam.dist = Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 1.1; S.cam.pitch = 1.05; S.cam.yaw = -Math.PI / 2;
+    S.cam.target = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]; S.cam.pitch = 1.05; S.cam.yaw = -Math.PI / 2; S.cam.dist = Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 0.8; fitCamera(); $('hint').hidden = true;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.pos); gl.bufferData(gl.ARRAY_BUFFER, S.xyz, gl.STATIC_DRAW);
     recolor(); uploadClicks(); enableActions(true); log(`Model ready. You can now interact with the scene. (${S.n.toLocaleString()} voxels)`);
   } finally { setBusy(-1); $('btn-load').disabled = !S.tileSel; }
@@ -334,8 +352,8 @@ new ResizeObserver(() => { S.dirty = true; }).observe(canvas);
     log(`SNAP web: engine ${S.info.engine}, domain ${S.info.domain}, source ${S.info.source.name} (${S.info.source.points.toLocaleString()} points)`);
     const ck = S.info.checkpoint; if (ck && ck.total) log(`checkpoint: ${ck.missing} of ${ck.total} model keys missing, ${ck.unexpected} unexpected`);
     await fetchTiles(); drawMinimap();
-    window.__snap.ready = true;
-  } catch (e) { log('ERROR ' + e.message); }
+    window.__snap.ready = true; $('loading').hidden = true; $('hint').hidden = false;
+  } catch (e) { fatal('Could not start: ' + e.message + '. Is the server still running, and is this the address it printed?'); }
 })();
 window.__snap = { state: S, project, pickAt, recolor, ready: false, actions: { newObject, finalize, everything, textSearch, clearClicks, clearMasks, exportObjects, loadTile, selectTile } };
 requestAnimationFrame(frame);

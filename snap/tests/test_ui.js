@@ -49,6 +49,7 @@ async function until(fn, what, ms = 20000) { const t0 = Date.now(); while (Date.
     check('start: tile list (3 tiles) and minimap drawn', S().tiles.length === 3 && c2d.fillRect > 10 && c2d.strokeRect >= 3, `${S().tiles.length} tiles, ${c2d.fillRect} density cells, ${c2d.strokeRect} tile outlines`);
     check('start: action buttons disabled until a tile is loaded', ['btn-new', 'btn-finalize', 'btn-everything', 'btn-text', 'btn-clear-clicks', 'btn-clear-masks', 'btn-load', 'btn-export'].every((id) => el(id).disabled));
 
+    check('start: the "Starting..." note is gone, no red message, and the empty view tells you to pick a tile', el('loading').hidden && el('banner').className !== 'fatal' && !el('hint').hidden && /Pick a tile/.test(el('hint').textContent));
     // ---- tile selection on the minimap
     const t0 = S().tiles.find((t) => t.n === 0), m = S()._map;
     const at = (t) => [m.ox + ((t.x0 + t.x1) / 2 - m.x0) * m.s, m.oy + (m.y1 - (t.y0 + t.y1) / 2) * m.s].map((v, i) => v * (i === 0 ? 336 / 330 : 153 / 150));
@@ -59,6 +60,7 @@ async function until(fn, what, ms = 20000) { const t0 = Date.now(); while (Date.
     check('load: voxel cloud downloaded (66,000 voxels), buffers uploaded, console shows job log and ready line', S().n === 66000 && S().xyz.length === 198000 && S().rgb.length === 198000 && gl.bufferData.includes(198000) && /features extracted/.test(consoleText()) && /Model ready/.test(consoleText()),
       `n=${S().n}, uploads ${gl.bufferData.length}`);
     check('load: action buttons enabled', ['btn-new', 'btn-finalize', 'btn-everything', 'btn-text', 'btn-clear-clicks', 'btn-clear-masks'].every((id) => !el(id).disabled));
+    check('load: the hint disappears and the camera is fitted so that at least 99% of the voxels are inside the view', el('hint').hidden && (() => { let n = 0; for (let i = 0; i < S().n; i++) { const q = snap().project(S().xyz[i*3], S().xyz[i*3+1], S().xyz[i*3+2]); if (q.w > 0 && q.x >= 0 && q.y >= 0 && q.x <= 1000 && q.y <= 700) n++; } S()._fit = n / S().n; return S()._fit >= 0.99; })(), `${(S()._fit * 100).toFixed(1)}% of voxels on screen`);
     await sleep(150); check('render loop draws the cloud (drawArrays called)', gl.drawArrays > 0, `${gl.drawArrays} draw calls`);
 
     // ---- colour mode, checked before any mask covers the points: the lowest voxel must get the ramp's first colour, the highest its last

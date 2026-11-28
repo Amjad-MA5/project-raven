@@ -23,6 +23,7 @@ lazrs-python = ">=0.8"
 pyproj = ">=3.6"
 pytorch-cpu = "*"           # SNAP's transforms.py imports torch; CPU build is enough for every test here
 nodejs = ">=22"             # only for test-ui
+playwright-python = ">=1.50"   # only for tests/browser_check.py (headless Chromium: `pixi run browser-install` once per machine)
 
 [tasks.test-bridge]
 args = [{ arg = "snap", default = "/root/SNAP" }]
@@ -104,3 +105,7 @@ description = "build laz-loader's chunk index of a .laz once (separately, before
 cmd = "python -m laz_loader info"
 env = { PYTHONPATH = "../laz-loader" }
 description = "header facts of a .laz and whether its chunk index exists and is valid: pixi run index-info FILE [--cache-dir DIR]"
+
+[tasks.browser-install]
+cmd = "python -m playwright install --with-deps chromium"
+description = "download headless Chromium and its system libraries (apt, needs root) once per machine, for tests/browser_check.py"

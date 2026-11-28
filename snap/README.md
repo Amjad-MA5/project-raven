@@ -44,6 +44,15 @@ Use another port than 8080 (Colab's own app holds it). The server binds to 127.0
 first (see above). Pick a tile on the density map (double-click loads it). The SNAP Aerial checkpoint is a Google Drive file
 (id `1VnRuXuLfxs-CTG5_bAbJ5MO7Kd-MSCAK`); `download_checkpoint.py` fetches it with `gdown`, compares the SHA-256 with the pinned one (`0c5870513430d5d3c5412911a4203fdebfc6cce7292c422c5f601b45fa44b79f`), refuses a tiny (error page) or mismatching download and leaves an existing different file alone unless `--force`; the file is a plain weights file and is loaded with `weights_only=True`. If the SNAP authors replace the file on Drive, the hash check fails on purpose: use `--accept-any-hash` (or `--sha256 NEW`) after looking at the new file.
 
+## If the page stays blank, loading, or cannot be reached
+
+What you should see: the left panel with a density map of the file, and in the big view the hint "Pick a tile on the map..." (double-click a tile on the map). A tile loads in a second or two.
+
+- **A red message at the top of the left panel** says what failed on the page: no WebGL in this browser (check `chrome://gpu`), a shader error, or "Could not start ... is the server still running". The "Starting..." note stays only when the page's JavaScript never ran: press F12 and read the Console tab.
+- **"Host not allowed" (a 403 page or JSON)** means the address in your browser's bar is not `localhost`/`127.0.0.1`, as with a forwarding service that gives you its own host name. The terminal running the server prints the refused name. Restart the server with `--allow-host NAME` (or a suffix such as `--allow-host .devtunnels.ms`), or open `http://localhost:PORT` through the port forward. The check exists against DNS-rebinding; only allow names you control.
+- **Nothing answers**: the port is not forwarded to your machine (VS Code Ports tab), or the server is not running (`ss -ltn | grep 8081` on the VM).
+- **The server prints one line per request** in the terminal where it runs; reload the page and look there to see whether the request arrives at all.
+
 ## Controls (same as SNAP's GUI)
 
 | | |
@@ -68,8 +77,10 @@ first (see above). Pick a tile on the density map (double-click loads it). The S
 ## Tests
 
     cd /root/project-raven/snap && export PATH=/root/.pixi/bin:$PATH
-    pixi run test            # bridge 20 + backend/HTTP 34 + engine plumbing 10 + checkpoint download 15 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
-    pixi run test-ui         # 35 checks of the real static/app.js in jsdom against a live server (installs jsdom once, needs network)
+    pixi run test            # bridge 20 + backend/HTTP 38 + engine plumbing 10 + checkpoint download 15 checks, about 30 s on the 2-CPU VM, writes docs/*_results.json
+    pixi run test-ui         # 37 checks of the real static/app.js in jsdom against a live server + 5 start-up failure scenarios (no WebGL, shader error, server unreachable); installs jsdom once, needs network
+    pixi run browser-install # once per machine: headless Chromium (needs root: apt)
+    pixi run python tests/browser_check.py --url http://127.0.0.1:8081     # 13 checks in a REAL browser against a running server (screenshots in browser_out/, git-ignored)
     pixi run test --snap /other/SNAP
 
 | Part | Status |
@@ -81,7 +92,7 @@ first (see above). Pick a tile on the density map (double-click loads it). The S
 | browser logic: events, shortcuts, picking, camera maths, API use, recolouring, export | **tested** in jsdom with stubbed canvases (`docs/ui_results.json`) |
 | the real SNAP Aerial model, CLIP and the checkpoint on the T4 | **run** (2026-11-28): `tests/real_engine_check.py` 11/11 checks on the synthetic scene (`docs/real_engine_synthetic.json`) and on K158 tile 2212 (`docs/real_engine_k158.json`); the server was also driven over HTTP with the real engine (load, click, Segment Everything, text search, export, a malformed request gets a 400). See "First real run" |
 | accuracy of the segmentations and of the text search on construction scenes | **NOT measured.** There are no labels; one real tile (a bridge) was inspected by eye |
-| WebGL rendering in a real browser | **NOT RUN** (the headless-Chromium T4 recipe in the compute notes would do it) |
+| the page in a real browser (headless Chromium, software WebGL), against the live server with the real model | **run** (2026-11-28): `tests/browser_check.py` 13/13 (`docs/browser_results.json`): starts in 0.4 s, tile drawn, right-click preview, N/F, E (about 1 s), text search, orbit and zoom, no page errors. Not run: a GPU-accelerated browser, other browsers, a person using it for real work |
 | real K158 data | **one tile** (2212, the one with the most points): raw colour maximum 65535, so the 16-bit scaling holds, 554,910 points -> 60,601 voxels. Other tiles, other dates and the 142 M-point files were not run |
 
 Known limits: text search always returns a best mask even when nothing matches (read the similarity); mask labels come from a fixed list (STPLS3D + DALES names, 22 for Aerial, no excavator or

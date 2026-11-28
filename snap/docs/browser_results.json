@@ -1,0 +1,74 @@
+{
+ "checks": {
+  "the app starts in the browser (window.__snap.ready)": {
+   "ok": true,
+   "detail": "0.36 s; console panel: 'SNAP web: engine snap, domain Aerial, source K158_2026-11-05.laz (108,174,739 points)\\ncheckpoint: 0 of 1162 model keys missing, 30 unexpected\\n767 tiles of 60 m,'; page errors: []"
+  },
+  "before a tile is loaded the empty view says what to do and the 'Starting...' note is gone": {
+   "ok": true,
+   "detail": "{'hint_visible': True, 'starting_note_hidden': True}"
+  },
+  "WebGL is available": {
+   "ok": true,
+   "detail": "{'renderer': 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', 'version': 'WebGL 1.0 (OpenGL ES 2.0 Chromium)', 'max_point_size': 1023}"
+  },
+  "tile list and density map arrived": {
+   "ok": true,
+   "detail": "{'tiles': 767, 'engine': 'snap', 'banner': False}"
+  },
+  "a tile loads and is drawn (the canvas is not blank)": {
+   "ok": true,
+   "detail": "tile 1723: 29,557 voxels in 0.8 s; canvas {'nonwhite_pct': 7.6, 'distinct_colours': 145, 'width': 1140, 'height': 900}"
+  },
+  "the tile fits in the view when it loads (at least 98% of its voxels on screen) and the hint is gone": {
+   "ok": true,
+   "detail": "{'voxels_on_screen_pct': 100, 'hint_hidden': True}"
+  },
+  "a right-click gives a live preview mask": {
+   "ok": true,
+   "detail": "click at (671, 149) on the highest voxel, in view: True; {'label': 'Vegetation', 'iou': 0.5859, 'n': 43, 'hud': 'E 390457.69  N 5882955.49  Z 20.82'}"
+  },
+  "N then F finalizes the click into an object in the list": {
+   "ok": true,
+   "detail": ""
+  },
+  "E runs Segment Everything and lists masks (or says it found none)": {
+   "ok": true,
+   "detail": "1.1 s; ['Ground:24869', 'Vegetation:59', 'Vegetation:119', 'Vegetation:105', 'Vegetation:77', 'Vegetation:127', 'Vegetation:131', 'Vegetation:100']"
+  },
+  "text search highlights a mask": {
+   "ok": true,
+   "detail": "   next: m6 (Vegetation) 0.0099"
+  },
+  "orbit and zoom keep drawing": {
+   "ok": true,
+   "detail": "{'nonwhite_pct': 9.9, 'distinct_colours': 85, 'width': 1140, 'height': 900}"
+  },
+  "no page errors, console errors or failed requests during the whole run": {
+   "ok": true,
+   "detail": "page errors [], console errors [], failed []"
+  },
+  "no ERROR line in the app's console panel": {
+   "ok": true,
+   "detail": "   next: m6 (Vegetation) 0.0099"
+  }
+ },
+ "info": {
+  "start_s": 0.36,
+  "webgl": {
+   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+   "max_point_size": 1023
+  },
+  "load_tile_s": 0.8,
+  "tile": 1723,
+  "canvas_after_load": {
+   "nonwhite_pct": 7.6,
+   "distinct_colours": 145,
+   "width": 1140,
+   "height": 900
+  },
+  "everything_s": 1.1
+ },
+ "browser_console": []
+}

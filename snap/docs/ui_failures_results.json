@@ -1,0 +1,22 @@
+{
+ "no WebGL: a red message on the page explains it and points to chrome://gpu; the \"Starting\" note is gone": {
+  "ok": true,
+  "detail": "WebGL is not available in this browser, so nothing can be drawn (hardware acceleration may be turned off: open"
+ },
+ "no WebGL: the explicit message is not overwritten by a generic \"JavaScript error\" one": {
+  "ok": true,
+  "detail": ""
+ },
+ "a shader that does not compile: the page shows the GLSL error text": {
+  "ok": true,
+  "detail": "JavaScript error: ERROR: 0:3: syntax error near gl_PointSize (app.js:48)"
+ },
+ "server unreachable: the page says it could not start and asks whether the server is running": {
+  "ok": true,
+  "detail": "Could not start: Failed to fetch. Is the server still running, and is this the address it printed?"
+ },
+ "control (nothing broken): no red message, \"Starting\" note hidden, the hint tells you to pick a tile": {
+  "ok": true,
+  "detail": ""
+ }
+}

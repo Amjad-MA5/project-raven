@@ -33,7 +33,7 @@
  },
  "checkpoint: a file with none of the model's weights is refused (the GUI would run on random weights)": {
   "ok": true,
-  "detail": "2 of 2 model weights were not found in /tmp/tmpq1j4jk3g/bad.pth; wrong file, or not a SNAP"
+  "detail": "2 of 2 model weights were not found in /tmp/tmphgaw05vi/bad.pth; wrong file, or not a SNAP"
  },
  "Aerial vocabulary = STPLS3D + DALES classes from SNAP's code": {
   "ok": true,

@@ -9,7 +9,7 @@
  },
  "a file with another hash is refused without --force, left untouched, nothing fetched": {
   "ok": true,
-  "detail": "/tmp/tmp0yvhplxq/other.pth exists with SHA-256 90e2a4c705dc... (expected b2774dbb6718...)."
+  "detail": "/tmp/tmp4penhfpc/other.pth exists with SHA-256 90e2a4c705dc... (expected b2774dbb6718...)."
  },
  "--force replaces the other file with the verified download": {
   "ok": true,
@@ -53,7 +53,7 @@
  },
  "command line: refusal exits with status 2 and prints ERROR on stderr": {
   "ok": true,
-  "detail": "ERROR: /tmp/tmp0yvhplxq/other.pth exists with SHA-256 b2774dbb6718... "
+  "detail": "ERROR: /tmp/tmp4penhfpc/other.pth exists with SHA-256 b2774dbb6718... "
  },
  "pinned constants look right (Drive id of the SNAP README, 64-hex SHA-256)": {
   "ok": true,

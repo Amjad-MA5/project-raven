@@ -22,8 +22,11 @@ try:
             time.sleep(0.1)
     else:
         sys.exit("server did not start")
-    r = subprocess.run([a.node, str(here / "test_ui.js"), f"http://127.0.0.1:{port}", str(Path(a.out).resolve())], env={**os.environ, "NODE_PATH": str(Path(a.node_modules).resolve())}, text=True)
-    sys.exit(r.returncode)
+    env = {**os.environ, "NODE_PATH": str(Path(a.node_modules).resolve())}
+    r1 = subprocess.run([a.node, str(here / "test_ui.js"), f"http://127.0.0.1:{port}", str(Path(a.out).resolve())], env=env, text=True)
+    out2 = str(Path(a.out).resolve().with_name(Path(a.out).stem.replace("ui_results", "ui_failures_results") + ".json")) if "ui_results" in a.out else str(Path(a.out).resolve().with_name("ui_failures_results.json"))
+    r2 = subprocess.run([a.node, str(here / "test_ui_failures.js"), f"http://127.0.0.1:{port}", out2], env=env, text=True)
+    sys.exit(0 if r1.returncode == 0 and r2.returncode == 0 else 1)
 finally:
     srv.terminate()
     try:

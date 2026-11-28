@@ -30,6 +30,7 @@ ap.add_argument("--port", type=int, default=8765)
 ap.add_argument("--bind", default="127.0.0.1")
 ap.add_argument("--build-index", action="store_true", help="build the chunk index now if the file has none (otherwise the app stops and tells you to run `pixi run index FILE` first, as `ll serve` does)")
 ap.add_argument("--cache-dir", help="where the chunk-index sidecars live (default: laz-loader/.cache/index or $LAZ_LOADER_CACHE)")
+ap.add_argument("--allow-host", action="append", default=[], metavar="NAME", help="also answer requests addressed to this Host name (repeatable; a leading dot means any name ending with it, e.g. .devtunnels.ms): for port-forwarding services whose address is not localhost")
 ap.add_argument("--allow-remote", action="store_true", help="accept any Host header and let --bind be non-loopback (no authentication exists: use a tunnel instead)")
 a = ap.parse_args()
 
@@ -64,8 +65,9 @@ else:
     print("MOCK ENGINE: geometric stand-in, not SNAP. Use it to test the interface only.")
 
 backend = Backend(engine, src, a.snap_root, a.export_dir, grid_size=a.grid, tile_size=a.tile, stride=a.stride, label_template=a.label_template)
-httpd = serve(backend, a.port, a.bind, a.allow_remote, quiet=False)
-print(f"SNAP web app on http://{a.bind}:{a.port}  (engine: {engine.name}, source: {Path(a.laz).name})")
+httpd = serve(backend, a.port, a.bind, a.allow_remote, quiet=False, allowed_hosts=a.allow_host)
+print(f"SNAP web app on http://{a.bind}:{a.port}  (engine: {engine.name}, source: {Path(a.laz).name})", flush=True)
+print("open it at http://localhost:%d in a browser that can reach this machine (forward the port: VS Code Ports tab or ssh -L %d:127.0.0.1:%d); a request that is not addressed to localhost is refused with a message here and in the browser%s" % (a.port, a.port, a.port, "; also allowed hosts: " + ", ".join(a.allow_host) if a.allow_host else ""), flush=True)
 try:
     httpd.serve_forever()
 except KeyboardInterrupt:

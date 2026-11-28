@@ -11,6 +11,10 @@
   "ok": true,
   "detail": ""
  },
+ "start: the \"Starting...\" note is gone, no red message, and the empty view tells you to pick a tile": {
+  "ok": true,
+  "detail": ""
+ },
  "minimap: click selects the tile under the pointer and enables Load": {
   "ok": true,
   "detail": "tile 0 (row 0, col 0): E 390000..390060, N 5882000..5882060"
@@ -22,6 +26,10 @@
  "load: action buttons enabled": {
   "ok": true,
   "detail": ""
+ },
+ "load: the hint disappears and the camera is fitted so that at least 99% of the voxels are inside the view": {
+  "ok": true,
+  "detail": "100.0% of voxels on screen"
  },
  "render loop draws the cloud (drawArrays called)": {
   "ok": true,
@@ -41,7 +49,7 @@
  },
  "camera: +x is screen-right, +z is screen-up, north (+y, away from the camera) is higher on screen, depth grows away from the camera": {
   "ok": true,
-  "detail": "right 625, up 278, north 249, w 61<66<71"
+  "detail": "right 600, up 294, north 268, w 77<82<87"
  },
  "picking: the point under the cursor is within 1.5 m of the truck-top voxel and within 9 px": {
   "ok": true,
@@ -117,7 +125,7 @@
  },
  "wheel zooms out": {
   "ok": true,
-  "detail": "66.0 -> 98.5"
+  "detail": "82.5 -> 123.0"
  },
  "shift-click (no movement) adds a prompt point like a right-click": {
   "ok": true,

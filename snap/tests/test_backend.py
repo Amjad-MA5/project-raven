@@ -1,6 +1,6 @@
 """Backend + HTTP tests with the MockEngine, the real laz_loader and SNAP's real transforms (no GPU).
    python tests/test_backend.py --loader <laz-loader dir> --snap <SNAP repo> [--out backend_results.json]"""
-import argparse, base64, json, sys, tempfile, threading, time, urllib.request, urllib.error
+import argparse, base64, http.client, json, sys, tempfile, threading, time, urllib.request, urllib.error
 from pathlib import Path
 import numpy as np
 
@@ -56,6 +56,22 @@ def objs_idx(o): return np.frombuffer(base64.b64decode(o["idx"]), dtype="<i4")
 st, html = call("/", raw=True); check("GET / serves the page", st == 200 and b"<" in html)
 st, info = call("/api/info"); check("info: engine, labels, source", st == 200 and info["engine"] == "mock" and info["source"]["points"] == len(src) and "ground" in info["labels"], f"{info['source']['points']:,} points")
 check("wrong Host header is refused (DNS rebinding)", call("/api/info", headers={"Host": "evil.example"})[0] == 403)
+st_, body_ = call("/api/info", headers={"Host": "abc-8081.devtunnels.ms"})
+check("a refused Host gets a readable 403 that names the host and the --allow-host fix", st_ == 403 and "abc-8081.devtunnels.ms" in body_["error"] and "--allow-host" in body_["error"], body_["error"][:110])
+st_, html_ = call("/", headers={"Host": "abc-8081.devtunnels.ms", "Accept": "text/html"}, raw=True)
+check("a browser (Accept: text/html) gets a page, not raw JSON, for a refused Host", st_ == 403 and b"<h2>Host not allowed</h2>" in html_ and b"--allow-host" in html_)
+httpd2 = serve_in_thread(backend, 0, allow_remote=False, allowed_hosts=[".trusted.example", "Exact.Example"])
+def call2(path, host, body=None):
+    h = http.client.HTTPConnection("127.0.0.1", httpd2.server_address[1], timeout=10)
+    h.putrequest("POST" if body is not None else "GET", path, skip_host=True); h.putheader("Host", host)
+    if body is not None: h.putheader("Content-Type", "application/json"); h.putheader("Content-Length", str(len(body)))
+    h.endheaders(body); r_ = h.getresponse(); r_.read(); h.close(); return r_.status
+import http.client
+codes2 = {h_: call2("/api/info", h_) for h_ in ("x.trusted.example:443", "deep.x.trusted.example", "exact.example", "trusted.example", "eviltrusted.example", "evil.example", "localhost:8081")}
+check("--allow-host: exact names (any case) and .suffix names are accepted; the bare suffix, look-alike names and others are still refused; localhost still works",
+      codes2 == {"x.trusted.example:443": 200, "deep.x.trusted.example": 200, "exact.example": 200, "trusted.example": 403, "eviltrusted.example": 403, "evil.example": 403, "localhost:8081": 200}, codes2)
+check("an allowed host can POST (the same check applies to POST, and a bad sid is a 400, not a 403)", call2("/api/segment", "x.trusted.example", b'{"sid": "zz"}') == 400 and call2("/api/segment", "evil.example", b'{"sid": "zz"}') == 403)
+httpd2.shutdown()
 check("POST without application/json is refused", call("/api/segment", b"{}", ctype="text/plain")[0] == 415)
 check("path traversal under /static and /exports gets 404", call("/static/../app.py", raw=True)[0] == 404 and call("/exports/../app.py")[0] == 404 and call("/exports/%2e%2e/app.py")[0] == 404)
 import http.client

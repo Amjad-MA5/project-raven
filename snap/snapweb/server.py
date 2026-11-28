@@ -22,7 +22,10 @@ MAX_BODY = 2_000_000
 SID = r"[0-9a-f]{10}"
 
 
-def make_handler(backend, allow_remote: bool, quiet: bool = True):
+def make_handler(backend, allow_remote: bool, quiet: bool = True, allowed_hosts=()):
+    exact = {h.lower() for h in allowed_hosts if not h.startswith(".")}
+    suffixes = tuple(h.lower() for h in allowed_hosts if h.startswith("."))          # ".devtunnels.ms" allows every host name that ends with it
+    refused_seen: set = set()
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "snapweb"
@@ -32,11 +35,27 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True):
                 sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
         # ---- helpers ------------------------------------------------------------------------------------------------------
+        def _host_name(self) -> str:
+            return (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+
         def _host_ok(self) -> bool:
             if allow_remote:
                 return True
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
-            return host in ("localhost", "127.0.0.1", "::1")
+            host = self._host_name()
+            return host in ("localhost", "127.0.0.1", "::1") or host in exact or bool(suffixes and host.endswith(suffixes))
+
+        def _refuse_host(self):
+            """403 that says what happened and how to fix it (a browser gets a page, other clients JSON). Printed once per host name, also when quiet."""
+            raw = self.headers.get("Host") or ""
+            msg = (f"This server only answers requests addressed to localhost, and this one was addressed to {raw!r}. If you reach the app through a port-forwarding service "
+                   f"(a VS Code dev tunnel, a proxy), start it with  --allow-host {self._host_name() or 'NAME'}  (or a suffix such as .devtunnels.ms); otherwise open http://localhost:PORT.")
+            if raw not in refused_seen:
+                refused_seen.add(raw); sys.stderr.write(f"refused a request addressed to Host {raw!r}: start with --allow-host {self._host_name()} if that is your forwarded address\n")
+            if "text/html" in (self.headers.get("Accept") or ""):
+                import html
+                page = f"<!doctype html><meta charset=utf-8><title>host not allowed</title><body style='font:16px sans-serif;max-width:640px;margin:40px auto'><h2>Host not allowed</h2><p>{html.escape(msg)}</p></body>"
+                return self._send(403, page.encode("utf-8"), MIME[".html"])
+            return self._json(403, {"error": msg})
 
         def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None):
             self.send_response(status)
@@ -62,7 +81,7 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True):
         # ---- GET ----------------------------------------------------------------------------------------------------------
         def do_GET(self):
             if not self._host_ok():
-                return self._json(403, {"error": "host not allowed (start with --allow-remote to serve other hosts)"})
+                return self._refuse_host()
             u = urlsplit(self.path); q = parse_qs(u.query); p = u.path
             try:
                 if p in ("/", "/index.html"):
@@ -100,7 +119,7 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True):
         # ---- POST ---------------------------------------------------------------------------------------------------------
         def do_POST(self):
             if not self._host_ok():
-                return self._json(403, {"error": "host not allowed"})
+                return self._refuse_host()
             if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
                 return self._json(415, {"error": "Content-Type must be application/json"})
             try:
@@ -153,8 +172,8 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True):
     return Handler
 
 
-def serve(backend, port: int = 8765, bind: str = "127.0.0.1", allow_remote: bool = False, quiet: bool = True) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((bind, port), make_handler(backend, allow_remote, quiet))
+def serve(backend, port: int = 8765, bind: str = "127.0.0.1", allow_remote: bool = False, quiet: bool = True, allowed_hosts=()) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer((bind, port), make_handler(backend, allow_remote, quiet, allowed_hosts))
     httpd.daemon_threads = True
     return httpd
 
