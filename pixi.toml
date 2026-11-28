@@ -5,6 +5,7 @@
 #   pixi run ll plan ...       python -m laz_loader ...   (works from any directory)
 #   pixi run -e torch ...      PyTorch environment (only needed for laz_loader.torch)
 #   pixi run -e sam3 ...       PyTorch + Transformers for segment-lidar's SAM 3 navigation
+#   pixi run dashboard         orthophoto map with live SAM 3 detections (dashboard/, uses the sam3 environment)
 #   pixi run viz add ...       python -m viz.ingest ...
 #   pixi run hf download ...   the Hugging Face command line
 #   pixi run browsers          fetch Playwright's Chromium once (cached in ~/.cache/ms-playwright)
@@ -14,9 +15,9 @@ channels = ["conda-forge"]
 platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # model environments need a CUDA 12 driver
 version = "0.1.0"
 
-# viz/, laz-loader/ and tif-loader/ are packages inside the repository: put them on the import path, so the tasks work from any directory
+# viz/, laz-loader/, tif-loader/ and dashboard/ are packages inside the repository: put them on the import path, so the tasks work from any directory
 [activation.env]
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard"
 
 [dependencies]
 python = "3.13.*"
@@ -42,6 +43,10 @@ torchvision = ">=0.21,<1"
 [feature.sam3.pypi-dependencies]
 transformers = ">=5.0,<6"
 
+[feature.sam3.tasks.dashboard]
+cmd = "python -m raven_dashboard"
+description = "orthophoto map with live SAM 3 detections (pixi run dashboard [raster.tif] --port 8097)"
+
 [environments]
 torch = { features = ["torch"], solve-group = "torch" }
 sam3 = { features = ["torch", "sam3"] }
@@ -55,8 +60,12 @@ description = "viz/ tests (synthetic .laz; needs network once for the converter)
 cmd = "python -m pytest laz-loader/tests -q -p no:cacheprovider"
 description = "laz-loader tests (synthetic .laz, no network)"
 
+[tasks.test-dash]
+cmd = "python -m pytest dashboard/tests -q -p no:cacheprovider"
+description = "dashboard tests (synthetic GeoTIFF, stand-in detector)"
+
 [tasks.test]
-depends-on = ["test-viz", "test-ll"]
+depends-on = ["test-viz", "test-ll", "test-dash"]
 description = "all tests"
 
 [tasks.ll]

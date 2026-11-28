@@ -15,6 +15,7 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 |---|---|
 | `laz-loader/` | **The tools.** Load small batches from a giant `.laz`, hand them to PyTorch, PDAL and a browser viewer, or split a `.laz` into pieces. Python library `laz_loader` and the command `pixi run ll …`. Docs: `laz-loader/README.md`; reports and raw measurements: `laz-loader/docs/`; tests: `laz-loader/tests/`; PyTorch example: `laz-loader/examples/torch_pointnet.py` |
 | `tif-loader/` | Read large `.tif` / GeoTIFF files as coordinate windows or pixel tiles without loading the whole raster. Python library `tif_loader` and the command `pixi run tif …`. Docs: `tif-loader/README.md`. |
+| `dashboard/` | Browser map of the orthophoto with live SAM 3 detections in the area you look at: `pixi run dashboard` (port 8097). Docs: [`dashboard/README.md`](dashboard/README.md) |
 | `snap/` | SNAP segmentation GUI in the browser, fed by laz-loader tiles (its own pixi workspace; see `snap/README.md`) |
 | `segment-lidar/` | Python package for projecting LiDAR into images and segmenting objects with SAM 3, with a local browser GUI for tile selection, prompts, mask review, and LAZ export. It has its own `pyproject.toml`, tests, and setup instructions in [`segment-lidar/README.md`](segment-lidar/README.md). |
 | `utonia/`, `vlm-eval/` | Experiments on pieces: Utonia features and candidate segments; vision-model marking and road-edge tracing |
