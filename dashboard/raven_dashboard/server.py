@@ -1,15 +1,16 @@
 """Loopback-only HTTP server of the dashboard.
 
   /                          the page (web/index.html)
-  /api/info                  raster facts, default prompts, limits
-  /api/detect?view=x0,y0,x1,y1&level=auto|1|2|4&prompt=…&prompt=…
-                             queue this view for SAM 3 and return what is known (raster pixel coordinates)
+  /api/info                  raster facts and the analysis grid
+  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16
+                             queue this view for road segmentation and list its masks (raster pixel coordinates)
+  /mask/<level>/<i>/<j>.png  road mask of one chip's core, grey value = score in percent
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
   /overview.jpg              the whole raster, small
 
 The data may not leave the machine: the server binds to 127.0.0.1 and refuses
 requests whose Host header is not a loopback name (any port, so a forwarded
-port works). Tiles and results live in memory only.
+port works). Tiles and masks live in memory only.
 """
 from __future__ import annotations
 
@@ -28,18 +29,16 @@ import numpy as np
 from PIL import Image
 
 from . import grid
+from .detector import PROMPT
 
 PAGE = Path(__file__).with_name("web") / "index.html"
 TILE = 256
 BACKGROUND = (18, 22, 27)
 OVERVIEW_SIDE = 360
-MAX_PROMPTS = 16
-MAX_PROMPT_CHARS = 60
-MAX_URL = 4000
+MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
+MASK_PATH = re.compile(r"^/mask/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
-DEFAULT_PROMPTS = ("excavator", "construction vehicle", "truck", "car", "pile of soil", "pile of gravel",
-                   "construction material", "pipe", "manhole cover", "person")
 
 
 class BadRequest(ValueError):
@@ -104,12 +103,12 @@ class Tiles:
         return _jpeg(_compose(self.source.pixel_window(0, 0, self.source.height, self.source.width, out_shape=shape)))
 
 
-def parse_detect(query: str) -> tuple[tuple, list[str], int | None]:
+def parse_segment(query: str) -> tuple[tuple, int | None]:
     try:
-        params = parse_qs(query, keep_blank_values=True, max_num_fields=MAX_PROMPTS + 4)
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     except ValueError:
         raise BadRequest("too many parameters") from None
-    extra = set(params) - {"view", "level", "prompt"}
+    extra = set(params) - {"view", "level"}
     if extra:
         raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
     try:
@@ -121,21 +120,14 @@ def parse_detect(query: str) -> tuple[tuple, list[str], int | None]:
     raw_level = params.get("level", ["auto"])[0]
     if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
         raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
-    prompts = list(dict.fromkeys(" ".join(p.split()).lower() for p in params.get("prompt", [])))
-    prompts = [p for p in prompts if p]
-    if len(prompts) > MAX_PROMPTS:
-        raise BadRequest(f"at most {MAX_PROMPTS} prompts")
-    if any(len(p) > MAX_PROMPT_CHARS or not p.isprintable() for p in prompts):
-        raise BadRequest(f"a prompt is at most {MAX_PROMPT_CHARS} printable characters")
-    return view, prompts, None if raw_level == "auto" else int(raw_level)
+    return view, None if raw_level == "auto" else int(raw_level)
 
 
 def source_info(source, tiles) -> dict:
     return {"name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
-            "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "chip": grid.CHIP,
-            "default_prompts": list(DEFAULT_PROMPTS), "max_prompts": MAX_PROMPTS,
-            "max_prompt_chars": MAX_PROMPT_CHARS}
+            "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
+            "prompt": PROMPT}
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServer:
@@ -175,9 +167,15 @@ def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServe
                     return self._send(200, info, "application/json")
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
-                if url.path == "/api/detect":
-                    result = analyzer.request(*parse_detect(url.query))
+                if url.path == "/api/segment":
+                    result = analyzer.request(*parse_segment(url.query))
                     return self._send(200, json.dumps(result).encode(), "application/json")
+                match = MASK_PATH.match(url.path)
+                if match:
+                    level, i, j = map(int, match.groups())
+                    body = analyzer.mask(grid.Chip(level, i, j))
+                    if body is not None:
+                        return self._send(200, body, "image/png")
                 match = TILE_PATH.match(url.path)
                 if match:
                     body = tiles.get(*map(int, match.groups()))

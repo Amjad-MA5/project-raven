@@ -1,4 +1,4 @@
-"""Dashboard tests: a synthetic GeoTIFF and a stand-in detector (no torch, no network, no partner data)."""
+"""Dashboard tests: a synthetic GeoTIFF and a stand-in segmenter (no torch, no network, no partner data)."""
 import http.client
 import io
 import json
@@ -16,14 +16,14 @@ from tif_loader import TifSource
 
 from raven_dashboard import grid
 from raven_dashboard.analyzer import Analyzer
-from raven_dashboard.geometry import mask_rings
 from raven_dashboard.grid import CHIP, CORE, MARGIN, Chip, Coverage
-from raven_dashboard.server import BadRequest, Tiles, make_server, parse_detect
+from raven_dashboard.server import BadRequest, Tiles, make_server, parse_segment
 
 WIDTH, HEIGHT, RES = 3000, 2000, 0.025
 TRANSFORM = Affine(RES, 0, 390000.0, 0, -RES, 5883000.0)
-# (x0, y0, x1, y1) in raster pixels. RED straddles the border x = CORE between two level-1 chips.
-RED = (CORE - 30, 300, CORE + 50, 360)
+FINE = grid.LEVELS[0]
+# (x0, y0, x1, y1) in raster pixels. RED straddles the border x = CORE * FINE between two of the finest chips.
+RED = (CORE * FINE - 30, 300, CORE * FINE + 50, 360)
 BLUE = (1700, 900, 1760, 980)
 
 
@@ -42,34 +42,29 @@ def raster(tmp_path_factory):
     return path
 
 
-class ColourDetector:
-    """Finds the pixels of the colour named by the prompt."""
+class ColourSegmenter:
+    """Calls red pixels road with score 90, blue pixels with score 40."""
 
-    def __init__(self, fail_load=False, fail_prompt=None, delay=0.0):
-        self.fail_load, self.fail_prompt, self.delay = fail_load, fail_prompt, delay
-        self.embedded, self.detected = 0, []
+    def __init__(self, fail_load=False, failures=0, delay=0.0):
+        self.fail_load, self.failures, self.delay = fail_load, failures, delay
+        self.calls = 0
 
     def load(self):
         if self.fail_load:
             raise RuntimeError("no model here")
         return "stand-in ready"
 
-    def embed(self, rgb):
-        assert rgb.shape == (CHIP, CHIP, 3) and rgb.dtype == np.uint8
-        self.embedded += 1
-        return rgb
-
-    def detect(self, rgb, prompt, threshold):
+    def segment(self, rgb, floor):
+        assert rgb.shape == (CHIP, CHIP, 3) and rgb.dtype == np.uint8 and floor == 0.3
         time.sleep(self.delay)
-        self.detected.append(prompt)
-        if prompt == self.fail_prompt:
+        self.calls += 1
+        if self.calls <= self.failures:
             raise ValueError("boom")
-        channel = {"red": 0, "blue": 2}.get(prompt)
-        if channel is None:
-            return []
-        others = [c for c in range(3) if c != channel]
-        mask = (rgb[..., channel] > 150) & (rgb[..., others[0]] < 80) & (rgb[..., others[1]] < 80)
-        return [(0.9, mask)] if mask.any() else []
+        r, g, b = (rgb[..., c].astype(int) for c in range(3))
+        confidence = np.zeros(rgb.shape[:2], dtype=np.uint8)
+        confidence[(r > 150) & (g < 80) & (b < 80)] = 90
+        confidence[(b > 150) & (r < 80) & (g < 80)] = 40
+        return confidence
 
 
 @pytest.fixture
@@ -84,14 +79,33 @@ def coverage(source):
     return Coverage.from_source(source)
 
 
-def finished(analyzer, view, prompts, level=1, timeout=20):
+def finished(analyzer, view, level=FINE, timeout=20):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        result = analyzer.request(view, prompts, level)
+        result = analyzer.request(view, level)
         if result["model"]["state"] == "ready" and not result["pending"]:
             return result
         time.sleep(0.02)
     raise AssertionError(f"not finished: {result}")
+
+
+def stitched(analyzer, masks):
+    """All listed masks pasted into one raster-sized image."""
+    full = np.zeros((HEIGHT + CORE * 16, WIDTH + CORE * 16), dtype=np.uint8)
+    for m in masks:
+        level, i, j = map(int, m["id"].split("/"))
+        grey = np.array(Image.open(io.BytesIO(analyzer.mask(Chip(level, i, j)))))
+        assert grey.shape == (CORE, CORE) and grey.dtype == np.uint8
+        x0, y0, x1, y1 = m["core"]
+        big = grey.repeat(level, axis=0).repeat(level, axis=1)
+        assert not (full[y0:y1, x0:x1] & big).any()                  # cores never overlap
+        full[y0:y1, x0:x1] = big
+    return full[:HEIGHT, :WIDTH]
+
+
+def box_of(mask):
+    ys, xs = np.nonzero(mask)
+    return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
 
 
 # ---------------------------------------------------------------- tif-loader additions
@@ -130,22 +144,28 @@ def test_cores_partition_the_plane_and_sit_inside_the_window():
         assert a.core[2] == right.core[0] and a.core[3] == below.core[1]
         assert a.core[0] - a.window[0] == MARGIN * level == a.window[2] - a.core[2]
         assert a.window[2] - a.window[0] == CHIP * level
-        assert a.owns(a.core[0], a.core[1]) and not a.owns(a.core[2], a.core[1])
 
 
 def test_plan_view_picks_detail_by_size_and_skips_empty(coverage):
-    level, chips = grid.plan_view((0, 0, 500, 500), coverage)
-    assert level == 1 and chips == [Chip(1, 0, 0)]
+    assert grid.plan_view((0, 0, 500, 500), coverage) == (2, [Chip(2, 0, 0)])
     level, chips = grid.plan_view((0, 0, WIDTH, HEIGHT), coverage)
-    assert level == 2 and len(chips) == 4
-    assert len(grid.plan_view((0, 0, WIDTH, HEIGHT), coverage, 1)[1]) == 12    # 4 x 3 chips have data
+    assert level == 2 and len(chips) == 4                                   # 2 x 2 chips have data
     nothing = Coverage(np.zeros((10, 10)), WIDTH, HEIGHT)
-    assert grid.plan_view((0, 0, 500, 500), nothing, 1) == (1, [])          # no data there
-    huge = Coverage(np.ones((100, 100)), 100_000, 100_000)
-    assert grid.plan_view((0, 0, 100_000, 100_000), huge) == (None, [])
-    assert grid.plan_view((0, 0, 100_000, 100_000), huge, 4) == (None, [])
+    assert grid.plan_view((0, 0, 500, 500), nothing, 2) == (2, [])
+    huge = Coverage(np.ones((100, 100)), 1_000_000, 1_000_000)
+    assert grid.plan_view((0, 0, 1_000_000, 1_000_000), huge) == (None, [])
+    assert grid.plan_view((0, 0, 1_000_000, 1_000_000), huge, 16) == (None, [])
     assert grid.plan_view((0, 0, 8000, 6000), huge)[0] == 4
-    assert grid.plan_view((-900, -900, -100, -100), coverage, 1) == (1, [])
+    assert grid.plan_view((-900, -900, -100, -100), coverage, 2) == (2, [])
+
+
+def test_a_whole_corridor_is_segmented_at_the_coarsest_level():
+    """A large raster that is mostly empty: far too many squares by size, few with data."""
+    mask = np.zeros((100, 100), dtype=bool)
+    mask[np.arange(100), np.arange(100)] = True
+    corridor = Coverage(mask, 111_000, 111_000)
+    level, chips = grid.plan_view((-20_000, 0, 130_000, 111_000), corridor)
+    assert level == 16 and 0 < len(chips) <= grid.MAX_CHIPS
 
 
 def test_panning_never_changes_the_automatic_level():
@@ -156,141 +176,143 @@ def test_panning_never_changes_the_automatic_level():
         assert len(levels) == 1, (width, levels)
 
 
-def test_chips_are_ordered_from_the_centre_and_ring_surrounds_them(coverage):
-    _, chips = grid.plan_view((0, 0, 3 * CORE, CORE), coverage, 1)
-    assert chips[0] == Chip(1, 1, 0)
-    around = grid.ring(chips, coverage)
+def test_chips_are_ordered_from_the_centre_and_ring_surrounds_them():
+    everywhere = Coverage(np.ones((10, 10)), 100_000, 100_000)
+    step = CORE * 2
+    _, chips = grid.plan_view((0, 0, 3 * step, step), everywhere, 2)
+    assert chips[0] == Chip(2, 1, 0)
+    around = grid.ring(chips, everywhere)
     assert around and not set(around) & set(chips) and all(c.i >= 0 and c.j >= 0 for c in around)
 
 
-# ---------------------------------------------------------------- geometry
-def test_rings_follow_the_mask_and_drop_specks():
-    mask = np.zeros((100, 120), dtype=bool)
-    mask[10:50, 20:90] = True
-    mask[80, 5] = True
-    rings = mask_rings(mask)
-    assert len(rings) == 1
-    assert rings[0].min(0).tolist() == [20, 10] and rings[0].max(0).tolist() == [90, 50]
-    assert len(rings[0]) <= 6
-    assert mask_rings(np.zeros((5, 5), dtype=bool)) == []
-
-
 # ---------------------------------------------------------------- analyzer
-def test_object_on_a_chip_border_is_reported_once_with_exact_position(source, coverage):
-    analyzer = Analyzer(source, coverage, ColourDetector()).start()
+def test_masks_of_neighbouring_chips_stitch_exactly(source, coverage):
+    analyzer = Analyzer(source, coverage, ColourSegmenter()).start()
     try:
-        result = finished(analyzer, (0, 0, 2 * CORE, CORE), ["red"])
-        assert [c["state"] for c in result["chips"]] == ["done", "done"]
-        (found,) = result["detections"]
-        assert found["box"] == list(RED)
-        assert found["area_m2"] == pytest.approx(80 * 60 * RES * RES, abs=0.01)
-        assert found["id"].startswith("1/1/0/")               # centre x = CORE + 10 lies in the right core
-        points = np.array(found["polygons"][0])
-        assert points.min(0).tolist() == [RED[0], RED[1]] and points.max(0).tolist() == [RED[2], RED[3]]
+        result = finished(analyzer, (0, 0, 2 * CORE * FINE, 500))
+        assert [m["id"] for m in sorted(result["masks"], key=lambda m: m["id"])] == ["2/0/0", "2/1/0"]
+        full = stitched(analyzer, result["masks"])
+        expected = np.zeros_like(full)
+        expected[RED[1]:RED[3], RED[0]:RED[2]] = 90
+        expected[BLUE[1]:BLUE[3], BLUE[0]:BLUE[2]] = 40
+        assert np.array_equal(full, expected)
     finally:
         analyzer.stop()
 
 
 @pytest.mark.parametrize("level", grid.LEVELS)
-def test_every_level_places_objects_correctly(source, coverage, level):
-    analyzer = Analyzer(source, coverage, ColourDetector()).start()
+def test_every_level_places_the_mask_correctly(source, coverage, level):
+    analyzer = Analyzer(source, coverage, ColourSegmenter()).start()
     try:
-        result = finished(analyzer, (1500, 700, 2000, 1100), ["blue"], level)
-        (found,) = result["detections"]
-        assert np.abs(np.array(found["box"]) - BLUE).max() <= level
+        result = finished(analyzer, (1500, 700, 2000, 1100), level)
+        full = stitched(analyzer, result["masks"])
+        assert np.abs(np.array(box_of(full == 40)) - BLUE).max() <= level
     finally:
         analyzer.stop()
 
 
-def test_results_are_cached_and_reused(source, coverage):
-    detector = ColourDetector()
-    analyzer = Analyzer(source, coverage, detector).start()
+def test_pixels_without_data_are_never_road(source, coverage):
+    class Everything(ColourSegmenter):
+        def segment(self, rgb, floor):
+            return np.full(rgb.shape[:2], 80, dtype=np.uint8)
+
+    analyzer = Analyzer(source, coverage, Everything()).start()
     try:
-        view = (0, 0, CORE, CORE)
-        finished(analyzer, view, ["red"])
-        time.sleep(0.5)                                      # the surrounding chips are analysed ahead
-        before = len(detector.detected), detector.embedded
-        assert analyzer.request(view, ["red"], 1)["pending"] == 0
+        result = finished(analyzer, (0, 0, WIDTH, HEIGHT))
+        full = stitched(analyzer, result["masks"])
+        assert (full[:, :2400] == 80).all() and not full[:, 2400:].any()
+    finally:
+        analyzer.stop()
+
+
+def test_results_are_cached_and_squares_without_road_have_no_mask(source, coverage):
+    segmenter = ColourSegmenter()
+    analyzer = Analyzer(source, coverage, segmenter).start()
+    try:
+        view = (0, 0, 500, 500)
+        finished(analyzer, view)
+        time.sleep(0.5)                                      # the surrounding chips are segmented ahead
+        before = segmenter.calls
+        again = analyzer.request(view, FINE)
+        assert again["pending"] == 0 and again["chips"][0]["state"] == "done"
         time.sleep(0.2)
-        assert (len(detector.detected), detector.embedded) == before
-        right = analyzer.request((CORE, 0, 2 * CORE, CORE), ["red"], 1)
-        assert right["pending"] == 0 and len(right["detections"]) == 1     # already done ahead of time
+        assert segmenter.calls == before
+        empty = analyzer.request((100, 1600, 400, 1900), FINE)   # no colour there
+        assert empty["pending"] == 0 and empty["masks"] == [] and analyzer.mask(Chip(FINE, 0, 1)) is None
     finally:
         analyzer.stop()
 
 
-def test_a_new_view_takes_over(source, coverage):
-    detector = ColourDetector(delay=0.15)
-    analyzer = Analyzer(source, coverage, detector).start()
+def test_a_new_view_takes_over(source):
+    everywhere = Coverage(np.ones((10, 10)), WIDTH * 20, HEIGHT * 20)
+    segmenter = ColourSegmenter(delay=0.15)
+    analyzer = Analyzer(source, everywhere, segmenter).start()
     try:
-        analyzer.request((0, 0, WIDTH, HEIGHT), ["a", "b", "c", "d"], 1)
+        analyzer.request((20_000, 10_000, 30_000, 16_000), FINE)
         time.sleep(0.2)
-        started = len(detector.detected)
-        result = finished(analyzer, (1600, 850, 1900, 1050), ["blue"])
-        assert len(result["detections"]) == 1
-        assert len(detector.detected) - started <= 3         # not the 40-odd tasks of the old view first
+        started = segmenter.calls
+        result = finished(analyzer, (1600, 850, 1900, 1050))
+        assert len(result["masks"]) == 1
+        assert segmenter.calls - started <= 3                # not the old view's queue first
     finally:
         analyzer.stop()
 
 
-def test_zoomed_out_shows_what_was_found(source):
-    coverage = Coverage.from_source(source)
-    analyzer = Analyzer(source, coverage, ColourDetector()).start()
+def test_zoomed_out_lists_what_was_found(source, coverage):
+    analyzer = Analyzer(source, coverage, ColourSegmenter()).start()
     try:
-        finished(analyzer, (1500, 700, 2000, 1100), ["blue"])
-        big = Coverage(np.ones((10, 10)), 10 ** 6, 10 ** 6)
-        analyzer.coverage = big
-        result = analyzer.request((0, 0, 10 ** 6, 10 ** 6), ["blue"])
-        assert result["mode"] == "overview" and len(result["detections"]) == 1
-        assert analyzer.request((0, 0, 10 ** 6, 10 ** 6), ["red"])["detections"] == []
+        finished(analyzer, (1500, 700, 2000, 1100))
+        analyzer.coverage = Coverage(np.ones((10, 10)), 10 ** 7, 10 ** 7)
+        result = analyzer.request((0, 0, 10 ** 7, 10 ** 7))
+        assert result["mode"] == "overview" and result["masks"]
+        assert all(analyzer.mask(Chip(*map(int, m["id"].split("/")))) for m in result["masks"])
     finally:
         analyzer.stop()
 
 
 def test_model_load_failure_is_reported(source, coverage):
-    analyzer = Analyzer(source, coverage, ColourDetector(fail_load=True)).start()
+    analyzer = Analyzer(source, coverage, ColourSegmenter(fail_load=True)).start()
     try:
         analyzer._thread.join(timeout=5)
-        result = analyzer.request((0, 0, 500, 500), ["red"])
+        result = analyzer.request((0, 0, 500, 500))
         assert result["model"] == {"state": "error", "message": "no model here"} and result["pending"] == 0
     finally:
         analyzer.stop()
 
 
-def test_a_failing_prompt_does_not_block_the_others_or_loop(source, coverage):
-    detector = ColourDetector(fail_prompt="bad")
-    analyzer = Analyzer(source, coverage, detector).start()
+def test_a_failed_chip_is_reported_without_a_retry_storm(source, coverage):
+    segmenter = ColourSegmenter(failures=1000)
+    analyzer = Analyzer(source, coverage, segmenter).start()
     try:
-        view = (CORE, 0, 2 * CORE, CORE)
-        result = finished(analyzer, view, ["bad", "red"])
-        assert result["chips"][0]["state"] == "failed" and len(result["detections"]) == 1
+        view = (0, 0, 500, 500)
+        result = finished(analyzer, view)
+        assert result["chips"][0]["state"] == "failed" and "see the server log" in result["error"]
         time.sleep(0.3)
-        analyzer.request(view, ["bad", "red"], 1)
+        analyzer.request(view, FINE)
         time.sleep(0.3)
-        assert detector.detected.count("bad") <= 9            # once per chip (view and ring of 8), no retry storm
+        assert segmenter.calls <= 4                          # once per chip: this one and its neighbours
     finally:
         analyzer.stop()
 
 
 # ---------------------------------------------------------------- server
 @pytest.mark.parametrize("query", [
-    "", "view=1,2,3", "view=0,0,0,5", "view=0,0,nan,5", "view=a,b,c,d", "view=0,0,5,5&level=3",
-    "view=0,0,5,5&other=1", "view=0,0,5,5&prompt=" + "x" * 61, "view=0,0,5,5&prompt=a%00b",
-    "view=0,0,5,5&" + "&".join(f"prompt=p{i}" for i in range(17)),
+    "", "view=1,2,3", "view=0,0,0,5", "view=0,0,nan,5", "view=a,b,c,d", "view=0,0,5,5&level=1",
+    "view=0,0,5,5&other=1", "view=0,0,5,5&prompt=car", "view=0,0,5,5&a=1&b=2&c=3&d=4",
 ])
-def test_bad_detect_requests_are_refused(query):
+def test_bad_segment_requests_are_refused(query):
     with pytest.raises(BadRequest):
-        parse_detect(query)
+        parse_segment(query)
 
 
-def test_prompts_are_normalised():
-    view, prompts, level = parse_detect("view=0,0,5,5&prompt=%20Pile%20%20of+soil&prompt=pile+of+soil&prompt=&level=2")
-    assert view == (0, 0, 5, 5) and prompts == ["pile of soil"] and level == 2
+def test_segment_requests_are_parsed():
+    assert parse_segment("view=0,0,5,5") == ((0, 0, 5, 5), None)
+    assert parse_segment("view=-1,0,5,5&level=16") == ((-1, 0, 5, 5), 16)
 
 
 @pytest.fixture
 def served(source, coverage):
-    analyzer = Analyzer(source, coverage, ColourDetector()).start()
+    analyzer = Analyzer(source, coverage, ColourSegmenter()).start()
     server = make_server(source, Tiles(source, coverage), analyzer, 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -324,7 +346,7 @@ def test_server_page_info_tiles_and_errors(served, raster):
     status, headers, body = get("/")
     assert status == 200 and b"Raven dashboard" in body and headers["Cache-Control"] == "no-store"
     info = json.loads(get("/api/info")[2])
-    assert (info["width"], info["height"], info["max_level"]) == (WIDTH, HEIGHT, 4)
+    assert (info["width"], info["height"], info["max_level"], info["prompt"]) == (WIDTH, HEIGHT, 4, "road")
     assert "path" not in info and str(raster.parent) not in json.dumps(info)
     tile = Image.open(io.BytesIO(get(f"/tiles/0/{RED[0] // 256}/{RED[1] // 256}.jpg")[2]))
     assert tile.size == (256, 256)
@@ -335,20 +357,25 @@ def test_server_page_info_tiles_and_errors(served, raster):
                  "/tiles/0/-1/0.jpg"):
         assert get(path)[0] == 404, path
     assert get("/overview.jpg")[0] == 200
-    status, _, body = get("/api/detect?view=bad")
+    status, _, body = get("/api/segment?view=bad")
     assert status == 400 and "view" in json.loads(body)["error"]
 
 
-def test_detect_endpoint_end_to_end_writes_nothing(served, raster):
+def test_segment_and_mask_endpoints_end_to_end_write_nothing(served, raster):
     get, _ = served
     before = sorted(p.name for p in raster.parent.iterdir())
-    url = "/api/detect?view=1600,850,1900,1050&level=1&prompt=blue"
+    assert get("/mask/2/1/0.png")[0] == 404                       # not segmented yet
     for _ in range(300):
-        result = json.loads(get(url)[2])
+        result = json.loads(get("/api/segment?view=1600,850,1900,1050&level=2")[2])
         if result["model"]["state"] == "ready" and not result["pending"]:
             break
         time.sleep(0.02)
-    assert [d["box"] for d in result["detections"]] == [list(BLUE)]
+    (mask,) = result["masks"]
+    status, headers, body = get(f"/mask/{mask['id']}.png")
+    assert status == 200 and headers["Content-Type"] == "image/png"
+    assert set(np.unique(np.array(Image.open(io.BytesIO(body))))) == {0, 40, 90}    # blue, and part of red
+    for path in ("/mask/3/0/0.png", "/mask/2/999/999.png", "/mask/2/-1/0.png"):
+        assert get(path)[0] == 404, path
     assert sorted(p.name for p in raster.parent.iterdir()) == before
 
 

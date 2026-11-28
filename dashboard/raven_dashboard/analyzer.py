@@ -1,36 +1,35 @@
-"""Background analysis: one worker thread, newest view first, results kept in memory.
+"""Background segmentation: one worker thread, newest view first, masks kept in memory.
 
-The unit of work is one prompt on one chip, so a new view takes over after at
-most one inference. Nothing is written to disk.
+The unit of work is one chip, so a new view takes over after at most one
+inference. Nothing is written to disk.
 """
 from __future__ import annotations
 
+import io
 import threading
 import time
 import traceback
 from collections import OrderedDict
 
 import numpy as np
+from PIL import Image
 
 from . import grid
-from .geometry import mask_rings
 
-SCORE_FLOOR = 0.3            # kept results; the page's slider filters above this
-MIN_VALID = 0.002            # a chip with less valid data than this is not analysed
+SCORE_FLOOR = 0.3            # kept in the masks; the page's slider filters above this
+MIN_VALID = 0.002            # a chip with less valid data than this is not segmented
 RETRY_SECONDS = 30.0
 
 
 class Analyzer:
-    def __init__(self, source, coverage, detector, *, cache_entries: int = 20_000, embeddings: int = 6):
-        self.source, self.coverage, self.detector = source, coverage, detector
-        self.cache_entries, self.embedding_entries = cache_entries, embeddings
-        self.pixel_area = abs(source.transform.a * source.transform.e - source.transform.b * source.transform.d)
+    def __init__(self, source, coverage, segmenter, *, cache_entries: int = 5000):
+        self.source, self.coverage, self.segmenter = source, coverage, segmenter
+        self.cache_entries = cache_entries
         self.model_state, self.model_message = "loading", "loading SAM 3"
         self.last_error: str | None = None
-        self._results: OrderedDict[tuple, list] = OrderedDict()     # (chip, prompt) -> detections
-        self._failed: dict[tuple, float] = {}                       # (chip, prompt) -> time of failure
-        self._embeddings: OrderedDict = OrderedDict()               # chip -> (embedding, valid) ; worker only
-        self._queue: list[tuple] = []
+        self._results: OrderedDict = OrderedDict()      # chip -> PNG bytes of its core mask, or None: no road
+        self._failed: dict = {}                         # chip -> time of failure
+        self._queue: list = []
         self._cond = threading.Condition()
         self._stop = False
         self._thread = threading.Thread(target=self._run, name="analyzer", daemon=True)
@@ -47,46 +46,53 @@ class Analyzer:
             self._thread.join(timeout=10)
 
     # ---- called by request threads -------------------------------------------------
-    def request(self, view, prompts: list[str], level: int | None = None) -> dict:
+    def request(self, view, level: int | None = None) -> dict:
         """Make this view the work to do and return what is already known about it."""
         used, chips = grid.plan_view(view, self.coverage, level)
-        now = time.monotonic()
         with self._cond:
             if used is None:
                 self._queue = []
                 return {"mode": "overview", "level": None, "chips": [], "pending": 0,
-                        "detections": self._cached_in(view, prompts), **self._status()}
+                        "masks": self._cached_in(view), **self._status()}
 
-            def todo(key):
-                return key not in self._results and now - self._failed.get(key, -RETRY_SECONDS) >= RETRY_SECONDS
-
-            wanted = [(c, p) for c in chips for p in prompts if todo((c, p))]
-            ahead = [(c, p) for c in grid.ring(chips, self.coverage) for p in prompts if todo((c, p))]
+            wanted = [c for c in chips if self._todo(c)]
+            ahead = [c for c in grid.ring(chips, self.coverage) if self._todo(c)]
             self._queue = wanted + ahead if self.model_state != "error" else []
             self._cond.notify_all()
 
-            states, detections = [], []
+            states, masks = [], []
             for chip in chips:
-                done = sum((chip, p) in self._results for p in prompts)
-                failed = any((chip, p) in self._failed for p in prompts)
-                state = "done" if done == len(prompts) else "failed" if failed else "pending"
-                states.append({"id": chip.id, "core": chip.core, "state": state, "done": done, "of": len(prompts)})
-                for p in prompts:
-                    found = self._results.get((chip, p))
-                    if found is not None:
-                        self._results.move_to_end((chip, p))
-                        detections += found
+                if chip in self._results:
+                    state = "done"
+                    self._results.move_to_end(chip)
+                    if self._results[chip] is not None:
+                        masks.append(self._describe(chip))
+                else:
+                    state = "failed" if chip in self._failed else "pending"
+                states.append({"id": chip.id, "core": chip.core, "state": state})
             return {"mode": "detail", "level": used, "chips": states,
                     "pending": len(wanted) if self.model_state != "error" else 0,
-                    "detections": detections, **self._status()}
+                    "masks": masks, **self._status()}
 
-    def _cached_in(self, view, prompts, limit: int = 3000) -> list[dict]:
+    def _todo(self, chip) -> bool:
+        """Not segmented yet, and not failed a moment ago. The caller holds the lock."""
+        failed = self._failed.get(chip)
+        return chip not in self._results and (failed is None or time.monotonic() - failed >= RETRY_SECONDS)
+
+    def mask(self, chip) -> bytes | None:
+        """The PNG of a segmented chip, or None if there is none (not segmented, or no road)."""
+        with self._cond:
+            return self._results.get(chip)
+
+    @staticmethod
+    def _describe(chip) -> dict:
+        return {"id": chip.id, "level": chip.level, "core": chip.core}
+
+    def _cached_in(self, view) -> list[dict]:
         x0, y0, x1, y1 = view
-        wanted = set(prompts)
-        found = [d for (_, p), dets in self._results.items() if p in wanted for d in dets
-                 if d["box"][0] < x1 and d["box"][2] > x0 and d["box"][1] < y1 and d["box"][3] > y0]
-        found.sort(key=lambda d: -d["score"])
-        return found[:limit]
+        found = [c for c, png in self._results.items() if png is not None
+                 and c.core[0] < x1 and c.core[2] > x0 and c.core[1] < y1 and c.core[3] > y0]
+        return [self._describe(c) for c in sorted(found, key=lambda c: -c.level)]
 
     def _status(self) -> dict:
         return {"model": {"state": self.model_state, "message": self.model_message}, "error": self.last_error}
@@ -94,7 +100,7 @@ class Analyzer:
     # ---- worker thread --------------------------------------------------------------
     def _run(self):
         try:
-            message = self.detector.load()
+            message = self.segmenter.load()
         except Exception as exc:
             traceback.print_exc()
             with self._cond:
@@ -111,22 +117,21 @@ class Analyzer:
                     self._cond.wait()
                 if self._stop:
                     return
-                key = self._queue.pop(0)
-                if key in self._results:
+                chip = self._queue.pop(0)
+                if not self._todo(chip):                     # queued again while it was being worked on
                     continue
             try:
-                found = self._analyse(*key)
+                png = self._segment(chip)
             except Exception as exc:
                 traceback.print_exc()
-                self._embeddings.clear()                     # frees GPU memory after an out-of-memory error
                 with self._cond:
-                    self._failed[key] = time.monotonic()
-                    self.last_error = f"analysis failed for '{key[1]}' ({type(exc).__name__}); see the server log"
+                    self._failed[chip] = time.monotonic()
+                    self.last_error = f"segmentation failed ({type(exc).__name__}); see the server log"
                 continue
             with self._cond:
-                self._failed.pop(key, None)
+                self._failed.pop(chip, None)
                 self.last_error = None
-                self._results[key] = found
+                self._results[chip] = png
                 while len(self._results) > self.cache_entries:
                     self._results.popitem(last=False)
 
@@ -149,37 +154,15 @@ class Analyzer:
         valid[top:top + height, left:left + width] = batch.mask
         return rgb, valid
 
-    def _analyse(self, chip, prompt: str) -> list[dict]:
-        entry = self._embeddings.get(chip)
-        if entry is None:
-            rgb, valid = self.read_chip(chip)
-            entry = (self.detector.embed(rgb) if valid.mean() >= MIN_VALID else None), valid
-            self._embeddings[chip] = entry
-            while len(self._embeddings) > self.embedding_entries:
-                self._embeddings.popitem(last=False)
-        self._embeddings.move_to_end(chip)
-        embedding, valid = entry
-        if embedding is None:
-            return []
-        wx0, wy0 = chip.window[:2]
-        out = []
-        for n, (score, mask) in enumerate(self.detector.detect(embedding, prompt, SCORE_FLOOR)):
-            mask = mask & valid
-            cols, rows = np.flatnonzero(mask.any(axis=0)), np.flatnonzero(mask.any(axis=1))
-            if not len(cols):
-                continue
-            left, top, right, bottom = int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1
-            box = [wx0 + left * chip.level, wy0 + top * chip.level,
-                   wx0 + right * chip.level, wy0 + bottom * chip.level]
-            if not chip.owns((box[0] + box[2]) / 2, (box[1] + box[3]) / 2):
-                continue
-            crop = mask[top:bottom, left:right]
-            rings = mask_rings(crop)
-            if not rings:
-                continue
-            out.append({
-                "id": f"{chip.id}/{prompt}/{n}", "prompt": prompt, "score": round(score, 3), "box": box,
-                "area_m2": round(int(crop.sum()) * chip.level ** 2 * self.pixel_area, 2),
-                "polygons": [np.round(r * chip.level + box[:2]).astype(int).tolist() for r in rings],
-            })
-        return out
+    def _segment(self, chip) -> bytes | None:
+        rgb, valid = self.read_chip(chip)
+        if valid.mean() < MIN_VALID:
+            return None
+        confidence = self.segmenter.segment(rgb, SCORE_FLOOR)
+        core = slice(grid.MARGIN, grid.MARGIN + grid.CORE)
+        kept = np.where(valid[core, core], confidence[core, core], 0).astype(np.uint8)
+        if not kept.any():
+            return None
+        out = io.BytesIO()
+        Image.fromarray(kept).save(out, format="PNG")
+        return out.getvalue()

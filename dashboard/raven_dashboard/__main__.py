@@ -9,7 +9,7 @@ import rasterio
 from tif_loader import TifSource
 
 from .analyzer import Analyzer
-from .detector import Sam3Detector
+from .detector import Sam3Road
 from .grid import Coverage
 from .server import Tiles, make_server
 
@@ -20,7 +20,7 @@ K158 = (Path(__file__).resolve().parents[2]
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="dashboard",
-                                     description="Navigate a GeoTIFF in the browser while SAM 3 marks things of interest.")
+                                     description="Navigate a GeoTIFF in the browser while SAM 3 segments the road.")
     parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the K158 orthophoto in data/)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
@@ -31,7 +31,7 @@ def main(argv=None) -> int:
         print(f"reading the coverage of {source.path.name} …", flush=True)
         coverage = Coverage.from_source(source)
         tiles = Tiles(source, coverage)
-        analyzer = Analyzer(source, coverage, Sam3Detector())
+        analyzer = Analyzer(source, coverage, Sam3Road())
         server = make_server(source, tiles, analyzer, args.port)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)

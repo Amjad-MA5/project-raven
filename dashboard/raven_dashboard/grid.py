@@ -2,11 +2,10 @@
 
 All coordinates are full-resolution raster pixels (x = column, y = row). A chip
 at ``level`` L covers ``CHIP * L`` raster pixels and is resampled to ``CHIP``
-model pixels. Neighbouring chips overlap by ``2 * MARGIN`` model pixels. Each
-chip *owns* its core square; the cores tile the raster without gaps or overlap,
-and a chip only reports objects whose box centre lies in its core. That removes
-duplicates from the overlap while an object up to ``2 * MARGIN`` model pixels
-wide is always seen whole by the chip that owns it.
+model pixels. Neighbouring chips overlap by ``2 * MARGIN`` model pixels. Only
+the *core* square of a chip's mask is kept; the cores tile the raster without
+gaps or overlap, so the masks stitch together, and the margin gives the model
+context around every pixel it reports.
 """
 from __future__ import annotations
 
@@ -18,9 +17,9 @@ import numpy as np
 CHIP = 1008                  # SAM 3's input size
 MARGIN = 126
 CORE = CHIP - 2 * MARGIN     # 756
-LEVELS = (1, 2, 4)           # raster pixels per model pixel, finest first
+LEVELS = (2, 4, 8, 16)       # raster pixels per model pixel, finest first
 AUTO_MAX_CHIPS = 12          # "auto" detail: the finest level whose typical chip count for the view size is at most this
-MAX_CHIPS = 48               # never queue more than this for one view
+MAX_CHIPS = 64               # never queue more than this for one view
 
 
 class Chip(NamedTuple):
@@ -42,10 +41,6 @@ class Chip(NamedTuple):
     def core(self) -> tuple[int, int, int, int]:
         x0, y0 = self.i * CORE * self.level, self.j * CORE * self.level
         return x0, y0, x0 + CORE * self.level, y0 + CORE * self.level
-
-    def owns(self, x: float, y: float) -> bool:
-        x0, y0, x1, y1 = self.core
-        return x0 <= x < x1 and y0 <= y < y1
 
 
 class Coverage:
@@ -99,12 +94,13 @@ def plan_view(view, coverage: Coverage, level: int | None = None) -> tuple[int |
     """Choose the level and chips for a view. ``(None, [])`` means: too far out to analyse.
 
     The automatic level depends only on the size of the view, so panning at one zoom never changes it.
+    The coarsest level is used for any larger view that still fits ``MAX_CHIPS``.
     """
     candidates = LEVELS if level is None else (level,)
     for candidate in candidates:
         step = CORE * candidate
         typical = ((view[2] - view[0]) / step + 1) * ((view[3] - view[1]) / step + 1)
-        if level is None and typical > AUTO_MAX_CHIPS:
+        if level is None and candidate != LEVELS[-1] and typical > AUTO_MAX_CHIPS:
             continue
         chips = chips_in_view(view, candidate, coverage, MAX_CHIPS)
         if chips is not None:

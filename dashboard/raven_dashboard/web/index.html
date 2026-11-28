@@ -14,23 +14,14 @@
   h1 { font-size: 16px; margin: 0 0 2px; }
   h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8da2b3; margin: 0 0 8px; }
   .muted { color: #8da2b3; font-size: 12px; overflow-wrap: anywhere; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: #00dcff; margin-right: 8px; }
+  .value { color: #8da2b3; font-variant-numeric: tabular-nums; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #e8b93c; }
   .dot.ready { background: #45cf7a; } .dot.error { background: #ef5b5b; }
-  button, input, select { font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 5px 8px; }
+  button, select { font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 5px 8px; }
   button { cursor: pointer; } button:hover { background: #31404e; }
   input[type=range] { padding: 0; border: 0; background: none; width: 100%; }
   .row { display: flex; gap: 8px; align-items: center; }
-  .row > input[type=text] { flex: 1; min-width: 0; }
-  #prompts { max-height: 30vh; overflow: auto; margin-bottom: 8px; }
-  .prompt { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-  .prompt label { flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
-  .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
-  .count { color: #8da2b3; font-variant-numeric: tabular-nums; }
-  .prompt button { background: none; border: 0; padding: 0 4px; color: #6d8192; }
-  #found { flex: 1; overflow: auto; min-height: 60px; padding: 4px 0; }
-  .hit { display: flex; gap: 8px; align-items: center; width: 100%; background: none; border: 0; border-radius: 0; padding: 4px 14px; text-align: left; }
-  .hit:hover, .hit.selected { background: #2b3844; }
-  .hit span:nth-child(2) { flex: 1; }
   main { position: relative; min-width: 0; min-height: 0; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
   #map.dragging { cursor: grabbing; }
@@ -51,19 +42,16 @@
     <div class="muted" id="model" style="margin-top:6px"><span class="dot"></span>connecting</div>
   </section>
   <section>
-    <h2>Things of interest</h2>
-    <div id="prompts"></div>
-    <form class="row" id="add"><input type="text" id="new" placeholder="add: e.g. road roller" autocomplete="off"><button>Add</button></form>
-  </section>
-  <section>
-    <div class="row"><span style="flex:1">Minimum score</span><span class="count" id="scoreValue">0.50</span></div>
+    <h2><span class="swatch"></span>Road segmentation</h2>
+    <label class="row"><input type="checkbox" id="show" checked> show road mask (H)</label>
+    <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
+    <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
+    <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.50</span></div>
     <input type="range" id="score" min="0.3" max="0.95" step="0.01" value="0.5" aria-label="Minimum score">
-    <div class="row" style="margin-top:8px"><span style="flex:1">Detail</span>
+    <div class="row" style="margin-top:10px"><span style="flex:1">Detail</span>
       <select id="level" aria-label="Detail level"><option value="auto">auto (by zoom)</option></select></div>
-    <div class="row" style="margin-top:8px"><label class="row"><input type="checkbox" id="show" checked> show detections (H)</label></div>
   </section>
-  <section><h2 style="margin:0" id="foundTitle">In view</h2></section>
-  <div id="found"></div>
+  <section class="muted">SAM 3, text prompt <b>road</b>. Masks are unchecked model output.</section>
 </aside>
 <main>
   <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
@@ -76,10 +64,8 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
-const PALETTE = ['#ff5d5d', '#ffb02e', '#4cc3ff', '#c78bff', '#ffe04d', '#5ee6a8', '#ff7ad9', '#9be15d', '#00e5d4', '#ff8a4c',
-                 '#7d9bff', '#f4a7a7', '#d4d86a', '#63d2ff', '#e29cff', '#ffffff'];
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
-let prompts = [], result = null, shown = [], selected = null, miniImage = null;
+let result = null, miniImage = null;
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -135,86 +121,90 @@ function drawTiles() {
   pumpTiles();
 }
 
-// ---------------------------------------------------------------- detections
-const colorOf = name => prompts.find(p => p.name === name)?.color ?? '#ffffff';
-function overlap(a, b) {
-  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-  if (w <= 0 || h <= 0) return [0, 0];
-  const i = w * h, A = (a[2] - a[0]) * (a[3] - a[1]), B = (b[2] - b[0]) * (b[3] - b[1]);
-  return [i / (A + B - i), i / Math.min(A, B)];
+// ---------------------------------------------------------------- road masks
+// A mask is a grey image of one chip's core: the value is the score (in percent) of the road found there.
+const masks = new Map();                 // id -> {id, level, core, grey, canvas, score}; grey is null while loading
+const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
+const minScore = () => Math.round(+$('#score').value * 100);
+async function fetchMask(m) {
+  const entry = { ...m, grey: null, canvas: null, score: -1 };
+  masks.set(m.id, entry);
+  try {
+    const response = await fetch(`/mask/${m.id}.png`);
+    if (!response.ok) throw new Error(response.statusText);
+    const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+    const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bitmap, 0, 0);
+    const rgba = g.getImageData(0, 0, c.width, c.height).data;
+    entry.grey = new Uint8Array(c.width * c.height);
+    for (let i = 0; i < entry.grey.length; i++) entry.grey[i] = rgba[4 * i];
+    entry.canvas = c; draw();
+  } catch { masks.delete(m.id); }
 }
-function filterDetections() {
-  const min = +$('#score').value, on = new Set(prompts.filter(p => p.on).map(p => p.name));
-  const candidates = (result?.detections ?? []).filter(d => d.score >= min && on.has(d.prompt)).sort((a, b) => b.score - a.score);
-  const merged = result?.mode === 'overview';       // results of several levels meet only when zoomed out
-  shown = [];
-  for (const d of candidates)                       // one object, one label: the best-scoring prompt wins
-    if (!shown.some(k => { const [iou, inside] = overlap(d.box, k.box); return iou > 0.6 || (merged && inside > 0.8); })) shown.push(d);
-  renderList(); draw();
-}
-function inView() {
-  const [x0, y0, x1, y1] = visible();
-  return shown.filter(d => d.box[0] < x1 && d.box[2] > x0 && d.box[1] < y1 && d.box[3] > y0);
-}
-let listKey = '';
-function renderList() {
-  const here = inView(), counts = {};
-  for (const d of here) counts[d.prompt] = (counts[d.prompt] ?? 0) + 1;
-  for (const p of prompts) if (p.countEl) p.countEl.textContent = p.on ? counts[p.name] ?? 0 : '';
-  $('#foundTitle').textContent = `In view: ${here.length}`;
-  const top = here.slice(0, 150), key = top.map(d => d.id).join() + '|' + selected?.id;
-  if (key === listKey) return;
-  listKey = key;
-  $('#found').replaceChildren(...top.map(d => {
-    const b = document.createElement('button'); b.className = 'hit' + (selected?.id === d.id ? ' selected' : '');
-    const sw = document.createElement('span'); sw.className = 'swatch'; sw.style.background = colorOf(d.prompt);
-    const name = document.createElement('span'); name.textContent = d.prompt;
-    const meta = document.createElement('span'); meta.className = 'count'; meta.textContent = `${d.area_m2} m² · ${d.score.toFixed(2)}`;
-    b.append(sw, name, meta); b.onclick = () => goTo(d); return b;
-  }));
-}
-function goTo(d) {
-  selected = d;
-  view.x = (d.box[0] + d.box[2]) / 2; view.y = (d.box[1] + d.box[3]) / 2;
-  if (result?.mode === 'overview') view.scale = 120 / info.resolution[0] / size().w;
-  moved();
-}
-function drawDetections() {
-  if (result?.mode === 'detail') {                   // outline the chips still being analysed
-    ctx.setLineDash([6, 6]); ctx.lineWidth = 1;
-    for (const c of result.chips) {
-      if (c.state === 'done') continue;
-      const [ax, ay] = toScreen(c.core[0], c.core[1]), [bx, by] = toScreen(c.core[2], c.core[3]);
-      ctx.strokeStyle = c.state === 'failed' ? '#ef5b5b' : '#ffffffaa'; ctx.strokeRect(ax, ay, bx - ax, by - ay);
-      ctx.fillStyle = '#00000088'; ctx.fillRect(ax + 6, ay + 6, 46, 18);
-      ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.fillText(c.state === 'failed' ? 'failed' : `${c.done}/${c.of}`, ax + 11, ay + 19);
-    }
-    ctx.setLineDash([]);
+function loadMasks() {
+  const listed = new Set(result.masks.map(m => m.id));
+  for (const m of result.masks) {
+    const entry = masks.get(m.id);
+    if (!entry) fetchMask(m);
+    else { masks.delete(m.id); masks.set(m.id, entry); }            // most recently used last
   }
+  for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
+}
+function paint(entry) {                  // colour the pixels above the score; their rim is brighter
+  const threshold = minScore();
+  if (entry.score === threshold) return entry.canvas;
+  const { width: w, height: h } = entry.canvas, g = entry.canvas.getContext('2d'), image = g.createImageData(w, h), grey = entry.grey;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    if (grey[i] < threshold) continue;
+    const rim = (x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
+                (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold);
+    const p = 4 * i; image.data[p] = rim ? 220 : 0; image.data[p + 1] = rim ? 255 : 220; image.data[p + 2] = 255; image.data[p + 3] = 255;
+  }
+  g.putImageData(image, 0, 0); entry.score = threshold; return entry.canvas;
+}
+function visibleMasks() {                // [mask, clip] pairs; clip limits a stand-in from another level to a pending chip
+  if (!result) return [];
+  const ready = [...masks.values()].filter(m => m.grey);
+  if (result.mode === 'overview') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
+  const out = [];
+  for (const chip of result.chips) {
+    const own = masks.get(chip.id);
+    if (own?.grey) { out.push([own, null]); continue; }
+    if (chip.state === 'done' && !result.masks.some(m => m.id === chip.id)) continue;   // done: no road here
+    const [x0, y0, x1, y1] = chip.core;  // not there yet: show what another detail level found in this square
+    for (const m of ready.sort((a, b) => b.level - a.level))
+      if (m.level !== result.level && m.core[0] < x1 && m.core[2] > x0 && m.core[1] < y1 && m.core[3] > y0) out.push([m, chip.core]);
+  }
+  return out;
+}
+function drawMasks() {
   if (!$('#show').checked) return;
-  const here = inView(), s = size(), labels = [];
-  for (const d of here) {
-    const color = colorOf(d.prompt), chosen = selected?.id === d.id;
-    const [ax, ay] = toScreen(d.box[0], d.box[1]), [bx, by] = toScreen(d.box[2], d.box[3]);
-    if (bx - ax < 7 && by - ay < 7) {                 // too small to outline: a marker
-      ctx.beginPath(); ctx.arc((ax + bx) / 2, (ay + by) / 2, chosen ? 7 : 4, 0, 7); ctx.fillStyle = color; ctx.fill();
-      ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke(); continue;
-    }
-    ctx.beginPath();
-    for (const ring of d.polygons) { ring.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); }
-    ctx.fillStyle = color + (chosen ? '66' : '33'); ctx.fill();
-    ctx.lineWidth = chosen ? 3.5 : 1.8; ctx.strokeStyle = color; ctx.stroke();
-    if (chosen) { ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.strokeRect(ax - 4, ay - 4, bx - ax + 8, by - ay + 8); }
-    if (chosen || (result?.mode === 'detail' && bx - ax > 26)) labels.push({ d, color, ax, ay, chosen });
+  const dpr = window.devicePixelRatio || 1;
+  if (layer.width !== map.width || layer.height !== map.height) { layer.width = map.width; layer.height = map.height; }
+  lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, layer.width, layer.height);
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.imageSmoothingEnabled = false;
+  const s = size();
+  for (const [m, clip] of visibleMasks()) {
+    const [ax, ay] = toScreen(m.core[0], m.core[1]), [bx, by] = toScreen(m.core[2], m.core[3]);
+    if (bx < 0 || by < 0 || ax > s.w || ay > s.h) continue;
+    lctx.save();
+    if (clip) { const [cx, cy] = toScreen(clip[0], clip[1]), [dx, dy] = toScreen(clip[2], clip[3]); lctx.beginPath(); lctx.rect(cx, cy, dx - cx, dy - cy); lctx.clip(); }
+    // Whole device pixels on shared edges, so neighbouring masks leave no seam.
+    const px = Math.round(ax * dpr) / dpr, py = Math.round(ay * dpr) / dpr;
+    lctx.drawImage(paint(m), px, py, Math.round(bx * dpr) / dpr - px, Math.round(by * dpr) / dpr - py);
+    lctx.restore();
   }
-  ctx.font = '12px system-ui';
-  const placed = [];
-  for (const l of labels.sort((a, b) => b.chosen - a.chosen || b.d.score - a.d.score)) {
-    const text = `${l.d.prompt} ${l.d.score.toFixed(2)}`, w = ctx.measureText(text).width + 8;
-    const x = Math.max(0, Math.min(l.ax, s.w - w)), y = Math.max(0, l.ay - 17), box = [x, y, x + w, y + 16];
-    if (!l.chosen && placed.some(p => overlap(p, box)[0] > 0)) continue;
-    placed.push(box); ctx.fillStyle = '#000000b0'; ctx.fillRect(x, y, w, 16); ctx.fillStyle = l.color; ctx.fillText(text, x + 4, y + 12);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = +$('#opacity').value; ctx.drawImage(layer, 0, 0); ctx.restore();
+}
+function drawPending() {
+  if (result?.mode !== 'detail') return;
+  ctx.setLineDash([6, 6]); ctx.lineWidth = 1;
+  for (const c of result.chips) {
+    if (c.state === 'done') continue;
+    const [ax, ay] = toScreen(c.core[0], c.core[1]), [bx, by] = toScreen(c.core[2], c.core[3]);
+    ctx.strokeStyle = c.state === 'failed' ? '#ef5b5b' : '#ffffffaa'; ctx.strokeRect(ax, ay, bx - ax, by - ay);
   }
+  ctx.setLineDash([]);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -226,14 +216,14 @@ function frame() {
   if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
   ctx.imageSmoothingEnabled = view.scale > 0.5;
-  drawTiles(); drawDetections(); drawMini();
+  drawTiles(); drawMasks(); drawPending(); drawMini();
 }
 function drawMini() {
   if (!miniImage) return;
   const k = mini.width / info.width, [x0, y0, x1, y1] = visible();
   mctx.drawImage(miniImage, 0, 0);
-  if (result?.mode === 'overview' && $('#show').checked)
-    for (const d of shown) { mctx.fillStyle = colorOf(d.prompt); mctx.fillRect(d.box[0] * k - 1, d.box[1] * k - 1, 2.5, 2.5); }
+  if ($('#show').checked)                            // every road found so far
+    for (const m of masks.values()) if (m.grey) mctx.drawImage(paint(m), m.core[0] * k, m.core[1] * k, (m.core[2] - m.core[0]) * k, (m.core[3] - m.core[1]) * k);
   const w = Math.max(5, (x1 - x0) * k), h = Math.max(5, (y1 - y0) * k);
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.strokeRect(view.x * k - w / 2, view.y * k - h / 2, w, h);
 }
@@ -242,20 +232,19 @@ function drawMini() {
 let timer = null, inFlight = false, again = false, generation = 0, lastAsk = 0;
 function ask(delay = 0) {
   clearTimeout(timer);
-  timer = setTimeout(detect, delay);
+  timer = setTimeout(segment, delay);
 }
-async function detect() {
+async function segment() {
   if (inFlight) { again = true; return; }
   inFlight = true; lastAsk = performance.now();
   const asked = ++generation;
   const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: $('#level').value });
-  for (const p of prompts) if (p.on) q.append('prompt', p.name);
   let next = null;
   try {
-    const response = await fetch(`/api/detect?${q}`);
+    const response = await fetch(`/api/segment?${q}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || response.statusText);
-    if (asked === generation) { result = body; status(); filterDetections(); }
+    if (asked === generation) { result = body; status(); loadMasks(); draw(); }
     if (result.model.state === 'loading') next = 1000;
     else if (result.pending) next = 500;
     else if (result.error) next = 5000;
@@ -269,16 +258,15 @@ function banner(text) { $('#banner').hidden = !text; $('#banner').textContent = 
 function status() {
   const m = result.model, dot = document.createElement('span'); dot.className = 'dot ' + m.state;
   $('#model').replaceChildren(dot, document.createTextNode(m.message));
-  if (m.state === 'error') return banner('SAM 3 is not available: the map works, nothing is detected');
+  if (m.state === 'error') return banner('SAM 3 is not available: the map works, nothing is segmented');
   if (result.error) return banner(result.error);
-  if (!prompts.some(p => p.on)) return banner('Tick at least one thing of interest');
   if (result.mode === 'overview') return banner($('#level').value === 'auto'
-    ? 'Zoom in to detect · showing what was found here before' : 'Too far out for this detail level: zoom in or choose auto');
-  const cm = (result.level * info.resolution[0] * 100).toFixed(1);
+    ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
+  const cm = (result.level * info.resolution[0] * 100).toFixed(0);
   if (!result.chips.length) return banner('No image data here');
   if (m.state === 'loading') return banner('Loading SAM 3…');
   const done = result.chips.filter(c => c.state === 'done').length;
-  banner(result.pending ? `Analysing at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Analysed at ${cm} cm/px`);
+  banner(result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`);
 }
 let hashTimer = null;
 function showCoords(x, y) {
@@ -286,7 +274,7 @@ function showCoords(x, y) {
   $('#coords').textContent = `E ${E.toFixed(2)}  N ${N.toFixed(2)}  ·  view ${(size().w * view.scale * info.resolution[0]).toFixed(0)} m wide`;
 }
 function moved() {
-  clampView(); showCoords(view.x, view.y); draw(); renderList();
+  clampView(); showCoords(view.x, view.y); draw();
   // While moving, ask at most every 600 ms; once the view rests, ask soon after.
   ask(performance.now() - lastAsk > 600 ? 0 : 200);
   clearTimeout(hashTimer);
@@ -305,22 +293,13 @@ function zoomBy(factor, sx = size().w / 2, sy = size().h / 2) {
 function fit() { view = { x: info.width / 2, y: info.height / 2, scale: fitScale() }; moved(); }
 let drag = null;
 const local = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-map.addEventListener('pointerdown', e => { map.focus(); drag = { at: local(e), start: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging'); });
+map.addEventListener('pointerdown', e => { map.focus(); drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging'); });
 map.addEventListener('pointermove', e => {
   const [sx, sy] = local(e);
   if (drag) { view.x -= (sx - drag.at[0]) * view.scale; view.y -= (sy - drag.at[1]) * view.scale; drag.at = [sx, sy]; moved(); }
   showCoords(...toRaster(sx, sy));
 });
-map.addEventListener('pointerup', e => {
-  map.classList.remove('dragging');
-  const [sx, sy] = local(e);
-  if (drag && Math.hypot(sx - drag.start[0], sy - drag.start[1]) < 4) {     // a click selects the smallest object under it
-    const [x, y] = toRaster(sx, sy), area = d => (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]);
-    selected = $('#show').checked ? shown.filter(d => x >= d.box[0] && x <= d.box[2] && y >= d.box[1] && y <= d.box[3]).sort((a, b) => area(a) - area(b))[0] ?? null : null;
-    listKey = ''; renderList(); $('#found .selected')?.scrollIntoView({ block: 'nearest' }); draw();
-  }
-  drag = null;
-});
+map.addEventListener('pointerup', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('pointercancel', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0025), ...local(e)); }, { passive: false });
 map.addEventListener('dblclick', e => zoomBy(0.5, ...local(e)));
@@ -343,38 +322,10 @@ mini.addEventListener('pointermove', e => { if (e.buttons) miniMove(e); });
 $('#in').onclick = () => zoomBy(1 / 1.6);
 $('#out').onclick = () => zoomBy(1.6);
 $('#fit').onclick = fit;
-$('#score').oninput = () => { $('#scoreValue').textContent = (+$('#score').value).toFixed(2); save('score', $('#score').value); filterDetections(); };
+for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
 window.addEventListener('resize', () => info && moved());
-
-// ---------------------------------------------------------------- prompts
-function savePrompts() { save('prompts', prompts.map(({ name, on }) => ({ name, on }))); }
-function promptsChanged() { savePrompts(); generation++; filterDetections(); ask(); }
-function renderPrompts() {
-  $('#prompts').replaceChildren(...prompts.map(p => {
-    const row = document.createElement('div'); row.className = 'prompt';
-    const label = document.createElement('label');
-    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = p.on; box.onchange = () => { p.on = box.checked; promptsChanged(); };
-    const sw = document.createElement('span'); sw.className = 'swatch'; sw.style.background = p.color;
-    const name = document.createElement('span'); name.textContent = p.name;
-    p.countEl = document.createElement('span'); p.countEl.className = 'count';
-    const remove = document.createElement('button'); remove.textContent = '×'; remove.title = `Remove ${p.name}`;
-    remove.onclick = () => { prompts = prompts.filter(q => q !== p); renderPrompts(); promptsChanged(); };
-    label.append(box, sw, name); row.append(label, p.countEl, remove); return row;
-  }));
-}
-const freeColor = () => PALETTE.find(c => !prompts.some(p => p.color === c)) ?? '#ffffff';
-function addPrompt(name, on = true) {
-  name = String(name).trim().replace(/\s+/g, ' ').toLowerCase().slice(0, info.max_prompt_chars);
-  if (!name || prompts.some(p => p.name === name) || prompts.length >= info.max_prompts) return false;
-  prompts.push({ name, on, color: freeColor() }); return true;
-}
-$('#add').addEventListener('submit', e => {
-  e.preventDefault();
-  if (addPrompt($('#new').value)) { $('#new').value = ''; renderPrompts(); promptsChanged(); }
-  else if (prompts.length >= info.max_prompts) banner(`At most ${info.max_prompts} prompts: remove one first`);
-});
 
 // ---------------------------------------------------------------- start
 function fromHash() {
@@ -386,11 +337,8 @@ function fromHash() {
 async function start() {
   info = await (await fetch('/api/info')).json();
   $('#name').textContent = `${info.name} · ${info.crs} · ${(info.resolution[0] * 100).toFixed(1)} cm/px`;
-  for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(1)} cm/px (${(info.chip * L * info.resolution[0]).toFixed(0)} m areas)`, L));
-  const saved = load('prompts', null);
-  for (const p of (Array.isArray(saved) ? saved : info.default_prompts.map(name => ({ name, on: true })))) addPrompt(p.name, !!p.on);
-  renderPrompts();
-  $('#score').value = load('score', '0.5'); $('#scoreValue').textContent = (+$('#score').value).toFixed(2);
+  for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
+  for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);
   const image = new Image();
   image.onload = () => { miniImage = document.createElement('canvas'); miniImage.width = mini.width; miniImage.height = mini.height;
