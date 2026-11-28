@@ -46,7 +46,8 @@ export async function gridCloud(
   const add = (v: DataView, at: number) => {
     const col = Math.floor((v.getInt32(at, true) * sx + ox - x0) / cellM);
     const row = Math.floor((y0 - (v.getInt32(at + 4, true) * sy + oy)) / cellM);
-    if (col < 0 || row < 0 || col >= width || row >= height) return;
+    // Written so NaN (a bad grid or coordinate) fails the check too.
+    if (!(col >= 0 && row >= 0 && col < width && row < height)) return;
     const i = row * width + col;
     count[i]++;
     sum[i] += v.getInt32(at + 8, true) * sz + oz;

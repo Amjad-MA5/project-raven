@@ -53,6 +53,12 @@ describe.each([
   });
 });
 
+it('does not count points as in the grid when their cell is not a number', async () => {
+  const g = await gridCloud(las(4, 6, 30, PTS), { ...GRID, cellM: NaN });
+  expect(g.points).toBe(9);
+  expect(g.inGrid).toBe(0);
+});
+
 it('rejects with AbortError when aborted', async () => {
   const ac = new AbortController();
   ac.abort();
