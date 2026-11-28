@@ -153,7 +153,7 @@ def make_handler(backend, allow_remote: bool, quiet: bool = True, allowed_hosts=
                     raise ValueError("missing or malformed sid")
                 if p == "/api/load":
                     size = float(body.get("size", backend.tile_size)); stride = float(body.get("stride", backend.stride))
-                    return self._json(202, {"job": backend.jobs.start(backend.load_tile, int(body["tile"]), size, stride)})
+                    return self._json(202, {"job": backend.jobs.start(backend.load_tile, int(body["tile"]), size, stride, grid=body.get("grid"))})
                 if p == "/api/segment":
                     return self._json(200, {"objects": backend.segment(sid, body.get("sets", []))})
                 if p == "/api/everything":

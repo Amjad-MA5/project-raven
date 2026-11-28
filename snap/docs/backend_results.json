@@ -149,6 +149,18 @@
  },
  "a sidecar that does not describe the file (copied under its name) is refused with the --force rebuild command": {
   "ok": true,
-  "detail": "an noindex.laz (size or content fingerprint differs); rebuild it). Rebuild it: pixi run index /tmp/tmpftmxh566/noindex.laz --force"
+  "detail": "an noindex.laz (size or content fingerprint differs); rebuild it). Rebuild it: pixi run index /tmp/tmp1red9jx5/noindex.laz --force"
+ },
+ "load: a finer voxel size per request gives more voxels and is reported back": {
+  "ok": true,
+  "detail": "66000 -> 117114 voxels; errors: None / None"
+ },
+ "load: a voxel size outside 0.02..1 m is refused with a readable message": {
+  "ok": true,
+  "detail": "ValueError: voxel size 0.001 m is outside 0.02 .. 1 m"
+ },
+ "load: more voxels than --max-voxels is refused before the model runs, naming the way out": {
+  "ok": true,
+  "detail": "ValueError: 117,114 voxels at 0.25 m is above the limit of 50 (GPU memory grows about linearly with voxels: ~0.04 GB per"
  }
 }

@@ -1,0 +1,86 @@
+[
+ {
+  "ckpt": "aerial",
+  "grid": 0.33,
+  "points": 554910,
+  "voxels": 60601,
+  "load_s": 2.03,
+  "peak_gpu_MB": 2874,
+  "decode_s": 0.21,
+  "mean_pred_iou": 0.566,
+  "mean_iou_vs_ref": 1.0,
+  "mean_mask_points": 133197,
+  "everything_s": 2.7,
+  "everything_masks": 5,
+  "peak_gpu_after_everything_MB": 3746,
+  "covered_frac_of_voxels": 0.355
+ },
+ {
+  "ckpt": "aerial",
+  "grid": 0.2,
+  "points": 554910,
+  "voxels": 156891,
+  "load_s": 1.88,
+  "peak_gpu_MB": 6485,
+  "decode_s": 0.48,
+  "mean_pred_iou": 0.47,
+  "mean_iou_vs_ref": 0.382,
+  "mean_mask_points": 59298,
+  "everything_s": 8.6,
+  "everything_masks": 5,
+  "peak_gpu_after_everything_MB": 8806,
+  "covered_frac_of_voxels": 0.151
+ },
+ {
+  "ckpt": "aerial",
+  "grid": 0.15,
+  "error": "CUDA out of memory"
+ },
+ {
+  "ckpt": "aerial",
+  "grid": 0.1,
+  "error": "CUDA out of memory"
+ },
+ {
+  "ckpt": "vargrid",
+  "grid": 0.33,
+  "points": 554910,
+  "voxels": 60601,
+  "load_s": 2.24,
+  "peak_gpu_MB": 2872,
+  "decode_s": 0.18,
+  "mean_pred_iou": 0.499,
+  "mean_iou_vs_ref": 0.221,
+  "mean_mask_points": 35213,
+  "everything_s": 1.8,
+  "everything_masks": 6,
+  "peak_gpu_after_everything_MB": 3720,
+  "covered_frac_of_voxels": 0.954
+ },
+ {
+  "ckpt": "vargrid",
+  "grid": 0.2,
+  "points": 554910,
+  "voxels": 156891,
+  "load_s": 1.87,
+  "peak_gpu_MB": 6486,
+  "decode_s": 0.49,
+  "mean_pred_iou": 0.461,
+  "mean_iou_vs_ref": 0.177,
+  "mean_mask_points": 26426,
+  "everything_s": 6.0,
+  "everything_masks": 5,
+  "peak_gpu_after_everything_MB": 8745,
+  "covered_frac_of_voxels": 0.81
+ },
+ {
+  "ckpt": "vargrid",
+  "grid": 0.15,
+  "error": "CUDA out of memory"
+ },
+ {
+  "ckpt": "vargrid",
+  "grid": 0.1,
+  "error": "CUDA out of memory"
+ }
+]

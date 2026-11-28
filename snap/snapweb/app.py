@@ -69,7 +69,8 @@ class Backend:
     MAX_SESSIONS = 3
 
     def __init__(self, engine, source, snap_root, export_dir, *, grid_size: float = bridge.AERIAL_GRID, tile_size: float = 60.0, stride: float = 50.0,
-                 label_template: str = "segment {c}", log=print):
+                 label_template: str = "segment {c}", max_voxels: int = 200_000, log=print):
+        self.max_voxels = max_voxels
         self.engine, self.source, self.snap_root, self.export_dir = engine, source, snap_root, Path(export_dir)
         self.grid_size, self.tile_size, self.stride, self.log = grid_size, tile_size, stride, log
         self.export_dir.mkdir(parents=True, exist_ok=True)
@@ -99,7 +100,10 @@ class Backend:
         return out
 
     # ---- load ---------------------------------------------------------------------------------------------------------------
-    def load_tile(self, n: int, size: float, stride: float, *, log=print) -> dict:
+    def load_tile(self, n: int, size: float, stride: float, *, grid: float | None = None, log=print) -> dict:
+        grid = self.grid_size if grid in (None, 0) else float(grid)
+        if not 0.02 <= grid <= 1.0:
+            raise ValueError(f"voxel size {grid:g} m is outside 0.02 .. 1 m")
         match = [t for t in self.ondemand.tile_list(size, stride) if t[0] == int(n)]
         if not match:
             raise ValueError(f"tile {n} does not exist for size {size:g} / stride {stride:g}")
@@ -112,10 +116,12 @@ class Backend:
         log(f"read tile {n} (row {r}, col {c}): {len(batch):,} points in {time.time() - t0:.1f} s")
         tile = bridge.export_tile(batch)
         log(f"colour: raw maximum {tile['rgb_raw_max']:.0f} -> treated as {tile['rgb_scale']} (scaled to 0..255)")
-        st = bridge.prepare_tile(tile, self.snap_root, grid_size=self.grid_size, seed=int(n))
-        log(f"grid {self.grid_size:g} m: {st.n_points:,} points -> {st.n_voxels:,} voxels")
+        st = bridge.prepare_tile(tile, self.snap_root, grid_size=grid, seed=int(n))
+        log(f"grid {grid:g} m: {st.n_points:,} points -> {st.n_voxels:,} voxels")
+        if st.n_voxels > self.max_voxels:
+            raise ValueError(f"{st.n_voxels:,} voxels at {grid:g} m is above the limit of {self.max_voxels:,} (GPU memory grows about linearly with voxels: ~0.04 GB per 1000 on a T4 for the backbone, more for Segment Everything). Use a smaller tile or a coarser voxel size, or raise --max-voxels.")
         sid = uuid.uuid4().hex[:10]
-        sess = TileSession(sid=sid, tile=tile, snap=st, info=dict(tile=int(n), row=r, col=c, size=size, stride=stride, source=self.source.path.name))
+        sess = TileSession(sid=sid, tile=tile, snap=st, info=dict(tile=int(n), row=r, col=c, size=size, stride=stride, grid=grid, source=self.source.path.name))
         with self.engine_lock:
             t0 = time.time()
             self.engine.set_tile(st.model_input)
@@ -124,7 +130,7 @@ class Backend:
         self.sessions[sid] = sess
         while len(self.sessions) > self.MAX_SESSIONS:
             self.sessions.pop(next(iter(self.sessions)))
-        return dict(sid=sid, n_points=st.n_points, n_voxels=st.n_voxels, origin=(tile["origin"] + st.shift).tolist(),
+        return dict(sid=sid, grid=grid, n_points=st.n_points, n_voxels=st.n_voxels, origin=(tile["origin"] + st.shift).tolist(),
                     z_range=[float(st.model_input["coord"][:, 2].min()), float(st.model_input["coord"][:, 2].max())])
 
     def session(self, sid: str) -> TileSession:
@@ -234,7 +240,7 @@ class Backend:
                 row.update(x_min=lo[0], y_min=lo[1], z_min=lo[2], x_max=hi[0], y_max=hi[1], z_max=hi[2], cx=mean[0], cy=mean[1], cz=mean[2])
             rows.append(row)
         np.savez_compressed(self.export_dir / f"{stem}.npz", instance_id=ids.astype(np.int32), names=np.array([r["name"] for r in rows]), labels=np.array([r["label"] for r in rows]),
-                            iou=np.array([r["iou"] for r in rows]), origin=s.tile["origin"], shift=s.snap.shift, grid_size=self.grid_size, tile=np.array(s.info["tile"]),
+                            iou=np.array([r["iou"] for r in rows]), origin=s.tile["origin"], shift=s.snap.shift, grid_size=s.info.get("grid", self.grid_size), tile=np.array(s.info["tile"]),
                             row_order=np.array("rows follow the laz-loader Batch of this tile; world xyz = coord + origin"), engine=np.array(self.engine.name))
         cols = ["instance_id", "name", "label", "label_score", "iou", "source", "n_points", "n_voxels", "x_min", "y_min", "z_min", "x_max", "y_max", "z_max", "cx", "cy", "cz"]
         with open(self.export_dir / f"{stem}.csv", "w", newline="") as f:

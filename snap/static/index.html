@@ -19,6 +19,7 @@
       <div class="row">
         <label>size <input id="tile-size" type="number" min="10" max="200" step="5" value="60"> m</label>
         <label>stride <input id="tile-stride" type="number" min="5" max="200" step="5" value="50"> m</label>
+        <label title="Voxel size of the model input. SNAP Aerial was trained at 0.33 m; finer needs the variable-grid checkpoint and a smaller tile">voxel <input id="tile-grid" type="number" min="0.02" max="1" step="0.01" value="0.33"> m</label>
       </div>
       <button id="btn-load" disabled>Load tile</button>
       <div id="tile-info" class="muted">no tile selected</div>

@@ -286,7 +286,7 @@ const loadTile = guard(async () => {
   setBusy(1); enableActions(false); $('btn-load').disabled = true;
   try {
     clearMasks(); S.currentClicks = []; S.allSets = []; uploadClicks();
-    const res = await runJob((await api('/api/load', { tile: S.tileSel.n, size: +$('tile-size').value, stride: +$('tile-stride').value })).job);
+    const res = await runJob((await api('/api/load', { tile: S.tileSel.n, size: +$('tile-size').value, stride: +$('tile-stride').value, grid: +$('tile-grid').value })).job);
     const [xyz, rgb] = await Promise.all([api(`/api/cloud/${res.sid}/xyz`), api(`/api/cloud/${res.sid}/rgb`)]);
     S.sid = res.sid; S.n = res.n_voxels; S.xyz = new Float32Array(xyz); S.rgb = new Uint8Array(rgb); S.origin = res.origin; S.zRange = res.z_range; S._height = null;
     let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < S.n; i++) for (let j = 0; j < 3; j++) { const v = S.xyz[i * 3 + j]; if (v < lo[j]) lo[j] = v; if (v > hi[j]) hi[j] = v; }
@@ -347,7 +347,7 @@ new ResizeObserver(() => { S.dirty = true; }).observe(canvas);
     S.info = await api('/api/info'); S.overview = await api('/api/overview');
     const d = S.info.everything_defaults;
     $('ev-voxel').value = d.init_voxel; $('ev-iter').value = d.max_iter; $('ev-minpts').value = d.min_pts; $('ev-nms').value = d.nms_iou; $('ev-iou').value = d.iou_thresh;
-    $('tile-size').value = S.info.tile_size; $('tile-stride').value = S.info.stride;
+    $('tile-size').value = S.info.tile_size; $('tile-stride').value = S.info.stride; $('tile-grid').value = S.info.grid_size;
     if (S.info.engine === 'mock') { const b = $('banner'); b.hidden = false; b.textContent = 'MOCK ENGINE: a geometric stand-in, not SNAP. For testing the interface only.'; }
     log(`SNAP web: engine ${S.info.engine}, domain ${S.info.domain}, source ${S.info.source.name} (${S.info.source.points.toLocaleString()} points)`);
     const ck = S.info.checkpoint; if (ck && ck.total) log(`checkpoint: ${ck.missing} of ${ck.total} model keys missing, ${ck.unexpected} unexpected`);

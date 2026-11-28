@@ -22,7 +22,8 @@ ap.add_argument("--domain", default="Aerial", choices=("Aerial", "Outdoor", "Ind
 ap.add_argument("--loader-dir", default=str(Path(__file__).resolve().parent.parent / "laz-loader"), help="folder that contains the laz_loader package")
 ap.add_argument("--tile", type=float, default=60.0, help="tile edge in metres (SNAP's example aerial tile is 70 m, DALES training tiles 50 m)")
 ap.add_argument("--stride", type=float, default=50.0)
-ap.add_argument("--grid", type=float, default=0.33, help="voxel size in metres (SNAP Aerial default)")
+ap.add_argument("--grid", type=float, default=0.33, help="default voxel size in metres (SNAP Aerial default); the page can change it per tile")
+ap.add_argument("--max-voxels", type=int, default=200_000, help="refuse tiles with more voxels than this (GPU memory guard)")
 ap.add_argument("--label-template", default="segment {c}", help="class prompt wording; SNAP's training code uses 'segment {c}', its GUI 'a point cloud of a {c}'")
 ap.add_argument("--no-flash", action="store_true", help="force PTv3 plain attention (T4 and older GPUs)")
 ap.add_argument("--export-dir", default="exports")
@@ -64,7 +65,7 @@ else:
     engine = MockEngine(a.domain, a.grid)
     print("MOCK ENGINE: geometric stand-in, not SNAP. Use it to test the interface only.")
 
-backend = Backend(engine, src, a.snap_root, a.export_dir, grid_size=a.grid, tile_size=a.tile, stride=a.stride, label_template=a.label_template)
+backend = Backend(engine, src, a.snap_root, a.export_dir, grid_size=a.grid, tile_size=a.tile, stride=a.stride, label_template=a.label_template, max_voxels=a.max_voxels)
 httpd = serve(backend, a.port, a.bind, a.allow_remote, quiet=False, allowed_hosts=a.allow_host)
 print(f"SNAP web app on http://{a.bind}:{a.port}  (engine: {engine.name}, source: {Path(a.laz).name})", flush=True)
 print("open it at http://localhost:%d in a browser that can reach this machine (forward the port: VS Code Ports tab or ssh -L %d:127.0.0.1:%d); a request that is not addressed to localhost is refused with a message here and in the browser%s" % (a.port, a.port, a.port, "; also allowed hosts: " + ", ".join(a.allow_host) if a.allow_host else ""), flush=True)

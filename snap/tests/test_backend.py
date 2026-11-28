@@ -182,6 +182,18 @@ shutil.copy(old_sidecar, index_path(laz2, cache2))                              
 r4 = run_app(laz2, cache2)
 check("a sidecar that does not describe the file (copied under its name) is refused with the --force rebuild command", r4.returncode == 2 and "does not match" in r4.stderr and "--force" in r4.stderr, r4.stderr.strip()[-130:])
 
+# ---- per-load voxel size and the voxel limit -------------------------------------------------------------------------------------------------
+def load_with(**body):
+    st_, r_ = call("/api/load", {"tile": 0, "size": 60.0, "stride": 50.0, **body}); assert st_ == 202, (st_, r_)
+    return wait(r_["job"])
+coarse = load_with(grid=0.33); fine = load_with(grid=0.25)
+check("load: a finer voxel size per request gives more voxels and is reported back", coarse.get("state") == "done" and fine.get("state") == "done" and fine["result"]["n_voxels"] > coarse["result"]["n_voxels"] and abs(fine["result"]["grid"] - 0.25) < 1e-9, f"{(coarse.get('result') or {}).get('n_voxels')} -> {(fine.get('result') or {}).get('n_voxels')} voxels; errors: {coarse.get('error')} / {fine.get('error')}")
+bad = load_with(grid=0.001)
+check("load: a voxel size outside 0.02..1 m is refused with a readable message", bad.get("state") == "error" and "0.02" in str(bad.get("error")), str(bad.get("error"))[:100])
+backend.max_voxels = 50
+over = load_with(grid=0.25); backend.max_voxels = 200_000
+check("load: more voxels than --max-voxels is refused before the model runs, naming the way out", over.get("state") == "error" and "smaller tile" in str(over.get("error")), str(over.get("error"))[:120])
+
 httpd.shutdown()
 json.dump(res, open(a.out, "w"), indent=1)
 print(f"\n{sum(v['ok'] for v in res.values())}/{len(res)} checks passed")
