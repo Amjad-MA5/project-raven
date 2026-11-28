@@ -2,11 +2,11 @@
 
 Turn drone flights over the county-road relocation **K158** into quantities a site manager can bill
 (hackathon challenge *Eyes in the Sky*, partner Johann Bunte). Background, dataset facts and lessons learned live in
-[`AGENT.md`](AGENT.md); the design and contracts of the tools live in [`laz-loader/README.md`](laz-loader/README.md). This file is the hands-on tutorial.
+[`AGENT.md`](AGENT.md); the design and contracts of the tools live in [`laz-loader/README.md`](laz-loader/README.md) and [`tif-loader/README.md`](tif-loader/README.md). This file is the hands-on tutorial.
 
 > **Data terms:** the partner data is for the hackathon and non-commercial research. Do **not** commit or publish the raw files or anything
 > derived from them (screenshots of the pointcloud included), and do not upload them to hosted viewers. `data/`, `laz-loader/.cache/`,
-> `laz-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
+> `laz-loader/out/`, `tif-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
 > unless you pass `--allow-remote`.
 
 ## What is in this repo
@@ -14,6 +14,8 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 | Path | What it is |
 |---|---|
 | `laz-loader/` | **The tools.** Load small batches from a giant `.laz`, hand them to PyTorch, PDAL and a browser viewer, or split a `.laz` into pieces. Python library `laz_loader` and the command `pixi run ll …`. Docs: `laz-loader/README.md`; reports and raw measurements: `laz-loader/docs/`; tests: `laz-loader/tests/`; PyTorch example: `laz-loader/examples/torch_pointnet.py` |
+| `tif-loader/` | Read large `.tif` / GeoTIFF files as coordinate windows or pixel tiles without loading the whole raster. Python library `tif_loader` and the command `pixi run tif …`. Docs: `tif-loader/README.md`. |
+| `dashboard/` | Browser map of the orthophoto with live SAM 3 road segmentation in the area you look at: `pixi run dashboard` (port 8097). Docs: [`dashboard/README.md`](dashboard/README.md) |
 | `snap/` | SNAP segmentation GUI in the browser, fed by laz-loader tiles (its own pixi workspace; see `snap/README.md`) |
 | `segment-lidar/` | Python package for projecting LiDAR into images and segmenting objects with SAM 3, with a local browser GUI for tile selection, prompts, mask review, and LAZ export. It has its own `pyproject.toml`, tests, and setup instructions in [`segment-lidar/README.md`](segment-lidar/README.md). |
 | `utonia/`, `vlm-eval/` | Experiments on pieces: Utonia features and candidate segments; vision-model marking and road-edge tracing |
@@ -46,8 +48,8 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 | Need | Detail |
 |---|---|
 | A Linux machine | [`pixi`](https://pixi.sh) installs Python and every package; the default environment is about 3.2 GB (40 s on the Colab VM), the optional `torch` environment about 11 GB more |
-| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch only in the `torch` environment |
-| Dataset access | Your Hugging Face account approved for [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) (gated) |
+| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch in `torch`, with a separate `sam3` environment adding Transformers and torchvision |
+| Dataset access | Access to the gated [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) repo for point clouds, and the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) repo for GeoTIFFs and LandXML design files |
 | For the browser viewer | Once: `pixi run ll viewer setup` (pinned Node and the OpenLiDARViewer build, needs network, about 1.5 min). For the browser checks: `pixi run browsers` (Chromium) |
 | A GPU (optional) | PyTorch training and WebGL rendering; everything else runs on the CPU |
 
@@ -57,10 +59,15 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 cd project-raven
 pixi install                               # once: creates .pixi/ from pixi.toml and pixi.lock; every command below runs inside it
 pixi install -e torch                      # optional, only for PyTorch (CUDA 12.9 build)
+pixi install -e sam3                       # optional, PyTorch + Transformers for road following via segment-lidar
 pixi run hf auth login                     # skip if a token is cached
 
-# the whole dataset: 22 files, 11.5 GB (1 min 43 s on the Colab VM)
-pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026
+# point clouds from the gated challenge dataset
+pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
+  --include "challenges/eyes-in-the-sky/pointclouds/*.laz"
+
+# GeoTIFFs and LandXML design files from the private Bunte dataset
+pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 
 # or just one .laz (repeat --include per pattern: huggingface_hub 2.5.0 reads extra patterns after one flag as filenames)
 pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
@@ -74,9 +81,6 @@ What `challenges/eyes-in-the-sky/` holds (sizes and point counts read from the f
 | `pointclouds/K158_2025-01-22.laz` | 1,217,071,509 B | 142,074,861 |
 | `pointclouds/K158_2026-01-15.laz` | 1,101,998,383 B | 143,130,027 |
 | `pointclouds/K158_2026-11-05.laz` | 965,143,013 B | 108,174,739 |
-| `orthophotos/K158_2026-11-05.tif` | 8,202,289,374 B | |
-| `design/*.xml` (two LandXML designs) | 11.7 MB and 1.8 MB | |
-
 All three `.laz` are LAS 1.4, point format 7, scale 0.0001 m, in chunks of 50,000 points. laspy reads the CRS name ("ETRS89 / UTM zone 32N") only from the
 2026-11-05 file; the challenge README states EPSG:25832 for the data. In the commands below `$K` stands for
 `data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz`.
@@ -172,6 +176,14 @@ Add `&max_points=1000000` and `&pdal=outlier,voxel:0.1` to any of them. Each bat
 [OpenLiDARViewer](https://github.com/Aurtechmx/openlidarviewer) (unmodified, pinned v0.7.1); the only way a file appears is the **save this batch as .laz** link. The server refuses
 oversized requests before decoding (more than 24 M points to decode, more than 3 M points to send). On K158 on a Tesla T4 a 100 m square of 1.0 M points is in the viewer after about 8 s.
 
+To follow a road from a loaded source tile, run the server in the optional SAM 3 environment and set a Hugging Face token with access to `facebook/sam3`:
+
+```bash
+HF_TOKEN=... pixi run -e sam3 ll serve --source "$K"
+```
+
+The **next tile along road** button uses segment-lidar's top-view projection and SAM 3 text prompt `road`, then loads the neighbouring tile with the strongest matching road at its shared edge. Press it again to continue; it keeps the previous tile so the route does not immediately step back. Piece order and random or center batches remain available as before.
+
 ## 7. Give a batch to a model (PyTorch)
 
 ```python
@@ -225,6 +237,31 @@ pixi run ll copc $K --out k158.copc.laz    # refuses when PDAL's memory estimate
 | `ll list`, `ll status` | pieces of a run and which exist; jobs of a run and their logs |
 
 `pixi run ll <command> --help` shows every flag.
+
+## Read a GeoTIFF by window or tile
+
+`tif-loader` opens GeoTIFF metadata without reading the raster pixels. Request coordinate windows in the file's CRS or walk fixed-size pixel tiles; data stays in memory until you explicitly save a window or choose an output directory.
+
+The private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset contains the two GeoTIFFs and these LandXML design files. After downloading it in step 1, use either GeoTIFF date:
+
+| File | Type | Size |
+|---|---|---:|
+| `24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | GeoTIFF | 8,566,704,519 B |
+| `24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | GeoTIFF | 8,202,289,374 B |
+| `K158N-EP-V31.xml` | LandXML design | 11,749,965 B |
+| `K158N-DGM-OKD-V2.xml` | LandXML design | 1,807,284 B |
+
+```bash
+T=data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff
+pixi run tif info "$T"
+pixi run tif window "$T" --bounds 390927.5 5882619.5 391027.5 5882719.5 --out window.tif
+pixi run tif tiles "$T" --size 2048 --limit 3 --out tif-loader/out/tiles
+pixi run tif serve "$T" --port 8096
+```
+
+Set `T` to the `...260115...tiff` filename to work with the 2026-01-15 GeoTIFF instead.
+
+The `serve` command opens a local browser viewer where you can drag to zoom into raster windows. Forward port 8096 to view it remotely. In Python, use `TifSource(path).window((xmin, ymin, xmax, ymax))` or `TifSource(path).tiles(2048)`. A returned `TifBatch` holds band-first pixel data, a valid-data mask, and its updated affine transform, CRS and raster tags. See [`tif-loader/README.md`](tif-loader/README.md) for details.
 
 ---
 

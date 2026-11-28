@@ -20,11 +20,32 @@
   button:hover { background: #3a4660; } button:disabled { opacity: .4; cursor: default; }
   #tabs { display: flex; gap: 4px; margin: 6px 0; } #tabs button.on { background: #3b5b8c; }
   #msg { margin: 8px 0; color: #ffd479; min-height: 1.4em; } #msg.error { color: #ff8a80; }
-  #main { flex: 1; position: relative; } iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #030817; }
+  #main { flex: 1; min-width: 0; position: relative; } iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #030817; }
   .hint { color: #8d98ad; font-size: 11px; margin-top: 10px; }
   #map { display: block; background: #030817; border: 1px solid #263044; cursor: crosshair; margin: 6px 0; }
   label { color: #b9c3d6; font-size: 12px; } input, select { background: #0b0f17; color: #e8e8e8; border: 1px solid #263044; border-radius: 4px; padding: 3px 5px; }
   input[type=number] { width: 88px; } select { max-width: 150px; }
+  #aerial { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #101922; }
+  #aerial-open { background: #126457; padding: 7px 12px; margin: 4px 0; }
+  #aerial-open:hover { background: #168975; }
+  .aerial-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 16px; background: #17232e; }
+  .road-key { color: #a5f3e2; }
+  .road-key::before { content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .5em; border-radius: 50%; background: #2bdfc0; }
+  #aerial-stage { display: grid; place-items: center; overflow: hidden; container-type: size; }
+  #aerial-map { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; overflow: hidden; background: #0b141d; }
+  #aerial-map img { position: absolute; pointer-events: none; }
+  .neighbor-preview { opacity: .52; }
+  .aerial-tile { position: absolute; inset: 17%; outline: 1px solid #9fd7ce; overflow: hidden; background: #0b141d; }
+  .road-exit { position: absolute; transform: translate(-50%, -50%); padding: 0; width: 38px; height: 38px;
+    border-radius: 50%; border: 2px solid #ccfff4; background: #126457; color: white; font-size: 23px; box-shadow: 0 2px 10px #000c; }
+  .road-exit:hover, .road-exit:focus-visible { background: #168975; z-index: 1; }
+  #aerial-north { position: absolute; top: 12px; right: 14px; color: #d9e8ee; font-weight: bold; pointer-events: none; }
+  @media (max-width: 680px) {
+    #layout { flex-direction: column; }
+    #main { order: -1; min-height: 0; }
+    #side { width: auto; max-height: 36%; border-right: 0; border-top: 1px solid #263044; }
+    .road-exit { width: 30px; height: 30px; font-size: 18px; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -36,13 +57,15 @@
     <div id="tabs" hidden><button id="tab-source">Source</button><button id="tab-pieces">Pieces</button></div>
 
     <section id="sec-source" hidden>
+      <button id="aerial-open" disabled>Explore roads</button>
       <canvas id="map" width="264" height="264" title="Point density of the source (from its chunk index). Click to load a batch there."></canvas>
       <div class="row"><label>size (m) <input id="size" type="number" min="1" step="10" value="100"></label>
         <label>max points <input id="maxpts" type="number" min="1000" step="100000" value="1000000"></label></div>
       <div class="row"><label>PDAL <select id="preset"></select></label></div>
       <div id="nav"><button id="here" disabled title="Load a square of this size around the marker">load at marker</button>
         <button id="rand" title="A random crop, reproducible by its number">random crop</button>
-        <button id="tprev" title="Previous tile that holds points">&#9664; tile</button><button id="tnext" title="Next tile that holds points">tile &#9654;</button></div>
+        <button id="tprev" title="Previous tile that holds points">&#9664; tile</button><button id="tnext" title="Next tile that holds points">tile &#9654;</button>
+        <button id="road-next" disabled title="Use segment-lidar to detect road in this tile and load the best connected neighbour">next tile along road</button></div>
       <div class="row"><a id="save" href="#" download hidden title="Build this batch again and save it as a .laz file">save this batch as .laz</a></div>
     </section>
 
@@ -61,7 +84,18 @@
       The viewer runs in its embed mode (top bar and tool dock hidden, measurement panel kept), the only mode in which it accepts a file from its parent.
       Link to a piece directly with <code>/?piece=p01</code>; the full interface, where you drop a file yourself, is at <a href="/viewer.html" target="_blank" rel="noopener">/viewer.html</a>.</div>
   </div>
-  <div id="main"><iframe id="frame" title="OpenLiDARViewer" allow="fullscreen"></iframe></div>
+  <div id="main">
+    <iframe id="frame" title="OpenLiDARViewer" allow="fullscreen"></iframe>
+    <section id="aerial" aria-label="Aerial road navigation" hidden>
+      <div class="aerial-bar">
+        <button id="aerial-close">Back to 3D</button>
+        <strong id="aerial-title" tabindex="-1">Aerial view</strong>
+        <span class="road-key">Detected road</span>
+        <span id="aerial-status" role="status"></span>
+      </div>
+      <div id="aerial-stage"><div id="aerial-map"></div></div>
+    </section>
+  </div>
 </div>
 <script>
 "use strict";
@@ -69,7 +103,8 @@
 var MAX_EMBED_BYTES = 256 * 1024 * 1024;     /* the viewer's cap on a load-file message */
 var BUDGET_POINTS = 3000000;                 /* the viewer's stated load budget on a capable desktop */
 var manifest = null, pieces = [], current = null, token = 0;
-var source = null, overview = null, centre = null, lastWindow = null, tileNo = 0, tileCount = null, randNo = 0, mapImage = null;
+var source = null, overview = null, centre = null, lastWindow = null, tileNo = 0, tileCount = null, activeTile = null, roadPrevious = null, tileStride = "", roadBusy = false, randNo = 0, mapImage = null;
+var loadedTileQuery = null, aerialOpen = false, aerialMoving = false, aerialRequest = 0, batchLoading = false;
 function el(id) { return document.getElementById(id); }
 function setMsg(t, err) { var m = el("msg"); m.textContent = t || ""; m.className = err ? "error" : ""; }
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(2) + " M pts" : (n / 1e3).toFixed(0) + " k pts"; }
@@ -127,6 +162,7 @@ function renderPieces() {
 
 /* Open a piece: load a fresh viewer in the frame, wait for its `ready` message, then post the file bytes (transferred, not copied). */
 async function openPiece(id) {
+  batchLoading = false;
   var p = pieces.find(function (x) { return x.id === id; });
   var my = ++token;
   if (!p) { setMsg("Unknown piece '" + id + "'. Available: " + (pieces.map(function (x) { return x.id; }).join(", ") || "none"), true); return; }
@@ -231,6 +267,7 @@ function applyParams(p) {                                                       
     sel.value = v;
   }
   if (p.get("tile") !== null) tileNo = Number(p.get("tile")) || 0;
+  if (p.get("stride") !== null) tileStride = p.get("stride");
   if (p.get("random") !== null) randNo = (Number(p.get("random")) || 0) + 1;
   if (p.get("center")) { var c = p.get("center").split(",").map(Number); if (c.length === 2 && isFinite(c[0]) && isFinite(c[1])) centre = c; }
 }
@@ -238,6 +275,8 @@ function applyParams(p) {                                                       
 /* Returns "ok", "empty" (only with skipEmpty: the server found no points in a tile the index listed), "error" or "stale". */
 async function openBatch(qs, skipEmpty) {
   var my = ++token;
+  batchLoading = true;
+  updateButtons();
   setMsg("Building the batch ...");
   var t0 = performance.now();
   try {
@@ -256,25 +295,47 @@ async function openBatch(qs, skipEmpty) {
     var win = (h("X-LL-Window") || "").split(",").map(Number);
     if (win.length === 4 && win.every(isFinite)) { lastWindow = win; centre = [(win[0] + win[2]) / 2, (win[1] + win[3]) / 2]; }
     if (h("X-LL-Tiles")) { tileCount = Number(h("X-LL-Tiles")); tileNo = Number(h("X-LL-Tile")); } else { tileCount = null; }
+    activeTile = h("X-LL-Tiles") ? tileNo : null;
+    loadedTileQuery = activeTile === null ? null : new URLSearchParams(qs);
+    if (activeTile === null) { roadPrevious = null; tileStride = ""; closeAerial(); }
     window.history.replaceState(null, "", "/?" + qs);
     var s = new URLSearchParams(qs); s.set("download", "1"); s.delete("format");
     el("save").href = "/api/batch?" + s.toString(); el("save").hidden = false; el("save").setAttribute("download", name);
     updateButtons(); drawMap();
     setMsg("Handing " + fmt(nPts) + " to the viewer ...");
-    var ok = await handOver(buf, name, my);
+    var viewer = handOver(buf, name, my);
+    if (aerialOpen) {
+      viewer.then(function (ready) {
+        if (ready && my === token) setMsg(fmt(nPts) + " handed to the viewer");
+      }).catch(function (error) {
+        if (my === token) setMsg("Could not open the 3D viewer: " + error.message, true);
+      });
+      await loadAerial();
+      return my === token ? "ok" : "stale";
+    }
+    var ok = await viewer;
     var presets = h("X-LL-Presets");
     if (ok) setMsg(fmt(nPts) + " handed to the viewer" + (nWin > nPts ? (presets ? " (the window holds " + fmt(nWin) + "; the PDAL filters and the budget thinned it)" : " (a random subset of the " + fmt(nWin) + " in the window)") : "") + " · built in " + secs + " s · " + (bytes / 1e6).toFixed(1) + " MB"
                    + (presets ? " · PDAL " + presets : "") + " · " + ((performance.now() - t0) / 1000).toFixed(1) + " s in all");
     return ok ? "ok" : "stale";
   } catch (e) { if (my === token) setMsg("No batch: " + e.message, true); return "error"; }
+  finally {
+    if (my === token) { batchLoading = false; updateButtons(); }
+  }
 }
 
 /* Tile k of the grid. The index only says which tiles may hold points, so one can turn out empty: step on in the same direction. */
-async function openTile(k, dir) {
+async function openTile(k, dir, fromRoad, fromTile) {
+  if (!fromRoad) roadPrevious = null;
   for (var tries = 0; tries < 40; tries++) {
     tileNo = k;
-    var r = await openBatch(common({ tile: String(k) }).toString(), true);
-    if (r !== "empty") return;
+    var params = common({ tile: String(k) });
+    if (tileStride) params.set("stride", tileStride);
+    var r = await openBatch(params.toString(), true);
+    if (r !== "empty") {
+      if (r === "ok") roadPrevious = fromRoad ? fromTile : null;
+      return r;
+    }
     k += dir;
     if (k < 0) { setMsg("No earlier tile holds points.", true); return; }
     setMsg("Tile " + (k - dir) + " holds no points; trying tile " + k + " ...");
@@ -283,12 +344,141 @@ async function openTile(k, dir) {
 }
 
 function updateButtons() {
-  el("here").disabled = !centre;
-  el("tprev").disabled = tileCount === null ? false : tileNo <= 0;
-  el("tnext").disabled = tileCount === null ? false : tileNo >= tileCount - 1;
+  el("here").disabled = !centre || roadBusy;
+  el("rand").disabled = roadBusy;
+  el("tprev").disabled = roadBusy || (tileCount === null ? false : tileNo <= 0);
+  el("tnext").disabled = roadBusy || (tileCount === null ? false : tileNo >= tileCount - 1);
+  el("road-next").disabled = activeTile === null || roadBusy || aerialOpen || batchLoading;
+  el("aerial-open").disabled = !loadedTileQuery || roadBusy || aerialMoving || aerialOpen || batchLoading;
+  el("here").disabled ||= aerialOpen;
+  el("rand").disabled ||= aerialOpen;
+  el("tprev").disabled ||= aerialOpen;
+  el("tnext").disabled ||= aerialOpen;
+}
+
+async function followRoad() {
+  if (activeTile === null) return;
+  var from = activeTile, params = new URLSearchParams({ tile: String(from), size: String(Number(el("size").value) || 100) });
+  if (tileStride) params.set("stride", tileStride);
+  if (roadPrevious !== null) params.set("previous", String(roadPrevious));
+  roadBusy = true; updateButtons();
+  setMsg("Detecting the road and checking neighbouring tiles with segment-lidar ...");
+  try {
+    var response = await fetch("/api/road-next?" + params.toString(), { cache: "no-store" });
+    var result = await response.json();
+    if (!response.ok) throw new Error(result.error || ("HTTP " + response.status));
+    if (result.tile === null) throw new Error(result.reason || "No connected road in a neighbouring tile.");
+    setMsg("Road continues " + result.direction + " into tile " + result.tile + "; loading ...");
+    var opened = await openTile(result.tile, 1, true, from);
+    if (opened === "ok") setMsg("Following the road: tile " + result.tile + " (" + result.direction + "). Press again to continue.");
+  } catch (e) {
+    setMsg("Could not follow the road: " + e.message, true);
+  } finally { roadBusy = false; updateButtons(); }
+}
+
+function closeAerial() {
+  aerialOpen = false;
+  aerialRequest++;
+  el("aerial").hidden = true;
+  updateButtons();
+}
+
+function renderAerial(data) {
+  var map = el("aerial-map");
+  var [x0, y0, x1, y1] = data.bounds;
+  var x = function (world) { return (world - x0) / (x1 - x0); };
+  var y = function (world) { return (y1 - world) / (y1 - y0); };
+  var place = function (parent, bytes, bounds, border) {
+    var img = document.createElement("img");
+    img.alt = "";
+    img.src = "data:image/jpeg;base64," + bytes;
+    var factor = border ? 66 : 100, inset = border ? 17 : 0;
+    img.style.left = (inset + factor * x(bounds[0])) + "%";
+    img.style.top = (inset + factor * y(bounds[3])) + "%";
+    img.style.width = (factor * (x(bounds[2]) - x(bounds[0]))) + "%";
+    img.style.height = (factor * (y(bounds[1]) - y(bounds[3]))) + "%";
+    if (border) img.className = "neighbor-preview";
+    parent.appendChild(img);
+  };
+
+  map.replaceChildren();
+  data.neighbors.forEach(function (neighbor) { place(map, neighbor.image, neighbor.bounds, true); });
+  var tile = document.createElement("div");
+  tile.className = "aerial-tile";
+  place(tile, data.image, data.image_bounds, false);
+  map.appendChild(tile);
+  var north = document.createElement("span");
+  north.id = "aerial-north";
+  north.textContent = "↑ N";
+  map.appendChild(north);
+
+  var arrows = { north: "↑", south: "↓", east: "→", west: "←" };
+  data.exits.forEach(function (exit) {
+    var button = document.createElement("button");
+    button.className = "road-exit";
+    button.textContent = arrows[exit.direction];
+    button.title = "Continue " + exit.direction + " to tile " + exit.tile;
+    button.setAttribute("aria-label", button.title);
+    button.style.left = (17 + 66 * x(exit.x)) + "%";
+    button.style.top = (17 + 66 * y(exit.y)) + "%";
+    button.onclick = function () { moveAerial(exit); };
+    map.appendChild(button);
+  });
+}
+
+async function loadAerial() {
+  if (!aerialOpen || !loadedTileQuery) return;
+  var request = ++aerialRequest;
+  var params = new URLSearchParams();
+  for (var key of ["tile", "size", "stride"]) {
+    if (loadedTileQuery.has(key)) params.set(key, loadedTileQuery.get(key));
+  }
+  el("aerial-title").textContent = "Tile " + params.get("tile");
+  el("aerial-status").textContent = "Finding roads and checking neighboring tiles…";
+  if (!aerialMoving) el("aerial-map").replaceChildren();
+  roadBusy = true;
+  updateButtons();
+  try {
+    var response = await fetch("/api/road-view?" + params);
+    var data = await response.json();
+    if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
+    if (request !== aerialRequest) return;
+    renderAerial(data);
+    if (aerialMoving) el("aerial-title").focus();
+    el("aerial-status").textContent = data.exits.length ? "Choose an arrow to continue" :
+      (data.road_points ? "No connected road exits" : "No road detected in this tile");
+  } catch (error) {
+    if (request === aerialRequest) {
+      el("aerial-map").replaceChildren();
+      el("aerial-status").textContent = error.message;
+    }
+  } finally {
+    roadBusy = false;
+    updateButtons();
+  }
+}
+
+async function moveAerial(exit) {
+  if (!loadedTileQuery || aerialMoving) return;
+  var query = new URLSearchParams(loadedTileQuery);
+  query.set("tile", String(exit.tile));
+  aerialMoving = true;
+  updateButtons();
+  var buttons = Array.from(el("aerial-map").querySelectorAll("button"));
+  buttons.forEach(function (button) { button.disabled = true; });
+  el("aerial-status").textContent = "Opening tile " + exit.tile + "…";
+  try {
+    var result = await openBatch(query.toString());
+    if (result === "error" && aerialOpen) el("aerial-status").textContent = el("msg").textContent;
+  } finally {
+    buttons.forEach(function (button) { button.disabled = false; });
+    aerialMoving = false;
+    updateButtons();
+  }
 }
 
 function showMode(m) {
+  if (m !== "source") closeAerial();
   el("sec-source").hidden = m !== "source"; el("sec-pieces").hidden = m !== "pieces";
   el("hint-source").hidden = m !== "source"; el("hint-pieces").hidden = m !== "pieces";
   el("tab-source").className = m === "source" ? "on" : ""; el("tab-pieces").className = m === "pieces" ? "on" : "";
@@ -302,15 +492,24 @@ el("reload").addEventListener("click", function () { loadManifest(); });
 el("tab-source").addEventListener("click", function () { showMode("source"); });
 el("tab-pieces").addEventListener("click", function () { showMode("pieces"); });
 el("map").addEventListener("click", function (ev) {
-  if (!overview) return;
+  if (!overview || roadBusy || aerialOpen) return;
   var cv = el("map"), r = cv.getBoundingClientRect(), b = overview.bounds;
   var x = b[0] + (ev.clientX - r.left) / r.width * (b[2] - b[0]), y = b[3] - (ev.clientY - r.top) / r.height * (b[3] - b[1]);
-  centre = [x, y]; drawMap(); openBatch(common({ center: x.toFixed(2) + "," + y.toFixed(2) }).toString());
+  roadPrevious = null; centre = [x, y]; drawMap(); openBatch(common({ center: x.toFixed(2) + "," + y.toFixed(2) }).toString());
 });
-el("here").addEventListener("click", function () { if (centre) openBatch(common({ center: centre[0].toFixed(2) + "," + centre[1].toFixed(2) }).toString()); });
-el("rand").addEventListener("click", function () { var k = randNo++; openBatch(common({ random: String(k), seed: "0" }).toString()); });
+el("here").addEventListener("click", function () { if (centre) { roadPrevious = null; openBatch(common({ center: centre[0].toFixed(2) + "," + centre[1].toFixed(2) }).toString()); } });
+el("rand").addEventListener("click", function () { roadPrevious = null; var k = randNo++; openBatch(common({ random: String(k), seed: "0" }).toString()); });
 el("tprev").addEventListener("click", function () { openTile(tileCount === null ? 0 : Math.max(0, tileNo - 1), tileCount === null ? 1 : -1); });
 el("tnext").addEventListener("click", function () { openTile(tileCount === null ? 0 : tileNo + 1, 1); });
+el("road-next").addEventListener("click", followRoad);
+el("aerial-close").addEventListener("click", closeAerial);
+el("aerial-open").addEventListener("click", function () {
+  if (!loadedTileQuery) return;
+  aerialOpen = true;
+  el("aerial").hidden = false;
+  updateButtons();
+  loadAerial();
+});
 
 (async function init() {
   var params = new URLSearchParams(window.location.search);
