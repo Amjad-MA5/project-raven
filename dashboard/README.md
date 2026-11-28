@@ -30,6 +30,7 @@ Dashed squares are areas still being segmented; until one is ready, it shows wha
 
 ## How it works
 
+- On an Ampere or newer GPU (such as an L4), the vision encoder runs with FlashAttention-2; the status line says so. On older GPUs (such as a T4) or without the `flash-attn` package, it uses PyTorch's SDPA. The other parts of SAM 3 always use SDPA, because their masks came out wrong with FlashAttention-2 (Transformers 5.24.1). On the L4, both take about 0.26 s per chip.
 - The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 5, 10, 20 or 40 cm/px. **auto** picks the level from the size of the view (zoomed right out, 40 cm/px); fix it with the **detail** menu.
 - SAM 3 gets the text prompt `road`. The score of a pixel is that of the best road mask covering it.
 - Only the central 756 × 756 pixels of each mask are kept (38, 76, 152 or 305 m). These squares tile the raster without overlap; the surrounding margin gives the model context.

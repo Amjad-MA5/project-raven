@@ -39,6 +39,7 @@ pytorch-gpu = ">=2.8"
 
 [feature.sam3.dependencies]
 torchvision = ">=0.21,<1"
+flash-attn = ">=2.8.3,<3"       # used on Ampere and newer GPUs (L4); older ones (T4) fall back to PyTorch's SDPA
 
 [feature.sam3.pypi-dependencies]
 transformers = ">=5.0,<6"

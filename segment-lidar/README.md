@@ -33,6 +33,10 @@ Inference runs locally after the model files are downloaded.
 ## Installation
 
 Use Python 3.10 or newer. A CUDA GPU is recommended for SAM 3 inference.
+On a CUDA GPU, inference runs in half precision (fp16 autocast). On an Ampere or
+newer GPU, prompted segmentation also uses FlashAttention-2 for the vision
+encoder if the optional `flash-attn` package is installed; otherwise it uses
+PyTorch's SDPA.
 Install this checkout and its SAM 3 dependencies from the repository root:
 
 ```bash

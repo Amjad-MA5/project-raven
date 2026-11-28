@@ -6,6 +6,10 @@ a ``uint8`` image where a pixel holds the score (in percent) of the best road
 mask covering it, and 0 where no mask with at least ``floor`` covers it.
 
 torch and transformers are imported in ``load`` only: the map works without them.
+
+FlashAttention-2 is used when it can be (the ``flash-attn`` package and an Ampere
+or newer GPU, e.g. an L4), for the vision encoder only: with Transformers 5.24 the
+masks come out wrong if the DETR or mask decoder parts use it too.
 """
 from __future__ import annotations
 
@@ -13,6 +17,20 @@ import numpy as np
 
 MODEL_ID = "facebook/sam3"
 PROMPT = "road"
+
+
+def use_flash_attention(model, device: str) -> bool:
+    """Switch the vision encoder to FlashAttention-2 if possible; otherwise PyTorch's SDPA stays."""
+    import torch
+
+    if not device.startswith("cuda") or torch.cuda.get_device_capability(device)[0] < 8:
+        return False                                      # CPU, or older than Ampere (e.g. a T4)
+    try:
+        import flash_attn  # noqa: F401
+    except ImportError:                                   # not installed, or built for another PyTorch
+        return False
+    model.vision_encoder.set_attn_implementation("flash_attention_2")
+    return model.vision_encoder.config._attn_implementation == "flash_attention_2"
 
 
 class Sam3Road:
@@ -39,12 +57,13 @@ class Sam3Road:
         self.device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
         self._torch, self._processor = torch, processor
         self._model = model.to(self.device).eval()
+        flash = use_flash_attention(self._model, self.device)
         tokens = processor(text=PROMPT, return_tensors="pt").to(self.device)
         with torch.inference_mode(), self._autocast():           # the prompt never changes: encode it once
             self._text = self._model.get_text_features(**tokens, return_dict=True)
         self._attention = tokens["attention_mask"]
         name = torch.cuda.get_device_name() if self.device.startswith("cuda") else "CPU (slow)"
-        return f"SAM 3 on {name}"
+        return f"SAM 3 on {name}" + (" with FlashAttention-2" if flash else "")
 
     def _autocast(self):
         cuda = self.device.startswith("cuda")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import os
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +63,40 @@ def _labels_from_masks(masks: np.ndarray, shape: tuple[int, int], scores=None) -
     for index in np.argsort(scores, kind="stable"):
         labels[masks[index].astype(bool)] = int(index) + 1
     return labels
+
+
+def _half_precision(device):
+    """Half-precision (fp16) autocast on a CUDA device; no change on a CPU."""
+    if not str(device).startswith("cuda"):
+        return nullcontext()
+    import torch
+
+    return torch.autocast("cuda", dtype=torch.float16)
+
+
+def _full_precision_outputs(module, args, output):
+    """Forward hook: the mask pipeline's NMS fails on fp16 scores next to fp32 boxes."""
+    for key in ("pred_masks", "iou_scores"):
+        output[key] = output[key].float()
+    return output
+
+
+def _use_flash_attention(model, device: str) -> None:
+    """Switch SAM 3's vision encoder to FlashAttention-2 if possible; otherwise SDPA stays.
+
+    Needs the `flash-attn` package and an Ampere or newer GPU. The other parts keep
+    SDPA: with Transformers 5.24 their masks come out wrong under FlashAttention-2.
+    """
+    import torch
+
+    encoder = getattr(model, "vision_encoder", None)
+    if encoder is None or not str(device).startswith("cuda") or torch.cuda.get_device_capability(device)[0] < 8:
+        return
+    try:
+        import flash_attn  # noqa: F401
+    except ImportError:
+        return
+    encoder.set_attn_implementation("flash_attention_2")
 
 
 def _prompt_inputs(text, boxes, box_labels) -> dict:
@@ -189,15 +224,18 @@ class SamLidar:
                         "accept the terms, and use a token from the approved account."
                     ) from None
                 raise
+            if hasattr(generator, "model"):
+                generator.model.register_forward_hook(_full_precision_outputs)
             self._model = generator
             self._model_mode = "automatic"
-        result = self._model(
-            Image.fromarray(image),
-            points_per_crop=options.points_per_crop,
-            points_per_batch=options.points_per_batch,
-            pred_iou_thresh=options.pred_iou_thresh,
-            stability_score_thresh=options.stability_score_thresh,
-        )
+        with _half_precision(getattr(self._model, "device", "cpu")):
+            result = self._model(
+                Image.fromarray(image),
+                points_per_crop=options.points_per_crop,
+                points_per_batch=options.points_per_batch,
+                pred_iou_thresh=options.pred_iou_thresh,
+                stability_score_thresh=options.stability_score_thresh,
+            )
         masks = []
         for mask in result["masks"]:
             if hasattr(mask, "detach"):
@@ -335,14 +373,20 @@ class SamLidar:
                 raise
             device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
             model = model.to(device).eval()
+            _use_flash_attention(model, device)
             self._model = (model, processor)
             self._model_mode = "prompted"
         model, processor = self._model
         kwargs = {"images": Image.fromarray(image), "return_tensors": "pt"}
         kwargs.update(prompt_inputs)
         inputs = processor(**kwargs).to(model.device)
-        with torch.inference_mode():
+        with torch.inference_mode(), _half_precision(model.device):
             output = model(**inputs)
+        # Post-processing works in full precision.
+        for key in ("pred_masks", "pred_boxes", "pred_logits", "presence_logits"):
+            value = getattr(output, key, None)
+            if value is not None:
+                setattr(output, key, value.float())
         result = processor.post_process_instance_segmentation(
             output,
             threshold=self.text_prompt.score_threshold,
