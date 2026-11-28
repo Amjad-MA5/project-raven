@@ -49,3 +49,21 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 ```bash
 pixi run test-dash                    # synthetic GeoTIFF and a stand-in segmenter: no GPU, no network, no partner data
 ```
+
+## TIFF bounding-box annotator
+
+From the annotator worktree, run `pixi run annotate /absolute/path/to/image.tif` and open
+`http://127.0.0.1:8098`. Forward port 8098 when working remotely. Use `--port` to choose another port.
+The editor reads the same 8-bit TIFF windows as the dashboard. Labeling works in the default Pixi environment.
+For the live road overlay, run `pixi run -e sam3 annotate /absolute/path/to/image.tif` with the model available.
+
+In **Label** mode, click an object to center a box on it. Drag a corner or edge handle to resize the box.
+The next click uses the last resized dimensions. Click a box to select it, drag its body to move it, or press
+**Delete** to remove it. Scroll to zoom, click the overview to jump, or switch to **Navigate** to drag the map.
+
+Completed edits autosave to the JSON file printed at startup, under the Git-ignored `dashboard/labels/` directory.
+Use `--labels-dir /path/to/labels` to choose a different directory. Reopen the same TIFF with the same labels
+directory to resume. The image key includes the resolved TIFF path, size, and modification time.
+Each box has a stable ID and integer `x`, `y`, `width`, and `height` in original raster pixels,
+measured from the top-left. Right and bottom bounds are exclusive. If a save fails, keep the tab open,
+address the reported error, and click **Retry**.

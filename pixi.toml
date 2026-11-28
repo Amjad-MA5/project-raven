@@ -83,3 +83,7 @@ description = "viz ingestion tool (pixi run viz list)"
 [tasks.browsers]
 cmd = "playwright install chromium"
 description = "download Chromium for Playwright (once; system libraries are not installed by this)"
+
+[tasks.annotate]
+cmd = "python -m raven_dashboard.annotate"
+description = "Label bounding boxes on a local TIFF (port 8098)"

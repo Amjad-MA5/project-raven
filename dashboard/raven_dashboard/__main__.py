@@ -9,6 +9,7 @@ import rasterio
 from tif_loader import TifSource
 
 from .analyzer import Analyzer
+from .annotations import AnnotationStore
 from .detector import Sam3Road
 from .grid import Coverage
 from .server import Tiles, make_server
@@ -18,11 +19,15 @@ K158 = (Path(__file__).resolve().parents[2]
         / "data/hackathon-2026/challenges/eyes-in-the-sky/orthophotos/K158_2026-11-05.tif")
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="dashboard",
-                                     description="Navigate a GeoTIFF in the browser while SAM 3 segments the road.")
+def main(argv=None, *, annotate=False) -> int:
+    name = "annotate" if annotate else "dashboard"
+    parser = argparse.ArgumentParser(prog=name, description="Label bounding boxes on a GeoTIFF." if annotate
+                                     else "Navigate a GeoTIFF in the browser while SAM 3 segments the road.")
     parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the K158 orthophoto in data/)")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--port", type=int, default=8098 if annotate else DEFAULT_PORT)
+    if annotate:
+        parser.add_argument("--labels-dir", type=Path, default=Path(__file__).resolve().parents[1] / "labels",
+                            help="directory for per-image annotation JSON files (default: dashboard/labels)")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
@@ -32,12 +37,15 @@ def main(argv=None) -> int:
         coverage = Coverage.from_source(source)
         tiles = Tiles(source, coverage)
         analyzer = Analyzer(source, coverage, Sam3Road())
-        server = make_server(source, tiles, analyzer, args.port)
+        annotations = AnnotationStore(source, args.labels_dir) if annotate else None
+        server = make_server(source, tiles, analyzer, args.port, annotations=annotations)
+        if annotations:
+            print(f"labels: {annotations.path}", flush=True)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     analyzer.start()                              # loads SAM 3 in the background; the map is usable at once
-    print(f"dashboard: http://127.0.0.1:{args.port}/   (forward this port to open it remotely; Ctrl-C stops)",
+    print(f"{name}: http://127.0.0.1:{args.port}/   (forward this port to open it remotely; Ctrl-C stops)",
           flush=True)
     try:
         server.serve_forever()

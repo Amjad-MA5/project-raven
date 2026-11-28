@@ -33,6 +33,7 @@
   #zoom button { min-width: 38px; }
   @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: 55vh 45vh; } main { order: -1; } #mini { display: none; } aside { overflow: auto; } }
 </style>
+<!-- annotation assets -->
 </head>
 <body>
 <aside>
@@ -65,6 +66,7 @@
 const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
+let editor = null;
 let result = null, miniImage = null;
 
 // ---------------------------------------------------------------- settings kept in this browser
@@ -197,7 +199,7 @@ function drawMasks() {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = +$('#opacity').value; ctx.drawImage(layer, 0, 0); ctx.restore();
 }
 function drawPending() {
-  if (result?.mode !== 'detail') return;
+  if (result?.mode !== 'detail' || (editor && (!$('#show').checked || result.model.state === 'error'))) return;
   ctx.setLineDash([6, 6]); ctx.lineWidth = 1;
   for (const c of result.chips) {
     if (c.state === 'done') continue;
@@ -216,7 +218,7 @@ function frame() {
   if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
   ctx.imageSmoothingEnabled = view.scale > 0.5;
-  drawTiles(); drawMasks(); drawPending(); drawMini();
+  drawTiles(); drawMasks(); drawPending(); editor?.paint(); drawMini();
 }
 function drawMini() {
   if (!miniImage) return;
@@ -258,6 +260,11 @@ function banner(text) { $('#banner').hidden = !text; $('#banner').textContent = 
 function status() {
   const m = result.model, dot = document.createElement('span'); dot.className = 'dot ' + m.state;
   $('#model').replaceChildren(dot, document.createTextNode(m.message));
+  if (editor && m.state === 'error') {
+    $('#model').replaceChildren(dot, document.createTextNode('Road overlay unavailable'));
+    $('#model').title = m.message;
+    return banner('');
+  }
   if (m.state === 'error') return banner('SAM 3 is not available: the map works, nothing is segmented');
   if (result.error) return banner(result.error);
   if (result.mode === 'overview') return banner($('#level').value === 'auto'
@@ -293,16 +300,25 @@ function zoomBy(factor, sx = size().w / 2, sy = size().h / 2) {
 function fit() { view = { x: info.width / 2, y: info.height / 2, scale: fitScale() }; moved(); }
 let drag = null;
 const local = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-map.addEventListener('pointerdown', e => { map.focus(); drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging'); });
+map.addEventListener('pointerdown', e => {
+  if (!info) return;
+  map.focus();
+  if (editor?.labeling) return editor.pointerDown(e);
+  drag = { at: local(e) };
+  map.setPointerCapture(e.pointerId);
+  map.classList.add('dragging');
+});
 map.addEventListener('pointermove', e => {
   const [sx, sy] = local(e);
+  if (!info) return;
+  if (editor?.labeling) editor.pointerMove(e);
   if (drag) { view.x -= (sx - drag.at[0]) * view.scale; view.y -= (sy - drag.at[1]) * view.scale; drag.at = [sx, sy]; moved(); }
   showCoords(...toRaster(sx, sy));
 });
-map.addEventListener('pointerup', () => { drag = null; map.classList.remove('dragging'); });
-map.addEventListener('pointercancel', () => { drag = null; map.classList.remove('dragging'); });
+map.addEventListener('pointerup', e => { editor?.pointerEnd(e); drag = null; map.classList.remove('dragging'); });
+map.addEventListener('pointercancel', e => { editor?.pointerEnd(e, true); drag = null; map.classList.remove('dragging'); });
 map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0025), ...local(e)); }, { passive: false });
-map.addEventListener('dblclick', e => zoomBy(0.5, ...local(e)));
+map.addEventListener('dblclick', e => { if (!editor?.labeling) zoomBy(0.5, ...local(e)); });
 window.addEventListener('keydown', e => {
   if (!info || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -345,6 +361,7 @@ async function start() {
     miniImage.getContext('2d').drawImage(image, 0, 0, mini.width, mini.height); draw(); };
   mini.width = Math.round(info.width * k); mini.height = Math.round(info.height * k);
   image.src = '/overview.jpg';
+  if (window.createBoxEditor) editor = window.createBoxEditor({map, ctx, info, toScreen, toRaster, local, draw});
   if (!fromHash()) view = { x: info.width / 2, y: info.height / 2, scale: fitScale() };
   moved(); map.focus();
 }

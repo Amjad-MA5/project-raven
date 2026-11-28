@@ -29,6 +29,7 @@ import numpy as np
 from PIL import Image
 
 from . import grid
+from .annotations import AnnotationStore, Conflict
 from .detector import PROMPT
 
 PAGE = Path(__file__).with_name("web") / "index.html"
@@ -130,7 +131,7 @@ def source_info(source, tiles) -> dict:
             "prompt": PROMPT}
 
 
-def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServer:
+def make_server(source, tiles: Tiles, analyzer, port: int, *, annotations: AnnotationStore | None = None) -> ThreadingHTTPServer:
     info = json.dumps(source_info(source, tiles)).encode()
     overview = tiles.overview()
 
@@ -162,7 +163,16 @@ def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServe
             url = urlsplit(self.path)
             try:
                 if url.path == "/":
-                    return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                    page = PAGE.read_bytes()
+                    if annotations:
+                        page = page.replace(b"<!-- annotation assets -->", b'<link rel="stylesheet" href="/boxes.css"><script src="/boxes.js"></script>')
+                    return self._send(200, page, "text/html; charset=utf-8")
+                if annotations and url.path == "/api/annotations":
+                    return self._send(200, json.dumps(annotations.read()).encode(), "application/json")
+                if annotations and url.path in {"/boxes.js", "/boxes.css"}:
+                    asset = PAGE.parent / url.path[1:]
+                    mime = "text/javascript" if asset.suffix == ".js" else "text/css"
+                    return self._send(200, asset.read_bytes(), mime)
                 if url.path == "/api/info":
                     return self._send(200, info, "application/json")
                 if url.path == "/overview.jpg":
@@ -187,6 +197,28 @@ def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServe
             except Exception:                    # never send paths or stack frames to the client
                 traceback.print_exc()
                 return self._error(500, "internal error; see the server log")
+
+        def do_POST(self):
+            self.close_connection = True
+            if not annotations or self.path != "/api/annotations":
+                return self._error(404, "not found")
+            if not HOST.fullmatch(self.headers.get("Host", "")):
+                return self._error(403, "host not allowed")
+            if self.headers.get_content_type() != "application/json":
+                return self._error(415, "expected application/json")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 4096:
+                    return self._error(400, "invalid edit length")
+                annotations.apply(json.loads(self.rfile.read(length)))
+                return self._send(200, b'{}', "application/json")
+            except Conflict as exc:
+                return self._error(409, str(exc))
+            except (ValueError, RecursionError) as exc:
+                return self._error(400, str(exc))
+            except OSError:
+                traceback.print_exc()
+                return self._error(500, "Check the labels file and its directory on the server.")
 
         def log_message(self, fmt, *args):
             if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
