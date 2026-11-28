@@ -18,4 +18,4 @@
 .strip-tick:first-child { transform: none; }
 .strip-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.72rem; }
 .strip-legend li { display: flex; align-items: center; gap: 5px; }
-.strip-legend i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--hairline); }
+.strip-legend i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--ink-3); }

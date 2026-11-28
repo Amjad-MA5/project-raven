@@ -33,6 +33,25 @@ The app opens on a start page with the example contract loaded (`frontend/public
 Everything runs in the browser; no file leaves the computer. The header switches between light,
 dark and the system theme, and between German and English; both choices are remembered.
 
+### Site view and site bundle
+
+The **Site** tab shows the measured site on a map: hillshade or orthophoto per flight, the design
+outline and road axis, a cut/fill heatmap between two flights, the progress state of every square
+metre, and machines and stockpiles. Swipe compares two flights side by side. Tools measure
+distance, area and volume (raw and without machines and stockpiles); clicking the road strip or
+the axis opens a cross-section with every flight and the design levels. "Can we bill this?" checks
+the alignment of the flight pair against Raven's limits and shows the ± it adds to volumes. A row
+in the bill can be shown on the map, and a station range on the map can be shown in the bill.
+
+The tab reads a **site bundle**, a folder made by
+[`abhay_core/analysis/export_site_bundle.py`](abhay_core/analysis/export_site_bundle.py) from the
+analysis output and the orthophoto. The format (`site.json` plus float32 grids on one 1 m grid
+in EPSG:25832) is the contract in
+[`docs/superpowers/specs/2026-11-28-raven-site-view-design.md`](docs/superpowers/specs/2026-11-28-raven-site-view-design.md).
+Put the bundle in `frontend/public/local-site/` to have it load at start, or open the folder from
+the tab. That folder is git-ignored: the bundle is built from the hackathon data and is never
+committed.
+
 ### Processing is simulated for now
 
 The processing (aligning the flights, ground filtering, the detection model, measuring per

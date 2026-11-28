@@ -1853,8 +1853,8 @@ thead th.num {
 .site-totals { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .site-totals th, .site-totals td { padding: 4px 6px; border-bottom: 1px solid var(--hairline); text-align: left; }
 .site-totals .num { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
-.site-totals td.cut { color: #2e86c1; }
-.site-totals td.fill { color: #d64541; }
+.site-totals td.cut { color: var(--info); }
+.site-totals td.fill { color: var(--critical); }
 .site-measure, .site-range, .billcheck {
   border: 1px solid var(--hairline); border-radius: var(--radius); padding: 10px 12px; background: var(--surface);
 }

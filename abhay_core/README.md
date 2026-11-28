@@ -206,6 +206,7 @@ Every script takes the partner data path as an argument and writes to `analysis/
 | 9 | `make_yolo_dataset.py <backup dir>` | YOLO txt labels, balanced train list, `data.yaml` |
 | – | `try_pretrained.py`, `try_detr.py` | zero-shot tests of YOLOv8-OBB, Grounding DINO, DETR (section 5) |
 | – | `try_sam2_curve.py <ortho.tif> [--leg]` | SAM 2 road mask and curve radii (section 9) |
+| 10 | `export_site_bundle.py <out dir> <ortho.tif> <bundle dir>` | site bundle for the front end's Site tab: float32 grids, design, axis, ortho tiles, quantities (`--selftest` checks it) |
 
 Training: `yolo detect train data=analysis/out/yolo/data.yaml model=yolo11n.pt imgsz=640 batch=8 device=cpu fliplr=0.5 flipud=0.5`.
 The Label Studio scripts read the API token from `tools/labelstudio/.k158_admin` (line 3), which is never committed.
