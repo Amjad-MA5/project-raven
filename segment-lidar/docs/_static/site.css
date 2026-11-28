@@ -1,0 +1,47 @@
+/* Project accents on the Read the Docs layout. */
+.wy-side-nav-search,
+.wy-nav-top {
+  background: #12566a;
+}
+
+.wy-nav-side {
+  background: #173140;
+}
+
+.wy-menu-vertical a:hover,
+.wy-menu-vertical a:focus {
+  background: #275263;
+}
+
+.wy-menu-vertical li.current > a,
+.wy-menu-vertical li.toctree-l1.current > a {
+  border-right-color: #24a6a0;
+}
+
+.wy-nav-content {
+  max-width: 1050px;
+}
+
+.rst-content h1,
+.rst-content h2,
+.rst-content h3 {
+  color: #173140;
+}
+
+.rst-content a {
+  color: #096f83;
+}
+
+.rst-content a:hover,
+.rst-content a:focus {
+  color: #075364;
+}
+
+.rst-content pre,
+.rst-content .highlight {
+  border-radius: 5px;
+}
+
+.rst-content table.docutils {
+  width: 100%;
+}

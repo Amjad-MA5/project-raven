@@ -5,8 +5,8 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 [`AGENT.md`](AGENT.md); the design and contracts of the tools live in [`laz-loader/README.md`](laz-loader/README.md). This file is the hands-on tutorial.
 
 > **Data terms:** the partner data is for the hackathon and non-commercial research. Do **not** commit or publish the raw files or anything
-> derived from them (screenshots of the pointcloud included), and do not upload them to hosted viewers. `data/`, `laz-loader/.cache/` and
-> `laz-loader/out/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
+> derived from them (screenshots of the pointcloud included), and do not upload them to hosted viewers. `data/`, `laz-loader/.cache/`,
+> `laz-loader/out/` and `segment-lidar/trial-results/` are git-ignored; a batch lives in memory unless you ask for a file; servers bind to `127.0.0.1` and refuse anything else
 > unless you pass `--allow-remote`.
 
 ## What is in this repo
@@ -15,6 +15,7 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 |---|---|
 | `laz-loader/` | **The tools.** Load small batches from a giant `.laz`, hand them to PyTorch, PDAL and a browser viewer, or split a `.laz` into pieces. Python library `laz_loader` and the command `pixi run ll …`. Docs: `laz-loader/README.md`; reports and raw measurements: `laz-loader/docs/`; tests: `laz-loader/tests/`; PyTorch example: `laz-loader/examples/torch_pointnet.py` |
 | `snap/` | SNAP segmentation GUI in the browser, fed by laz-loader tiles (its own pixi workspace; see `snap/README.md`) |
+| `segment-lidar/` | Python package for projecting LiDAR into images and segmenting objects with SAM 3, with a local browser GUI for tile selection, prompts, mask review, and LAZ export. It has its own `pyproject.toml`, tests, and setup instructions in [`segment-lidar/README.md`](segment-lidar/README.md). |
 | `utonia/`, `vlm-eval/` | Experiments on pieces: Utonia features and candidate segments; vision-model marking and road-edge tracing |
 | `AGENT.md` | Context for people and AI agents: problem, dataset facts, open questions, learnings |
 | `pixi.toml`, `pixi.lock` | The Python environment for everything here (conda-forge, every package pinned): `pixi install`. A second, optional environment `torch` holds PyTorch |

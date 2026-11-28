@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>segment-lidar · SAM 3 workspace</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <header class="brand">
+        <div class="brand-mark">SL</div>
+        <div><h1>segment-lidar</h1><p>SAM 3 point-cloud workspace</p></div>
+      </header>
+      <div id="banner" class="banner" hidden></div>
+      <div id="loading" class="notice">Connecting to the local segmentation server…</div>
+
+      <section class="panel">
+        <div class="section-heading"><h2>Source tiles</h2><span id="source-name" class="muted">—</span></div>
+        <canvas id="tile-map" width="340" height="145" aria-label="Tile map"></canvas>
+        <div class="field-row">
+          <label>tile size <span><input id="tile-size" type="number" min="5" max="500" step="5" value="60"> m</span></label>
+          <label>stride <span><input id="tile-stride" type="number" min="1" max="500" step="5" value="50"> m</span></label>
+        </div>
+        <button id="refresh-tiles" class="button secondary">Update tile grid</button>
+        <label class="select-label" for="tile-select">Selected tile</label>
+        <select id="tile-select" disabled><option>Loading tiles…</option></select>
+        <button id="load-tile" class="button primary" disabled>Load tile</button>
+        <div id="tile-info" class="muted small">Choose a tile on the map or in the list.</div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading"><h2>Prompt</h2><span id="session-state" class="pill">no tile</span></div>
+        <label class="select-label" for="prompt">Text prompt</label>
+        <div class="prompt-row">
+          <input id="prompt" type="text" placeholder="bridge, tree, building…" autocomplete="off" spellcheck="false">
+          <button id="run" class="button accent" disabled>Run prompt</button>
+        </div>
+        <div class="hint">You can also draw one or more boxes on the image. Text and boxes can be combined.</div>
+        <div class="field-row thresholds">
+          <label>score <input id="score-threshold" type="number" min="0" max="1" step="0.05" value="0.5"></label>
+          <label>mask <input id="mask-threshold" type="number" min="0" max="1" step="0.05" value="0.5"></label>
+        </div>
+        <button id="run-auto" class="button secondary full-button" disabled>Segment everything</button>
+        <details class="auto-settings">
+          <summary>Automatic mask settings</summary>
+          <div class="field-row">
+            <label>points / crop <input id="points-per-crop" type="number" min="1" max="128" step="1" value="32"></label>
+            <label>points / batch <input id="points-per-batch" type="number" min="1" max="64" step="1" value="16"></label>
+          </div>
+          <div class="field-row thresholds">
+            <label>predicted IoU <input id="pred-iou" type="number" min="0" max="1" step="0.05" value="0.65"></label>
+            <label>stability <input id="stability" type="number" min="0" max="1" step="0.05" value="0.7"></label>
+          </div>
+        </details>
+        <div class="button-row">
+          <button id="clear-boxes" class="button secondary" disabled>Clear boxes</button>
+          <button id="toggle-overlay" class="button secondary" disabled>Show masks</button>
+        </div>
+      </section>
+
+      <section class="panel results-panel">
+        <div class="section-heading"><h2>Results</h2><span id="mask-count" class="muted">—</span></div>
+        <div id="result-summary" class="muted small">Run a prompt to see masks and point counts.</div>
+        <ul id="mask-list" class="mask-list"></ul>
+        <div id="downloads" class="downloads"></div>
+      </section>
+
+      <details class="panel console-panel">
+        <summary>Run log</summary>
+        <pre id="console"></pre>
+      </details>
+      <footer>Local browser app · model and point data stay on this machine</footer>
+    </aside>
+
+    <main id="workspace">
+      <div class="toolbar">
+        <div><strong id="view-title">Top view</strong><span id="view-subtitle">Load a tile to inspect its RGB projection.</span></div>
+        <div class="toolbar-meta"><span id="point-count">0 points</span><span id="raster-size">—</span></div>
+      </div>
+      <div id="canvas-wrap">
+        <canvas id="image-view" aria-label="Top-view image; drag to add a positive box prompt"></canvas>
+        <div id="empty-state"><div class="empty-icon">▧</div><strong>Choose a tile to begin</strong><span>The image preview is the same top view SAM 3 segments.</span></div>
+        <div id="busy" hidden><span class="spinner"></span><span id="busy-text">Preparing tile…</span></div>
+        <div class="canvas-help">Drag on the image to add a box prompt · hold Shift to pan is not needed in this 2D view</div>
+      </div>
+    </main>
+  </div>
+  <script src="/static/index.js"></script>
+</body>
+</html>
