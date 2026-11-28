@@ -1,0 +1,54 @@
+# Project Raven: the one Python environment for everything in this repository
+# (viz/ ingestion tool, direct-laz/, dataset download, tests, headless-browser checks).
+#   pixi install               create / update the environment (.pixi/, git-ignored; pixi.lock pins every package)
+#   pixi run test              all tests (synthetic files only)
+#   pixi run dl plan ...       python -m directlaz ...   (runs inside direct-laz/)
+#   pixi run viz add ...       python -m viz.ingest ...
+#   pixi run hf download ...   the Hugging Face command line
+#   pixi run browsers          fetch Playwright's Chromium once (cached in ~/.cache/ms-playwright)
+[workspace]
+name = "project-raven"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+version = "0.1.0"
+
+# viz/ and direct-laz/ are packages inside the repository: put them on the import path, so the tasks work from any directory
+[activation.env]
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/direct-laz"
+
+[dependencies]
+python = "3.13.*"
+numpy = ">=2.0"
+laspy = ">=2.5"             # reads and writes .laz
+lazrs-python = ">=0.8"      # the LAZ codec laspy uses
+pyproj = ">=3.6"            # CRS records of the .laz files
+rasterio = ">=1.4"          # orthophotos (.tif)
+huggingface_hub = ">=1.0"   # `hf` command line for the dataset
+pytest = ">=8"
+playwright-python = ">=1.50"  # headless Chromium checks (the Python bindings)
+pillow = ">=11"
+
+[tasks.test-viz]
+cmd = "python -m pytest tests -q -p no:cacheprovider"
+cwd = "."
+description = "viz/ tests (synthetic .laz; needs network once for the converter)"
+
+[tasks.test-dl]
+cmd = "python -m pytest direct-laz/tests -q -p no:cacheprovider"
+description = "direct-laz tests (synthetic .laz, no network)"
+
+[tasks.test]
+depends-on = ["test-viz", "test-dl"]
+description = "all tests"
+
+[tasks.dl]
+cmd = "python -m directlaz"
+description = "direct-laz command line (pixi run dl plan <src.laz>)"
+
+[tasks.viz]
+cmd = "python -m viz.ingest"
+description = "viz ingestion tool (pixi run viz list)"
+
+[tasks.browsers]
+cmd = "playwright install chromium"
+description = "download Chromium for Playwright (once; system libraries are not installed by this)"

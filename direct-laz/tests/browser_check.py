@@ -1,9 +1,9 @@
 """Headless-Chromium check of the launcher with the unmodified, pinned OpenLiDARViewer.
 
-Not collected by pytest (the browser lives in its own environment). Needs `playwright` + Chromium, pillow and numpy in the interpreter that runs
-this script, and the project environment (laspy) for --py. Uses a synthetic run only; no partner data is touched.
+Not collected by pytest (it drives a real browser). Run it in the pixi environment, which has playwright, pillow, numpy and laspy; Chromium is fetched
+once with `pixi run browsers`. Uses a synthetic run only; no partner data is touched.
 
-    /root/browser-venv/bin/python tests/browser_check.py --py /root/project-raven/.venv/bin/python [--shots DIR]
+    pixi run python direct-laz/tests/browser_check.py [--shots DIR] [--gl vulkan --require-gpu]
 
 Rendering: --gl swiftshader (default, software WebGL 2, works anywhere, slow) or --gl vulkan / --gl gl-egl (real GPU through ANGLE; the
 NVIDIA graphics libraries must be visible to the browser process, see the README). The WebGL renderer string is printed and
@@ -108,7 +108,7 @@ class Page:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--py", required=True, help="interpreter of the project environment (has laspy)")
+    ap.add_argument("--py", default=sys.executable, help="interpreter that builds the demo run and starts the server (needs laspy; default: this one)")
     ap.add_argument("--shots", default="shots", help="where to write the screenshots (synthetic data only)")
     ap.add_argument("--gl", choices=sorted(GL_SETS), default="swiftshader", help="WebGL back-end (default: software)")
     ap.add_argument("--require-gpu", action="store_true", help="fail if the browser ends up on the software renderer")

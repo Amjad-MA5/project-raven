@@ -18,25 +18,25 @@ It is the sibling of `viz/` (which converts a `.laz` into a Potree octree). Pick
 ## Quick start
 
 ```bash
-cd direct-laz                                     # the package is run from here:  python -m directlaz ...
-uv venv && uv pip install -r requirements.txt     # laspy[lazrs], numpy, pyproj (+ pytest for the tests)
+pixi install                                      # ONCE, in the repository: the environment (../pixi.toml; laspy, numpy, pyproj, ...)
 
-python -m directlaz viewer setup                  # ONCE, needs network: pinned Node + viewer build (about 1.5 minutes)
-python -m directlaz plan  /path/to/scene.laz      # density pass, prints the pieces; writes out/scene/plan.json
-python -m directlaz crop  /path/to/scene.laz --pieces 1     # top piece only (about 75 s for 108 M points)
-python -m directlaz verify                        # pieces == source, field by field
-python -m directlaz serve                         # then open http://127.0.0.1:8095/?piece=p01
+pixi run dl viewer setup                          # ONCE, needs network: pinned Node + viewer build (about 1.5 minutes)
+pixi run dl plan  /path/to/scene.laz              # density pass, prints the pieces; writes out/scene/plan.json
+pixi run dl crop  /path/to/scene.laz --pieces 1   # top piece only (about 75 s for 108 M points)
+pixi run dl verify                                # pieces == source, field by field
+pixi run dl serve                                 # then open http://127.0.0.1:8095/?piece=p01
 ```
 
+`pixi run dl ...` is `python -m directlaz ...` inside the project environment; it works from any directory of the repository and relative paths resolve against where you are.
 `--out` is optional on `verify`, `serve`, `list` and `status` when `out/` holds exactly one run. On a remote machine keep the server on
 loopback and forward the port: `ssh -L 8095:127.0.0.1:8095 <machine>`.
 
 One command does plan, crop and verify, and `--detach` runs the **whole** pipeline as one background job:
 
 ```bash
-python -m directlaz run /path/to/scene.laz --pieces all --detach     # prints a job name
-python -m directlaz status                                           # state of every job of the run
-python -m directlaz status run-20261127T234220 --lines 20            # tail of one job's log
+pixi run dl run /path/to/scene.laz --pieces all --detach     # prints a job name
+pixi run dl status                                           # state of every job of the run
+pixi run dl status run-20261127T234220 --lines 20            # tail of one job's log
 ```
 
 ## The steps in detail
@@ -116,7 +116,7 @@ In the browser (headless Chromium on the T4 through ANGLE/Vulkan) p01 opens in a
 ## Tests
 
 ```bash
-cd direct-laz && python -m pytest tests -q          # 397 tests, about 22 s, synthetic files only, no network
+pixi run test-dl                                    # 397 tests, about 25 s, synthetic files only, no network
 ```
 
 * planner: properties checked on 300 random histograms (budget, contiguity, minimality), ties, empty bins, all three sizing modes
@@ -126,11 +126,11 @@ cd direct-laz && python -m pytest tests -q          # 397 tests, about 22 s, syn
 * command line: the whole pipeline in a subprocess, exit codes, `--detach` success and failure
 * **mutation check:** 13 deliberate one-line breaks of the code (band edge side, inclusive bound, `--force` ignored, checksum always true, band check off, `unverified` shown as pass, budget off by one, `..` allowed, containment off, Host check off, every `.laz` served, CORS added, public bind allowed) are each caught by a failing test. Two survived at first (inclusive bound, `..` allowed); tests were added for them.
 
-Browser check (own environment: `playwright`, Chromium, pillow, numpy; synthetic data only):
+Browser check (the pixi environment has `playwright-python`, pillow and numpy; Chromium is fetched once with `pixi run browsers`; synthetic data only):
 
 ```bash
-/root/browser-venv/bin/python tests/browser_check.py --py <project python> [--gl vulkan --require-gpu]     # 16 checks, 17 with --require-gpu
-/root/browser-venv/bin/python tests/shoot_piece.py --base http://127.0.0.1:8095 --piece p01 --out p01.png   # screenshot + frame rate of a running server
+pixi run python direct-laz/tests/browser_check.py [--gl vulkan --require-gpu]     # 16 checks, 17 with --require-gpu
+pixi run python direct-laz/tests/shoot_piece.py --base http://127.0.0.1:8095 --piece p01 --out p01.png   # screenshot + frame rate of a running server
 ```
 
 It opens the launcher, checks the piece list, hands p01 and p02 to the viewer, requires the viewer itself to say `Opened p01.laz.`, checks that points are drawn
@@ -215,8 +215,8 @@ Host-header check, no CORS header, `..` segments refused, path containment (syml
 
 | symptom | cause / fix |
 |---|---|
-| `No module named directlaz` | run from `direct-laz/` |
-| `the viewer is not built yet` | `python -m directlaz viewer setup` |
+| `No module named directlaz` | run it through pixi (`pixi run dl ...`), which puts the package on the import path |
+| `the viewer is not built yet` | `pixi run dl viewer setup` |
 | launcher says `the viewer did not announce itself` | the viewer URL lacks `?embed=1`, or the build is missing; check `viewer status` |
 | `holds pieces from a different plan` | another plan lives in that `--out`; use a new `--out` or `--force` |
 | `the source file differs from the one that was planned` | the `.laz` changed after `plan`; plan again |

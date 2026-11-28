@@ -18,7 +18,8 @@ Turn drone flights over the county-road relocation **K158** into quantities a si
 | `tests/` | `pytest` suite (39 tests, ~22 s) and `browser_check.py` (headless-Chromium check, 20 checks) |
 | `scripts/` | The first hand-made version (`setup_potree.sh`, `repair_las_bbox.py`, `serve_range.py`). **Superseded by `viz/`**, kept until you delete it |
 | `AGENT.md` | Context for people and AI agents: problem, dataset facts, open questions, learnings |
-| `data/`, `.venv/` | Local dataset copy and Python environment (git-ignored) |
+| `pixi.toml`, `pixi.lock` | The one Python environment for everything here (conda-forge, every package pinned): `pixi install` |
+| `data/`, `.pixi/` | Local dataset copy and the environment `pixi install` creates (git-ignored) |
 
 ---
 
@@ -38,8 +39,8 @@ that lists whatever is registered.
 
 | Need | Detail |
 |---|---|
-| A Linux machine | Python 3.10+, `uv` (recommended), ~6 GB free disk for a 1 GB `.laz` (the tool checks before it starts) |
-| Python packages | `laspy[lazrs]` (reads `.laz`), `numpy`, `pyproj` (reads the CRS name; optional). `pytest` for the tests |
+| A Linux machine | [`pixi`](https://pixi.sh) (it installs Python and every package below; no other Python setup), ~6 GB free disk for a 1 GB `.laz` (the tool checks before it starts) |
+| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj` (CRS name), `rasterio`, `huggingface_hub`, `pytest`, `playwright-python`, `pillow` |
 | Dataset access | Your Hugging Face account approved for [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) (gated) |
 | Nothing else | The tool downloads the pinned PotreeConverter 2.1.2 (SHA-256 checked) and the viewer libraries by itself on the first `add` |
 
@@ -47,21 +48,20 @@ that lists whatever is registered.
 
 ```bash
 cd project-raven
-uv venv                                    # skip if .venv exists
-uv pip install --python .venv/bin/python huggingface_hub "laspy[lazrs]" numpy pyproj pytest
-.venv/bin/hf auth login                    # skip if a token is cached
+pixi install                               # once: creates .pixi/ from pixi.toml and pixi.lock; every command below runs inside it
+pixi run hf auth login                     # skip if a token is cached
 
 # repeat --include per pattern (huggingface_hub 2.5.0 reads extra patterns after one flag as filenames)
-.venv/bin/hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
+pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
   --include "challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz"
 ```
 
 ## 2. Ingest a `.laz` (once per file)
 
 ```bash
-.venv/bin/python -m viz.ingest add data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz \
+pixi run viz add data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz \
     --title "K158 2026-11-05" --verify --detach
-.venv/bin/python -m viz.ingest status k158           # newest job matching the id; ends with DONE or FAILED: <reason>
+pixi run viz status k158                    # newest job matching the id; ends with DONE or FAILED: <reason>
 ```
 
 `--detach` runs it in the background (the log is `jobs/<job>.log` in the store). What happens, with the timings measured on the 2-CPU Colab VM
@@ -86,7 +86,7 @@ Useful flags: `--id` (default: file name → `k158-2026-11-05`), `--force` (repl
 ## 3. Serve and open
 
 ```bash
-.venv/bin/python -m viz.ingest serve --port 8090      # loopback only; Ctrl-C to stop
+pixi run viz serve --port 8090               # loopback only; Ctrl-C to stop
 ```
 
 Forward the port (VS Code → **Ports** → **Forward a Port** → `8090`) and open **http://localhost:8090/**.
@@ -115,7 +115,7 @@ on a real GPU. The viewer is the Potree **1.8.0** bundled with PotreeConverter 2
 ## 5. Check a dataset: `verify`
 
 ```bash
-.venv/bin/python -m viz.ingest verify k158-2026-11-05      # ~3 min for K158; result is stored in the catalog
+pixi run viz verify k158-2026-11-05             # ~3 min for K158; result is stored in the catalog
 ```
 
 It decodes `octree.bin` and the source `.laz` and compares an order-independent checksum over every field of every point, with positions mapped onto
@@ -126,9 +126,9 @@ The CRS name is copied to the catalog but not into the octree. **Use the `.laz` 
 ## 6. Manage datasets
 
 ```bash
-.venv/bin/python -m viz.ingest list                       # id, points, size, CRS, verify status
-.venv/bin/python -m viz.ingest remove <id> --yes          # deletes the octree and the entry, never the source .laz
-.venv/bin/python -m viz.ingest info                       # store location, what is installed
+pixi run viz list                                # id, points, size, CRS, verify status
+pixi run viz remove <id> --yes                   # deletes the octree and the entry, never the source .laz
+pixi run viz info                                # store location, what is installed
 ```
 
 The store is `$VIZ_STORE` (default `/root/potree-store`) — **outside the repo**, and wiped when the Colab machine changes; re-run `add`.
@@ -165,7 +165,8 @@ Unpacked, this file would be a ~3.9 GB LAS (36 bytes per point), so stream it in
 # Tests
 
 ```bash
-.venv/bin/python -m pytest tests -q                       # 39 tests, ~22 s, synthetic .laz files, needs network once for the converter
+pixi run test-viz                                         # 39 tests, ~22 s, synthetic .laz files, needs network once for the converter
+pixi run test                                             # these plus the direct-laz tests (397, ~25 s)
 ```
 
 Covers: id rules, header scan and normalisation, why normalisation exists (the unnormalised converter output is measurably off), add + verify on

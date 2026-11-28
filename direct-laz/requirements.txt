@@ -1,9 +1,0 @@
-# direct-laz: Python side. The viewer needs no Python (see `python -m directlaz viewer setup`).
-# Versions in the comments are the ones the test suite and the real run used (Python 3.13).
-laspy[lazrs]>=2.5      # 2.7.0 with lazrs 0.8.2: reads and writes .laz in one streaming pass
-numpy>=2.0             # 2.5.5
-pyproj>=3.6            # 3.8.0: laspy uses it to read the CRS record (the CRS name goes into plan.json)
-
-# tests only
-pytest>=8              # 9.2.0
-# browser check only (own environment, see README): playwright, pillow, numpy

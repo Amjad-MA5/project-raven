@@ -25,7 +25,7 @@ log "converter ok: $(conv/PotreeConverter --help 2>&1 | sed -n 2p)"
 LAZ="$REPO/data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/$NAME.laz"
 if [ ! -f "$LAZ" ]; then
   log "downloading $NAME.laz (965 MB)"
-  "$REPO/.venv/bin/hf" download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir "$REPO/data/hackathon-2026" \
+  pixi run --manifest-path "$REPO/pixi.toml" hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir "$REPO/data/hackathon-2026" \
      --include "challenges/eyes-in-the-sky/pointclouds/$NAME.laz" > "$H/hf_download.log" 2>&1
 fi
 log "laz: $(stat -c %s "$LAZ") bytes"
@@ -34,7 +34,7 @@ FIXED="$H/work/$NAME.bbfix.laz"   # header bbox in the source is slightly too sm
 if [ ! -f "$FIXED" ]; then
   log "repairing LAZ header bbox (copy; original untouched)"
   mkdir -p "$H/work"
-  "$REPO/.venv/bin/python" "$REPO/scripts/repair_las_bbox.py" "$LAZ" "$FIXED.tmp" > "$H/repair.log" 2>&1 && mv "$FIXED.tmp" "$FIXED"
+  pixi run --manifest-path "$REPO/pixi.toml" python "$REPO/scripts/repair_las_bbox.py" "$LAZ" "$FIXED.tmp" > "$H/repair.log" 2>&1 && mv "$FIXED.tmp" "$FIXED"
 fi
 if [ ! -f "$H/site/pointclouds/$NAME/metadata.json" ]; then
   log "converting (2 CPUs; this is the slow step)"

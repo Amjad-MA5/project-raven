@@ -1,4 +1,4 @@
-.venv/
+.pixi/
 data/
 __pycache__/
 .env

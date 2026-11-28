@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Headless-Chromium check of viz/webapp/index.html. Needs `playwright` + Chromium (kept in a separate venv, not the project venv), plus pillow and numpy.
+"""Headless-Chromium check of viz/webapp/index.html. Run it in the pixi environment (playwright, pillow and numpy are in it; Chromium is fetched once with `pixi run browsers`).
 
-  /root/browser-venv/bin/python tests/browser_check.py --real http://127.0.0.1:8091 --id <dataset-id> \
+  pixi run python tests/browser_check.py --real http://127.0.0.1:8091 --id <dataset-id> \
         --multi http://127.0.0.1:8092 --multi-store /tmp/vizstore-smoke --extra-laz /tmp/Synth_Ok.laz --shots ./shots
 
 Exit code 0 only if every check passed. WebGL runs on SwiftShader (software), so this proves the page and data work, not GPU speed.
@@ -106,7 +106,7 @@ def main():
         logs = []; b, page = new_page(p, f"{a.multi}/", logs)
         wait_clouds(page, 1); s = page.evaluate(STATS)
         check("multi: a catalog with exactly one dataset opens it automatically", s["n"] == 1 and len(s["rows"]) == 1, "; ".join(s["rows"]))
-        subprocess.run([f"{a.repo}/.venv/bin/python", "-m", "viz.ingest", "--store", a.multi_store, "add", a.extra_laz, "--force"],
+        subprocess.run([sys.executable, "-m", "viz.ingest", "--store", a.multi_store, "add", a.extra_laz, "--force"],
                        cwd=a.repo, check=True, capture_output=True)
         page.click("#viz_reload"); page.wait_for_function("document.querySelectorAll('#viz_list li').length === 2", timeout=15000)
         s = page.evaluate(STATS)
@@ -122,7 +122,7 @@ def main():
         check("multi: no page errors", not errors(logs), "; ".join(f"{k}:{v}" for k, v in errors(logs)[:6])); b.close()
 
         # 4. an octree directory that is not in the catalog (removed from catalog.json, files still on disk) opens by URL
-        subprocess.run([f"{a.repo}/.venv/bin/python", "-c", "import json,sys; p=sys.argv[1]+'/catalog.json'; d=json.load(open(p)); d['datasets']=[x for x in d['datasets'] if x['id']!='synth-ok']; json.dump(d,open(p,'w'))", a.multi_store], check=True)
+        subprocess.run([sys.executable, "-c", "import json,sys; p=sys.argv[1]+'/catalog.json'; d=json.load(open(p)); d['datasets']=[x for x in d['datasets'] if x['id']!='synth-ok']; json.dump(d,open(p,'w'))", a.multi_store], check=True)
         logs = []; b, page = new_page(p, f"{a.multi}/?url=/data/datasets/synth-ok/metadata.json", logs)
         wait_clouds(page, 1); s = page.evaluate(STATS)
         check("an octree that is not in the catalog opens by ?url= and is labelled 'opened by URL'", s["n"] == 1 and any("opened by URL" in r for r in s["rows"]), "; ".join(s["rows"]))

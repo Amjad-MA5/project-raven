@@ -1,6 +1,6 @@
 """Open one piece of a running `directlaz serve` in headless Chromium, orbit the camera, report the viewer's frame rate and save a screenshot.
 
-    /root/browser-venv/bin/python tests/shoot_piece.py --base http://127.0.0.1:8095 --piece p01 --gl vulkan --out p01.png
+    pixi run python direct-laz/tests/shoot_piece.py --base http://127.0.0.1:8095 --piece p01 --gl vulkan --out p01.png
 
 Generic: works on any run. The screenshot shows the data, so keep it with the data (the output folder is git-ignored); do not commit it.
 """
