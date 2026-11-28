@@ -15,17 +15,17 @@ from .grid import Coverage
 from .server import Tiles, make_server
 
 DEFAULT_PORT = 8097
-CHALLENGE = Path(__file__).resolve().parents[2] / "data/hackathon-2026/challenges/eyes-in-the-sky"
-K158 = CHALLENGE / "orthophotos/K158_2026-11-05.tif"
-K158_OKD = CHALLENGE / "design/K158N-DGM-OKD-V2.xml"
+DATA = Path(__file__).resolve().parents[2] / "data/bunte-geotiff"
+K158 = DATA / "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+K158_OKD = DATA / "K158N-DGM-OKD-V2.xml"
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="dashboard",
                                      description="Navigate a GeoTIFF in the browser while SAM 3 segments the road.")
-    parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the K158 orthophoto in data/)")
+    parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the 2026-11-05 K158 orthophoto in data/bunte-geotiff/)")
     parser.add_argument("--design", help="LandXML surface whose lines are drawn on the map "
-                                         "(default with the K158 orthophoto: its OKD file, if present)")
+                                         "(default with the default orthophoto: the OKD file, if present)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:

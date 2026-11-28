@@ -4,11 +4,14 @@ Navigate the K158 orthophoto in the browser while SAM 3 segments the **road** in
 
 ```bash
 pixi install -e sam3                  # once: PyTorch + Transformers
-pixi run hf auth login                # once: a token with access to facebook/sam3
-pixi run dashboard                    # K158 orthophoto on http://127.0.0.1:8097/
+pixi run hf auth login                # once: a token with access to svaichu/bunte-geotiff and facebook/sam3
+pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff   # once: about 17 GB
+pixi run dashboard                    # 2026-11-05 K158 orthophoto on http://127.0.0.1:8097/
 pixi run dashboard other.tif --port 8098
 pixi run dashboard other.tif --design surface.xml   # draw the lines of a LandXML surface
 ```
+
+`scripts/dashboard.sh` does these steps in one go. The default raster is `data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff`; pass the `…260115…` file for the 2026-01-15 one.
 
 On a remote machine, forward the port (VS Code → **Ports** → `8097`). The map works at once; SAM 3 loads in the background (about 20 s on the Colab VM with the weights already downloaded).
 
@@ -34,7 +37,7 @@ Dashed squares are areas still being segmented; until one is ready, it shows wha
 
 ## Design lines (orange)
 
-With the K158 orthophoto, the lines of `design/K158N-DGM-OKD-V2.xml` are drawn if the file is in `data/`: the surface's outer edges and holes (thick) and its breaklines (thin; thinner still when zoomed out). OKD appears to be the planned finished pavement surface (the dataset does not define the name). It shows the **plan, not what has been built**, and the file does not say which line is a pavement edge, a lane division or a kerb. Only the position seen from above is drawn, not the height. The file declares no coordinate system; the raster's (EPSG:25832) is assumed.
+With the default orthophoto, the lines of `data/bunte-geotiff/K158N-DGM-OKD-V2.xml` are drawn if the file is there: the surface's outer edges and holes (thick) and its breaklines (thin; thinner still when zoomed out). OKD appears to be the planned finished pavement surface (the dataset does not define the name). It shows the **plan, not what has been built**, and the file does not say which line is a pavement edge, a lane division or a kerb. Only the position seen from above is drawn, not the height. The file declares no coordinate system; the raster's (EPSG:25832) is assumed.
 
 ## Limits
 

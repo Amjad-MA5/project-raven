@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Set up and start the K158 dashboard in one go (safe to re-run: every step is skipped when already done).
-#   scripts/dashboard.sh                 install pixi + the sam3 environment, fetch the orthophoto and design file, start on port 8097
+#   scripts/dashboard.sh                 install pixi + the sam3 environment, fetch the bunte-geotiff dataset, start on port 8097
 #   scripts/dashboard.sh --port 8098     any further arguments are passed to `pixi run dashboard`
 #   SKIP_START=1 scripts/dashboard.sh    set up only
-# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to ctrl-rwth/hackathon-2026 and facebook/sam3.
+# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff and facebook/sam3.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-CHALLENGE="challenges/eyes-in-the-sky"
-DATA="data/hackathon-2026"
-ORTHO="$CHALLENGE/orthophotos/K158_2026-11-05.tif"
-DESIGN="$CHALLENGE/design/K158N-DGM-OKD-V2.xml"
+REPO="svaichu/bunte-geotiff"
+DATA="data/bunte-geotiff"
+FILES=(
+  "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+  "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+  "K158N-DGM-OKD-V2.xml"
+  "K158N-EP-V31.xml"
+)
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -37,18 +41,21 @@ pixi install -e sam3
 # 3. Hugging Face login
 step "checking the Hugging Face login"
 if ! pixi run hf auth whoami >/dev/null 2>&1; then
-  echo "not logged in; paste a token with access to ctrl-rwth/hackathon-2026 and facebook/sam3"
+  echo "not logged in; paste a token with access to $REPO and facebook/sam3"
   pixi run hf auth login
 fi
 pixi run hf auth whoami | head -1
 
 # 4. data (git-ignored; do not commit or publish it)
-step "fetching the K158 orthophoto and design surface into $DATA/"
-if [[ -f "$DATA/$ORTHO" && -f "$DATA/$DESIGN" ]]; then
+step "fetching $REPO into $DATA/ (about 17 GB)"
+missing=0
+for file in "${FILES[@]}"; do
+  [[ -f "$DATA/$file" ]] || missing=1
+done
+if [[ "$missing" == "0" ]]; then
   echo "already present"
 else
-  pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir "$DATA" \
-    --include "$ORTHO" --include "$DESIGN"
+  pixi run hf download "$REPO" --repo-type dataset --local-dir "$DATA"
 fi
 
 # 5. start
