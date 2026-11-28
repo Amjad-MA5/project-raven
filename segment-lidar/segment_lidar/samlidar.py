@@ -353,6 +353,27 @@ class SamLidar:
         scores = result["scores"].detach().cpu().numpy()
         return _labels_from_masks(masks, image.shape[:2], scores)
 
+    def segment_image(
+        self,
+        image: np.ndarray,
+        *,
+        prompt: str | None = None,
+        boxes: np.ndarray | None = None,
+        box_labels: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Segment an RGB image and return an integer label per pixel.
+
+        This runs the same prompted or automatic SAM 3 inference used by
+        :meth:`segment`, without writing the projected image or labels to disk.
+        Label 0 is background; positive values identify detected instances.
+        """
+        image = np.asarray(image)
+        if image.ndim != 3 or image.shape[2] != 3 or not image.shape[0] or not image.shape[1]:
+            raise ValueError("image must have shape (H, W, 3) with positive dimensions")
+        if image.dtype != np.uint8:
+            raise ValueError("image must use uint8 RGB values")
+        return self._infer(image, prompt=prompt, boxes=boxes, box_labels=box_labels)
+
     def segment(
         self,
         points: np.ndarray,
@@ -408,7 +429,7 @@ class SamLidar:
         if label_exists:
             labels = _read_raster(labels_path)
         else:
-            labels = self._infer(image, prompt=prompt, boxes=boxes, box_labels=box_labels)
+            labels = self.segment_image(image, prompt=prompt, boxes=boxes, box_labels=box_labels)
             _write_raster(labels_path, labels.astype(np.int32), transform=raster_transform)
         if labels.shape[:2] != image.shape[:2]:
             raise ValueError("label raster dimensions must match the RGB raster")

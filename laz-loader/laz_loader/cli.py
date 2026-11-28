@@ -178,6 +178,7 @@ def cmd_viewer(args) -> int:
 
 def cmd_serve(args) -> int:
     from .ondemand import OnDemand
+    from .road import RoadNavigator
     ondemand, out, ids = None, None, []
     if args.source:
         from .source import LazSource
@@ -208,7 +209,9 @@ def cmd_serve(args) -> int:
         print(f"open  http://127.0.0.1:{args.port}/?center={cx:.1f},{cy:.1f}&size=100   (a 100 m square in the densest part; forward the port from a remote machine, do not bind wider)")
     elif ids:
         print(f"open  http://127.0.0.1:{args.port}/?piece={ids[0]}   (forward the port from a remote machine; do not bind wider)")
-    server_mod.serve(out, viewer_mod.paths()["dist"], port=args.port, bind=args.bind, allow_remote=args.allow_remote, ondemand=ondemand)
+    road_navigator = RoadNavigator(ondemand) if ondemand is not None else None
+    server_mod.serve(out, viewer_mod.paths()["dist"], port=args.port, bind=args.bind, allow_remote=args.allow_remote,
+                     ondemand=ondemand, road_navigator=road_navigator)
     return 0
 
 

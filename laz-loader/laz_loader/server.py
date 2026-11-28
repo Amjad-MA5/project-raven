@@ -20,7 +20,7 @@ from pathlib import Path
 from .config import DEFAULT_PORT, PACKAGE_DIR
 from .ondemand import RequestError
 
-API_PATHS = ("/api/source.json", "/api/overview.json", "/api/batch")
+API_PATHS = ("/api/source.json", "/api/overview.json", "/api/batch", "/api/road-next")
 MAX_URL = 2000
 
 LAUNCHER = PACKAGE_DIR / "web" / "launcher.html"
@@ -51,7 +51,7 @@ def is_loopback(bind: str) -> bool:
         return False
 
 
-def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = None, ondemand=None):
+def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = None, ondemand=None, road_navigator=None):
     """run_dir may be None (only on-demand batches); ondemand is an OnDemand or None (only the pieces of the run)."""
     run_dir, dist = (Path(run_dir).resolve() if run_dir else None), Path(dist).resolve()
     manifest_path = run_dir / "manifest.json" if run_dir else None
@@ -142,6 +142,44 @@ def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = N
                     if params:
                         raise RequestError(400, "source.json takes no parameters")
                     return self._json(200, ondemand.source_json())
+                if parts.path == "/api/road-next":
+                    if road_navigator is None:
+                        raise RequestError(404, "road navigation needs a source started with --source")
+                    extra = set(params) - {"tile", "size", "stride", "previous"}
+                    if extra:
+                        raise RequestError(400, f"road-next does not accept: {', '.join(sorted(extra))}")
+                    if len(params.get("tile", [])) != 1:
+                        raise RequestError(400, "road-next needs one tile=<number>")
+                    from .ondemand import _float, _int
+
+                    tile = _int(params["tile"][0], "tile")
+                    if len(params.get("size", [])) > 1:
+                        raise RequestError(400, "size must be given once")
+                    size = _float(params.get("size", ["100"])[0], "size", 0.01, ondemand.limits["max_window_m"])
+                    if len(params.get("stride", [])) > 1 or len(params.get("previous", [])) > 1:
+                        raise RequestError(400, "stride and previous may be given once")
+                    stride = _float(params["stride"][0], "stride", 0.01, ondemand.limits["max_window_m"]) if "stride" in params else None
+                    if stride is not None and stride > size:
+                        raise RequestError(400, "stride must not exceed tile size for road following")
+                    previous = _int(params["previous"][0], "previous") if "previous" in params else None
+                    if not ondemand._busy.acquire(blocking=False):
+                        raise RequestError(429, "busy: another batch is being built; try again in a moment", retry_after=1)
+                    try:
+                        try:
+                            result = road_navigator.next_tile(tile, size, stride, previous)
+                        except ValueError as exc:
+                            if "Hugging Face token is required" in str(exc):
+                                raise RequestError(503, str(exc)) from None
+                            raise RequestError(422, str(exc)) from None
+                        except (ImportError, PermissionError) as exc:
+                            raise RequestError(503, str(exc)) from None
+                        except Exception:
+                            import traceback
+                            traceback.print_exc()
+                            raise RequestError(500, "road detection failed; see the server log") from None
+                    finally:
+                        ondemand._busy.release()
+                    return self._json(200, result)
                 if parts.path == "/api/overview.json":
                     extra = set(params) - {"cells"}
                     if extra or len(params.get("cells", [""])) != 1:
@@ -223,14 +261,14 @@ def make_handler(run_dir: Path | None, dist: Path, allowed_hosts: set | None = N
     return Handler
 
 
-def serve(run_dir, dist, port: int = DEFAULT_PORT, bind: str = "127.0.0.1", allow_remote: bool = False, ondemand=None) -> None:
+def serve(run_dir, dist, port: int = DEFAULT_PORT, bind: str = "127.0.0.1", allow_remote: bool = False, ondemand=None, road_navigator=None) -> None:
     if not is_loopback(bind) and not allow_remote:
         raise SystemExit(f"refusing to bind to {bind}: the data may not leave your machine. Use 127.0.0.1 (and forward the port), "
                          f"or pass --allow-remote if you really mean it.")
     if not (Path(dist) / "index.html").is_file():
         raise SystemExit("the viewer is not built yet: run `python -m laz_loader viewer setup`")
     allowed = None if allow_remote else {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
-    httpd = ThreadingHTTPServer((bind, port), make_handler(run_dir, dist, allowed, ondemand))
+    httpd = ThreadingHTTPServer((bind, port), make_handler(run_dir, dist, allowed, ondemand, road_navigator))
     what = [x for x in (str(run_dir) if run_dir else None, f"batches from {ondemand.source.path.name}" if ondemand else None) if x]
     print(f"serving {' and '.join(what)} on http://{bind}:{port}/  (Ctrl-C to stop)", flush=True)
     try:

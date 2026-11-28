@@ -150,6 +150,11 @@ Use a text prompt to find every visible instance of a concept:
 segment_ids, labels, image = model.segment(points, prompt="building")
 ```
 
+If a caller already has a top-view RGB image, `model.segment_image(image,
+prompt="road")` returns its integer label raster directly and does not write any
+files. The input must be a `uint8` image with shape `(height, width, 3)`; label
+0 is background and positive values identify detected instances.
+
 `model.text_prompt.score_threshold` and
 `model.text_prompt.mask_threshold` control the result. Both accept values from
 0 to 1 and default to 0.5.

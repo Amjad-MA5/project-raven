@@ -3,14 +3,15 @@
 #   pixi install               create / update the environment (.pixi/, git-ignored; pixi.lock pins every package)
 #   pixi run test              all tests (synthetic files only)
 #   pixi run ll plan ...       python -m laz_loader ...   (works from any directory)
-#   pixi run -e torch ...      the same inside the `torch` environment (PyTorch for the T4; only needed for laz_loader.torch)
+#   pixi run -e torch ...      PyTorch environment (only needed for laz_loader.torch)
+#   pixi run -e sam3 ...       PyTorch + Transformers for segment-lidar's SAM 3 navigation
 #   pixi run viz add ...       python -m viz.ingest ...
 #   pixi run hf download ...   the Hugging Face command line
 #   pixi run browsers          fetch Playwright's Chromium once (cached in ~/.cache/ms-playwright)
 [workspace]
 name = "project-raven"
 channels = ["conda-forge"]
-platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # the torch environment needs a CUDA 12 driver
+platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # model environments need a CUDA 12 driver
 version = "0.1.0"
 
 # viz/ and laz-loader/ are packages inside the repository: put them on the import path, so the tasks work from any directory
@@ -31,12 +32,19 @@ pillow = ">=11"
 pdal = ">=2.10.2,<3"            # PDAL: filters, COPC, independent oracle in the tests
 python-pdal = ">=3.5"           # PDAL from Python (batches go through pipelines in memory)
 
-# PyTorch lives in its own environment so the core library and its tests never need it (CUDA 12.x build for the T4)
+# PyTorch for the data example and SAM 3 live outside the base environment (CUDA 12.x build for the T4).
 [feature.torch.dependencies]
 pytorch-gpu = ">=2.8"
 
+[feature.sam3.dependencies]
+torchvision = ">=0.21,<1"
+
+[feature.sam3.pypi-dependencies]
+transformers = ">=5.0,<6"
+
 [environments]
 torch = { features = ["torch"], solve-group = "torch" }
+sam3 = { features = ["torch", "sam3"] }
 
 [tasks.test-viz]
 cmd = "python -m pytest tests -q -p no:cacheprovider"

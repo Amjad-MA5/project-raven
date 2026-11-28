@@ -42,7 +42,8 @@
       <div class="row"><label>PDAL <select id="preset"></select></label></div>
       <div id="nav"><button id="here" disabled title="Load a square of this size around the marker">load at marker</button>
         <button id="rand" title="A random crop, reproducible by its number">random crop</button>
-        <button id="tprev" title="Previous tile that holds points">&#9664; tile</button><button id="tnext" title="Next tile that holds points">tile &#9654;</button></div>
+        <button id="tprev" title="Previous tile that holds points">&#9664; tile</button><button id="tnext" title="Next tile that holds points">tile &#9654;</button>
+        <button id="road-next" disabled title="Use segment-lidar to detect road in this tile and load the best connected neighbour">next tile along road</button></div>
       <div class="row"><a id="save" href="#" download hidden title="Build this batch again and save it as a .laz file">save this batch as .laz</a></div>
     </section>
 
@@ -69,7 +70,7 @@
 var MAX_EMBED_BYTES = 256 * 1024 * 1024;     /* the viewer's cap on a load-file message */
 var BUDGET_POINTS = 3000000;                 /* the viewer's stated load budget on a capable desktop */
 var manifest = null, pieces = [], current = null, token = 0;
-var source = null, overview = null, centre = null, lastWindow = null, tileNo = 0, tileCount = null, randNo = 0, mapImage = null;
+var source = null, overview = null, centre = null, lastWindow = null, tileNo = 0, tileCount = null, activeTile = null, roadPrevious = null, tileStride = "", roadBusy = false, randNo = 0, mapImage = null;
 function el(id) { return document.getElementById(id); }
 function setMsg(t, err) { var m = el("msg"); m.textContent = t || ""; m.className = err ? "error" : ""; }
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(2) + " M pts" : (n / 1e3).toFixed(0) + " k pts"; }
@@ -231,6 +232,7 @@ function applyParams(p) {                                                       
     sel.value = v;
   }
   if (p.get("tile") !== null) tileNo = Number(p.get("tile")) || 0;
+  if (p.get("stride") !== null) tileStride = p.get("stride");
   if (p.get("random") !== null) randNo = (Number(p.get("random")) || 0) + 1;
   if (p.get("center")) { var c = p.get("center").split(",").map(Number); if (c.length === 2 && isFinite(c[0]) && isFinite(c[1])) centre = c; }
 }
@@ -256,6 +258,8 @@ async function openBatch(qs, skipEmpty) {
     var win = (h("X-LL-Window") || "").split(",").map(Number);
     if (win.length === 4 && win.every(isFinite)) { lastWindow = win; centre = [(win[0] + win[2]) / 2, (win[1] + win[3]) / 2]; }
     if (h("X-LL-Tiles")) { tileCount = Number(h("X-LL-Tiles")); tileNo = Number(h("X-LL-Tile")); } else { tileCount = null; }
+    activeTile = h("X-LL-Tiles") ? tileNo : null;
+    if (activeTile === null) { roadPrevious = null; tileStride = ""; }
     window.history.replaceState(null, "", "/?" + qs);
     var s = new URLSearchParams(qs); s.set("download", "1"); s.delete("format");
     el("save").href = "/api/batch?" + s.toString(); el("save").hidden = false; el("save").setAttribute("download", name);
@@ -270,11 +274,17 @@ async function openBatch(qs, skipEmpty) {
 }
 
 /* Tile k of the grid. The index only says which tiles may hold points, so one can turn out empty: step on in the same direction. */
-async function openTile(k, dir) {
+async function openTile(k, dir, fromRoad, fromTile) {
+  if (!fromRoad) roadPrevious = null;
   for (var tries = 0; tries < 40; tries++) {
     tileNo = k;
-    var r = await openBatch(common({ tile: String(k) }).toString(), true);
-    if (r !== "empty") return;
+    var params = common({ tile: String(k) });
+    if (tileStride) params.set("stride", tileStride);
+    var r = await openBatch(params.toString(), true);
+    if (r !== "empty") {
+      if (r === "ok") roadPrevious = fromRoad ? fromTile : null;
+      return r;
+    }
     k += dir;
     if (k < 0) { setMsg("No earlier tile holds points.", true); return; }
     setMsg("Tile " + (k - dir) + " holds no points; trying tile " + k + " ...");
@@ -283,9 +293,31 @@ async function openTile(k, dir) {
 }
 
 function updateButtons() {
-  el("here").disabled = !centre;
-  el("tprev").disabled = tileCount === null ? false : tileNo <= 0;
-  el("tnext").disabled = tileCount === null ? false : tileNo >= tileCount - 1;
+  el("here").disabled = !centre || roadBusy;
+  el("rand").disabled = roadBusy;
+  el("tprev").disabled = roadBusy || (tileCount === null ? false : tileNo <= 0);
+  el("tnext").disabled = roadBusy || (tileCount === null ? false : tileNo >= tileCount - 1);
+  el("road-next").disabled = activeTile === null || roadBusy;
+}
+
+async function followRoad() {
+  if (activeTile === null) return;
+  var from = activeTile, params = new URLSearchParams({ tile: String(from), size: String(Number(el("size").value) || 100) });
+  if (tileStride) params.set("stride", tileStride);
+  if (roadPrevious !== null) params.set("previous", String(roadPrevious));
+  roadBusy = true; updateButtons();
+  setMsg("Detecting the road and checking neighbouring tiles with segment-lidar ...");
+  try {
+    var response = await fetch("/api/road-next?" + params.toString(), { cache: "no-store" });
+    var result = await response.json();
+    if (!response.ok) throw new Error(result.error || ("HTTP " + response.status));
+    if (result.tile === null) throw new Error(result.reason || "No connected road in a neighbouring tile.");
+    setMsg("Road continues " + result.direction + " into tile " + result.tile + "; loading ...");
+    var opened = await openTile(result.tile, 1, true, from);
+    if (opened === "ok") setMsg("Following the road: tile " + result.tile + " (" + result.direction + "). Press again to continue.");
+  } catch (e) {
+    setMsg("Could not follow the road: " + e.message, true);
+  } finally { roadBusy = false; updateButtons(); }
 }
 
 function showMode(m) {
@@ -302,15 +334,16 @@ el("reload").addEventListener("click", function () { loadManifest(); });
 el("tab-source").addEventListener("click", function () { showMode("source"); });
 el("tab-pieces").addEventListener("click", function () { showMode("pieces"); });
 el("map").addEventListener("click", function (ev) {
-  if (!overview) return;
+  if (!overview || roadBusy) return;
   var cv = el("map"), r = cv.getBoundingClientRect(), b = overview.bounds;
   var x = b[0] + (ev.clientX - r.left) / r.width * (b[2] - b[0]), y = b[3] - (ev.clientY - r.top) / r.height * (b[3] - b[1]);
-  centre = [x, y]; drawMap(); openBatch(common({ center: x.toFixed(2) + "," + y.toFixed(2) }).toString());
+  roadPrevious = null; centre = [x, y]; drawMap(); openBatch(common({ center: x.toFixed(2) + "," + y.toFixed(2) }).toString());
 });
-el("here").addEventListener("click", function () { if (centre) openBatch(common({ center: centre[0].toFixed(2) + "," + centre[1].toFixed(2) }).toString()); });
-el("rand").addEventListener("click", function () { var k = randNo++; openBatch(common({ random: String(k), seed: "0" }).toString()); });
+el("here").addEventListener("click", function () { if (centre) { roadPrevious = null; openBatch(common({ center: centre[0].toFixed(2) + "," + centre[1].toFixed(2) }).toString()); } });
+el("rand").addEventListener("click", function () { roadPrevious = null; var k = randNo++; openBatch(common({ random: String(k), seed: "0" }).toString()); });
 el("tprev").addEventListener("click", function () { openTile(tileCount === null ? 0 : Math.max(0, tileNo - 1), tileCount === null ? 1 : -1); });
 el("tnext").addEventListener("click", function () { openTile(tileCount === null ? 0 : tileNo + 1, 1); });
+el("road-next").addEventListener("click", followRoad);
 
 (async function init() {
   var params = new URLSearchParams(window.location.search);

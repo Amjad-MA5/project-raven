@@ -46,7 +46,7 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 | Need | Detail |
 |---|---|
 | A Linux machine | [`pixi`](https://pixi.sh) installs Python and every package; the default environment is about 3.2 GB (40 s on the Colab VM), the optional `torch` environment about 11 GB more |
-| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch only in the `torch` environment |
+| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch in `torch`, with a separate `sam3` environment adding Transformers and torchvision |
 | Dataset access | Your Hugging Face account approved for [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) (gated) |
 | For the browser viewer | Once: `pixi run ll viewer setup` (pinned Node and the OpenLiDARViewer build, needs network, about 1.5 min). For the browser checks: `pixi run browsers` (Chromium) |
 | A GPU (optional) | PyTorch training and WebGL rendering; everything else runs on the CPU |
@@ -57,6 +57,7 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 cd project-raven
 pixi install                               # once: creates .pixi/ from pixi.toml and pixi.lock; every command below runs inside it
 pixi install -e torch                      # optional, only for PyTorch (CUDA 12.9 build)
+pixi install -e sam3                       # optional, PyTorch + Transformers for road following via segment-lidar
 pixi run hf auth login                     # skip if a token is cached
 
 # the whole dataset: 22 files, 11.5 GB (1 min 43 s on the Colab VM)
@@ -171,6 +172,14 @@ The address bar always holds a link that reproduces the batch:
 Add `&max_points=1000000` and `&pdal=outlier,voxel:0.1` to any of them. Each batch is built in memory when the page asks for it and handed to
 [OpenLiDARViewer](https://github.com/Aurtechmx/openlidarviewer) (unmodified, pinned v0.7.1); the only way a file appears is the **save this batch as .laz** link. The server refuses
 oversized requests before decoding (more than 24 M points to decode, more than 3 M points to send). On K158 on a Tesla T4 a 100 m square of 1.0 M points is in the viewer after about 8 s.
+
+To follow a road from a loaded source tile, run the server in the optional SAM 3 environment and set a Hugging Face token with access to `facebook/sam3`:
+
+```bash
+HF_TOKEN=... pixi run -e sam3 ll serve --source "$K"
+```
+
+The **next tile along road** button uses segment-lidar's top-view projection and SAM 3 text prompt `road`, then loads the neighbouring tile with the strongest matching road at its shared edge. Press it again to continue; it keeps the previous tile so the route does not immediately step back. Piece order and random or center batches remain available as before.
 
 ## 7. Give a batch to a model (PyTorch)
 
