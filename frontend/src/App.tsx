@@ -15,7 +15,8 @@ import { summarize, type Overrides } from './lib/billing.ts';
 import { BoQReadError, flattenItems, readBoQ } from './lib/gaeb/readBoQ.ts';
 import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.ts';
 import { lineTotalCents } from './lib/numbers.ts';
-import { stageResults } from './lib/pipeline.ts';
+import { COMPLETE, simulateProcessing, stageResults, type Progress } from './lib/pipeline.ts';
+import { OffSiteError, processClouds } from './lib/processClouds.ts';
 import { loadBundleFromFiles, loadBundleFromUrl, SiteBundleError, type SiteBundle } from './site/bundle.ts';
 import { SiteEmpty, SiteView } from './site/SiteView.tsx';
 import { findRisks, risksByMeasurement } from './lib/risks.ts';
@@ -71,6 +72,9 @@ export function App() {
   const [message, setMessage] = useState<Message>(null);
   const [bundle, setBundle] = useState<SiteBundle | null>(null);
   const [bundleState, setBundleState] = useState<{ loading: boolean; error?: string }>({ loading: true });
+  // The bundle as loaded; imported clouds are always measured against this, not against an earlier import.
+  const baseBundle = useRef<SiteBundle | null>(null);
+  const [processingNote, setProcessingNote] = useState<string>();
   const [focusRange, setFocusRange] = useState<{ from: number; to: number; key: number } | undefined>();
   const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
 
@@ -128,6 +132,7 @@ export function App() {
   useEffect(() => {
     loadBundleFromUrl(`${import.meta.env.BASE_URL}local-site/`)
       .then((b) => {
+        baseBundle.current = b;
         setBundle(b);
         setBundleState({ loading: false });
       })
@@ -145,7 +150,9 @@ export function App() {
   const openFolder = async (files: FileList) => {
     setBundleState({ loading: true });
     try {
-      setBundle(await loadBundleFromFiles(files));
+      const b = await loadBundleFromFiles(files);
+      baseBundle.current = b;
+      setBundle(b);
       setBundleState({ loading: false });
     } catch (e) {
       setBundleState({ loading: false, error: bundleErrorText(e) });
@@ -213,8 +220,37 @@ export function App() {
     setOverrides({});
     setFocus(null);
     setMessage(null);
+    setProcessingNote(undefined);
     setView('processing');
   };
+  // With a site bundle and real files, the points are read and measured here; otherwise the steps are simulated.
+  const base = baseBundle.current;
+  const prev = flights.previous;
+  const cur = flights.current;
+  const realRun =
+    base && prev?.file && cur?.file
+      ? (onProgress: (p: Progress) => void) => {
+          const ctl = new AbortController();
+          let stopSim = () => {};
+          processClouds(base, { previous: prev, current: cur }, onProgress, ctl.signal)
+            .then(({ bundle: b, set: s }) => {
+              setBundle(b);
+              setSet(s);
+              onProgress(COMPLETE);
+            })
+            .catch((e) => {
+              if (ctl.signal.aborted) return;
+              setProcessingNote(
+                e instanceof OffSiteError ? i18n.t('offSiteNote', { file: e.message }) : i18n.t('cloudErrorNote', { error: e instanceof Error ? e.message : String(e) }),
+              );
+              stopSim = simulateProcessing(onProgress);
+            });
+          return () => {
+            ctl.abort();
+            stopSim();
+          };
+        }
+      : undefined;
   const showBill = () => {
     setTab(firstTab());
     setView('results');
@@ -302,7 +338,7 @@ export function App() {
             onBack={() => setView('start')}
           />
         )}
-        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} />}
+        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={realRun} note={processingNote} />}
         {view === 'results' && isExample && (
           <div className="banner banner-example">
             <p>{t('exampleBanner')}</p>

@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { loadBundleFromFiles, type GridSpec } from './bundle.ts';
-import { cellsBounds, change, classify, cutFill, polygonCells, sectionQuantities, stationOf, verdict } from './grid.ts';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadBundleFromFiles, type GridSpec, type SiteBundle } from './bundle.ts';
+import {
+  boundaryCount, cellsBounds, change, classify, cutFill, footprint, pairQuality, polygonCells, sectionQuantities, stationOf, verdict,
+} from './grid.ts';
 
 const g: GridSpec = { cellM: 1, x0: 0, y0: 4, width: 4, height: 4 };
 const f32 = (v: number[]) => Float32Array.from(v);
@@ -94,11 +96,50 @@ describe('verdict', () => {
   });
 });
 
+describe('pairQuality', () => {
+  it('takes bias and spread from stable ground outside the footprint, coverage inside', () => {
+    const foot = Uint8Array.from([1, 1, 0, 0, 0, 0, 0, 0]);
+    const a = f32(Array(8).fill(10));
+    // footprint: one change, one gap; outside: four stable cells, one moved (>= 0.5 m), one gap
+    const b = f32([10.3, NaN, 10.01, 10.02, 10.03, 10.05, 10.9, NaN]);
+    const q = pairQuality(a, b, foot);
+    expect(q.biasM).toBeCloseTo(0.025, 5); // median of 0.01 0.02 0.03 0.05
+    expect(q.nmadM).toBeCloseTo(1.4826 * 0.01, 5); // median of |dz − bias| = 0.005 0.005 0.015 0.025
+    expect(q.coveragePct).toBe(50);
+  });
+});
+
+describe('boundaryCount', () => {
+  it('counts the cells binary_erosion removes, grid edges counting as outside', () => {
+    const block = new Uint8Array(25);
+    for (const r of [1, 2, 3]) for (const c of [1, 2, 3]) block[r * 5 + c] = 1;
+    expect(boundaryCount(block, 5)).toBe(8);
+    expect(boundaryCount(new Uint8Array(9).fill(1), 3)).toBe(8); // fills the grid: only the centre survives
+    const edge = new Uint8Array(25);
+    for (const r of [1, 2, 3]) for (const c of [0, 1, 2, 3]) edge[r * 5 + c] = 1;
+    expect(boundaryCount(edge, 5)).toBe(10); // (2,1) and (2,2) survive; (2,0) touches the left edge
+  });
+});
+
 const SITE = join(__dirname, '../../public/local-site');
 describe.skipIf(!existsSync(join(SITE, 'site.json')))('real K158 bundle', () => {
-  it('matches the exporter bill rows section by section', async () => {
-    const files = readdirSync(SITE).map((n) => new File([readFileSync(join(SITE, n))], n));
-    const b = await loadBundleFromFiles(files);
+  let b: SiteBundle;
+  beforeAll(async () => {
+    b = await loadBundleFromFiles(readdirSync(SITE).map((n) => new File([readFileSync(join(SITE, n))], n)));
+  }, 120_000);
+
+  it("reproduces the exporter's flight-pair quality", () => {
+    const foot = footprint(b.design.okd, b.design.ep);
+    const dem = (id: string) => b.flights.find((f) => f.id === id)!.dem;
+    for (const e of b.quality) {
+      const q = pairQuality(dem(e.from), dem(e.to), foot);
+      expect(Math.abs(q.biasM - e.biasM), `${e.from}→${e.to} bias`).toBeLessThan(1e-4);
+      expect(Math.abs(q.nmadM - e.nmadM), `${e.from}→${e.to} nmad`).toBeLessThan(1e-4);
+      expect(Math.abs(q.coveragePct - e.coveragePct), `${e.from}→${e.to} coverage`).toBeLessThan(0.01);
+    }
+  }, 120_000);
+
+  it('matches the exporter bill rows section by section', () => {
     const rows = b.measurements!.measurements;
     const sections = [...new Map(rows.map((r) => [`${r.stationFrom}-${r.stationTo}`, r])).values()];
     const worst: string[] = [];

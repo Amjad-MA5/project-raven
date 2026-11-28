@@ -10,18 +10,22 @@ interface Props {
   results: StageResults;
   fmt: Format;
   onShowBill: () => void;
+  /** Real processing; without it the steps are simulated. Returns a function that stops the run. */
+  run?: (onProgress: (p: Progress) => void) => () => void;
+  /** Shown under the title, e.g. why real processing fell back to prepared results. */
+  note?: string;
 }
 
 const START: Progress = { stage: 0, fraction: 0, overall: 0, done: false };
 
-export function ProcessingView({ results, fmt, onShowBill }: Props) {
+export function ProcessingView({ results, fmt, onShowBill, run, note }: Props) {
   const { t } = useI18n();
   const [progress, setProgress] = useState<Progress>(START);
   const stop = useRef<() => void>(() => {});
   const showBillButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    stop.current = simulateProcessing(setProgress);
+    stop.current = (run ?? simulateProcessing)(setProgress);
     return () => stop.current();
   }, []);
 
@@ -57,7 +61,8 @@ export function ProcessingView({ results, fmt, onShowBill }: Props) {
           {progress.done ? t('processingDone') : t('processingTitle')}
         </h1>
         {progress.done && <p className="brand-line enter">{t('brandLine')}</p>}
-        <p className="muted simulated">{t('simulatedNote')}</p>
+        <p className="muted simulated">{run ? t('browserNote') : t('simulatedNote')}</p>
+        {note && <p className="muted simulated" role="status">{note}</p>}
         <div className="overall">
           <div className="overall-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.overall * 100)}>
             <span style={{ transform: `scaleX(${progress.overall})` }} />
@@ -119,7 +124,7 @@ export function ProcessingView({ results, fmt, onShowBill }: Props) {
           <button ref={showBillButton} type="button" className="btn btn-primary btn-large" onClick={onShowBill}>
             {t('showBill')} <ArrowRight size={18} aria-hidden />
           </button>
-        ) : (
+        ) : run ? null : (
           <button type="button" className="btn" onClick={skip}>
             <FastForward size={15} aria-hidden /> {t('skip')}
           </button>

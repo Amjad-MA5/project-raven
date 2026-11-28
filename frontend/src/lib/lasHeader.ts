@@ -18,6 +18,8 @@ export interface FlightFile {
   crsName: string;
   /** Flight date, YYYY-MM-DD: from the file name, else the header's creation date, else ''. */
   date: string;
+  /** The file itself, kept so the points can be read in the browser; absent for the example flights. */
+  file?: Blob;
 }
 
 export class LasHeaderError extends Error {}
@@ -98,7 +100,7 @@ export function parseLasHeader(buffer: ArrayBuffer, fileName: string, sizeBytes:
 
 export async function readFlightFile(file: File): Promise<FlightFile> {
   const head = await file.slice(0, HEADER_BYTES).arrayBuffer();
-  return parseLasHeader(head, file.name, file.size);
+  return { ...parseLasHeader(head, file.name, file.size), file };
 }
 
 /** Plan area of the bounding box, in square kilometres. */

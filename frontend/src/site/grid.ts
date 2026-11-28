@@ -32,6 +32,45 @@ export function cutFill(dz: Float32Array, cells: Uint8Array, deadband: number, m
   return { cutM3: cut * a, fillM3: fill * a, netM3: (fill - cut) * a, areaM2: n * a };
 }
 
+// ponytail: full sort, O(n log n) — ~1 s for the ~7 M stable cells of K158; quickselect if it shows up
+function median(v: Float32Array): number {
+  v.sort();
+  const h = v.length >> 1;
+  return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
+}
+
+/** Alignment of flight b against a: bias and NMAD of dz on stable ground (outside the footprint, |dz| < 0.5 m). */
+export function pairQuality(a: Float32Array, b: Float32Array, foot: Uint8Array): { biasM: number; nmadM: number; coveragePct: number } {
+  const dz = change(a, b, 0);
+  const all = new Float32Array(dz.length);
+  let n = 0;
+  let inFoot = 0;
+  let covered = 0;
+  for (let i = 0; i < dz.length; i++) {
+    const d = dz[i];
+    if (foot[i]) {
+      inFoot++;
+      if (!Number.isNaN(d)) covered++;
+    } else if (Math.abs(d) < 0.5) all[n++] = d;
+  }
+  const s = all.subarray(0, n);
+  const biasM = median(s);
+  const nmadM = 1.4826 * median(s.map((d) => Math.abs(d - biasM)));
+  return { biasM, nmadM, coveragePct: (100 * covered) / inFoot };
+}
+
+/** Region cells that scipy's binary_erosion (cross structure, border 0) removes: a 4-neighbour outside region or grid. */
+export function boundaryCount(region: Uint8Array, width: number, at: Iterable<number> = region.keys()): number {
+  const n = region.length;
+  let k = 0;
+  for (const i of at) {
+    if (!region[i]) continue;
+    const c = i % width;
+    if (c === 0 || c === width - 1 || i < width || i >= n - width || !region[i - 1] || !region[i + 1] || !region[i - width] || !region[i + width]) k++;
+  }
+  return k;
+}
+
 export function footprint(okd: Float32Array, ep: Float32Array): Uint8Array {
   const out = new Uint8Array(okd.length);
   for (let i = 0; i < okd.length; i++) out[i] = Number.isNaN(okd[i]) && Number.isNaN(ep[i]) ? 0 : 1;
@@ -230,39 +269,55 @@ export function cellsBounds(grid: GridSpec, cells: Uint8Array): Bounds | null {
   return [grid.x0 + c0 * m, grid.y0 - (r1 + 1) * m, grid.x0 + (c1 + 1) * m, grid.y0 - r0 * m];
 }
 
-/** {oz: previous / cumulative} for one station range, from the first flight to the last two (exporter rules). */
-export function sectionQuantities(b: SiteBundle, from: number, to: number): Record<string, { previous: number; cumulative: number }> {
+/** The bundle's footprint, the same array sectionQuantities uses (so the station cache is shared). */
+export const bundleFootprint = (b: SiteBundle): Uint8Array => cache(b).foot;
+
+/** Layer-status areas by item, from a cell's state, surface height and OKD (NaN compares false). */
+const AREAS: Record<string, (s: number, z: number, o: number) => boolean> = {
+  '01.0040': (s) => s <= 2,
+  '02.0020': (_, z, o) => z <= o + TOL && z >= o - 0.1 - TOL, // base course laid
+  '02.0030': (_, z, o) => z <= o + TOL && z >= o - 0.04 - TOL, // binder laid
+  '02.0040': (s) => s === 0,
+};
+
+/**
+ * {oz: previous / cumulative / uncertainty} for one station range, from the first flight to the last two (exporter
+ * rules). Uncertainty is at the current flight: |bias| × counted volume cells, or the area region's boundary cells.
+ */
+export function sectionQuantities(b: SiteBundle, from: number, to: number): Record<string, { previous: number; cumulative: number; uncertainty: number }> {
   const c = cache(b);
   const { okd, ep } = b.design;
   const cellA = b.grid.cellM ** 2;
   const cells = sectionCells(b.grid, b.design.axis, c.foot, from, to);
+  const idx: number[] = [];
+  for (let i = 0; i < cells.length; i++) if (cells[i]) idx.push(i);
+  const reg = new Uint8Array(cells.length); // one item's region at a time, cleared after
   const first = b.flights[0];
   const at = (f: Flight) => {
+    const bias = b.quality.find((q) => q.from === first.id && q.to === f.id)?.biasM ?? 0;
     let dz = c.dz.get(f.id);
-    if (!dz) {
-      const bias = b.quality.find((q) => q.from === first.id && q.to === f.id)?.biasM ?? 0;
-      c.dz.set(f.id, (dz = change(first.dem, f.dem, bias)));
-    }
+    if (!dz) c.dz.set(f.id, (dz = change(first.dem, f.dem, bias)));
     let st = c.states.get(f.id);
     if (!st) c.states.set(f.id, (st = classify(f.dem, okd, ep)));
     const v = cutFill(dz, cells, LOD, union(first.mask, f.mask), b.grid.cellM);
-    const n = { '01.0040': 0, '02.0020': 0, '02.0030': 0, '02.0040': 0 };
-    for (let i = 0; i < cells.length; i++) {
-      if (!cells[i]) continue;
-      const s = st[i];
-      if (s <= 2) n['01.0040']++;
-      if (s === 0) n['02.0040']++;
-      const z = f.dem[i];
-      const o = okd[i];
-      if (Number.isNaN(o) || Number.isNaN(z) || z > o + TOL) continue;
-      if (z >= o - 0.1 - TOL) n['02.0020']++; // base course laid
-      if (z >= o - 0.04 - TOL) n['02.0030']++; // binder laid
+    const unc = Math.abs(bias) * v.areaM2;
+    const out: Record<string, [number, number]> = { '01.0020': [v.cutM3, unc], '01.0030': [v.fillM3, unc] };
+    for (const [oz, inArea] of Object.entries(AREAS)) {
+      let n = 0;
+      for (const i of idx) {
+        if (inArea(st[i], f.dem[i], okd[i])) {
+          reg[i] = 1;
+          n++;
+        }
+      }
+      out[oz] = [n * cellA, boundaryCount(reg, b.grid.width, idx) * cellA];
+      for (const i of idx) reg[i] = 0;
     }
-    return { '01.0020': v.cutM3, '01.0030': v.fillM3, ...Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x * cellA])) };
+    return out;
   };
   const prev = at(b.flights[b.flights.length - 2]);
   const cur = at(b.flights[b.flights.length - 1]);
-  return Object.fromEntries(Object.keys(cur).map((oz) => [oz, { previous: prev[oz as keyof typeof prev], cumulative: cur[oz as keyof typeof cur] }]));
+  return Object.fromEntries(Object.keys(cur).map((oz) => [oz, { previous: prev[oz][0], cumulative: cur[oz][0], uncertainty: cur[oz][1] }]));
 }
 
 // --- cross sections ----------------------------------------------------------------------------------------
