@@ -1,0 +1,13 @@
+.xs { margin: 0; }
+.xs-title { font-size: 0.85rem; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.xs-svg { width: 100%; height: auto; max-height: 260px; display: block; }
+.xs-grid { stroke: var(--hairline); stroke-width: 1; }
+.xs-axis { stroke: var(--hairline-strong); }
+.xs-tick, .xs-label { fill: var(--ink-2); font-family: var(--font-mono); font-size: 10px; }
+.xs-line { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.xs-okd { stroke: var(--ink); }
+.xs-ep { stroke: var(--ink-2); stroke-dasharray: 6 4; }
+.xs-flight { stroke: var(--accent); }
+.xs-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 4px 0 0; padding: 0; font-size: 0.75rem; color: var(--ink-2); }
+.xs-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.xs-empty { color: var(--ink-2); font-size: 0.85rem; }

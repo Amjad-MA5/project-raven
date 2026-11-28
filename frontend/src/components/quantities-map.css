@@ -1,0 +1,20 @@
+.map-btn {
+  border: 0;
+  background: none;
+  padding: 2px;
+  margin-left: 6px;
+  display: inline-flex;
+  vertical-align: middle;
+  cursor: pointer;
+  color: var(--ink-3);
+  border-radius: 4px;
+}
+
+.map-btn:hover {
+  color: var(--ink);
+}
+
+.map-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

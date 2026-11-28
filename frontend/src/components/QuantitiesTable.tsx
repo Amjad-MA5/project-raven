@@ -1,10 +1,11 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, MapPin } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
 import { canBill, periodQty, type BillingSummary, type ItemSummary } from '../lib/billing.ts';
 import type { Measurement, Risk } from '../lib/types.ts';
 import { RiskCounts } from './RiskBits.tsx';
+import './quantities-map.css';
 
 export interface Focus {
   oz: string;
@@ -17,6 +18,7 @@ interface Props {
   fmt: Format;
   focus: Focus | null;
   onToggle: (id: string, include: boolean) => void;
+  onShowOnMap?: (from: number, to: number) => void;
 }
 
 const COLUMNS = 11;
@@ -44,7 +46,7 @@ function groupLabel(s: ItemSummary): string {
     .join(' › ');
 }
 
-export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props) {
+export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOnMap }: Props) {
   const i18n = useI18n();
   const { t } = i18n;
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -99,7 +101,20 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
                 const focused = focus?.rowIds.includes(m.id);
                 return (
                   <tr key={m.id} className={`${included ? '' : 'is-excluded'}${focused ? ' is-focused' : ''}`}>
-                    <td className="mono">{fmt.station(m.stationFrom)}–{fmt.station(m.stationTo)}</td>
+                    <td className="mono">
+                      {fmt.station(m.stationFrom)}–{fmt.station(m.stationTo)}
+                      {onShowOnMap && (
+                        <button
+                          type="button"
+                          className="map-btn"
+                          aria-label={t('showOnMap')}
+                          title={t('showOnMap')}
+                          onClick={(e) => { e.stopPropagation(); onShowOnMap(m.stationFrom, m.stationTo); }}
+                        >
+                          <MapPin size={14} />
+                        </button>
+                      )}
+                    </td>
                     <td>{sideText(m)}</td>
                     <td className="num">{fmt.qty(m.qtyPrevious, m.unit)}</td>
                     <td className="num">{fmt.qty(m.qtyCumulative, m.unit)}</td>
