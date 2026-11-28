@@ -131,18 +131,22 @@ labelled tile + Label Studio export + database copy (with SHA-256 manifest) is k
   random empty tiles (Ultralytics advises few background images; all 625 made a CPU epoch 3.5× slower).
 - Flips (horizontal + vertical — valid for nadir imagery) on top of the default mosaic / scale / colour augmentation.
 - ~2.3 min per epoch on 8 CPU cores. A first run would have early-stopped on a lucky epoch-1 score, so training was
-  continued from the epoch-18 weights without early stopping.
+  continued from the epoch-18 weights without early stopping, to 58 epochs in total.
 
-Best weights so far (epoch 22 overall), `conf = 0.001`:
+Two checkpoints, `conf = 0.001` (val 36 boxes, test 14 boxes):
 
-| Split | Boxes | Precision | Recall | mAP50 | mAP50-95 |
+| Weights | Split | Precision | Recall | mAP50 | mAP50-95 |
 |---|---|---|---|---|---|
-| val | 36 | 0.51 | 0.38 | **0.25** | 0.09 |
-| test | 14 | 0.23 | 0.43 | **0.34** | 0.20 |
+| epoch 22 | val | 0.51 | 0.38 | 0.25 | 0.09 |
+| epoch 22 | test | 0.23 | 0.43 | **0.34** | **0.20** |
+| epoch 55 (`best.pt`, best on val) | val | 0.58 | 0.43 | **0.37** | **0.14** |
+| epoch 55 (`best.pt`, best on val) | test | 0.09 | 0.25 | 0.09 | 0.04 |
 
-Per class: **car works** (test recall 1.00, mAP50 0.92 on 3 cars); aeropoint and construction_machine are weak and,
-with 7 / 4 test boxes, mostly noise; **posts, manholes and gully grates are not detected** — 8 / 2 / 0 training
-examples. The limit is the labels, not the model or the number of epochs.
+Training longer raised the val score and **dropped the test score**: epoch 55 was picked because it scored best on val,
+and with only 36 val boxes that choice mostly fits val's noise. Per class on test, car fell from mAP50 0.92 (epoch 22,
+3 cars, recall 1.00) to 0.19, and construction_machine from weak to ~0. Posts, manholes and gully grates are not
+detected by either checkpoint (8 / 2 / 0 training examples). With 14 test boxes neither number is reliable; the limit
+is the labels, not the model or the number of epochs.
 
 ## 9. Road curves with SAM 2 (no training)
 
