@@ -1,0 +1,19 @@
+# Partner data and everything derived from it stays local (hackathon data terms).
+out/
+backup/
+runs/
+tools/
+*.tif
+*.tiff
+*.las
+*.laz
+*.xml
+*.jpg
+*.png
+*.mp4
+*.mov
+*.npz
+*.pt
+*.sqlite3
+.k158_admin
+__pycache__/

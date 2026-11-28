@@ -185,6 +185,27 @@ method does not handle yet (needs proper centreline tracing).
 4. Extend the SAM 2 curve measurement to the rest of the corridor (junctions and ramps need centreline tracing).
 5. Feed the detected objects and the masked volumes into the quantity report (`frontend/` on `main`).
 
+## Code (`analysis/`)
+
+Every script takes the partner data path as an argument and writes to `analysis/out/` (git-ignored). Run order:
+
+| Step | Script | What it does |
+|---|---|---|
+| 1 | `grid_clouds.py <pointcloud dir>` | stream each LAZ once → 1 m grids (count, mean z, min z) |
+| 2 | `compare.py <eyes-in-the-sky dir>` | rasterise OKD / EP, progress states per flight, bias-corrected cut / fill between flights |
+| 3 | `ortho_tiles.py <ortho.tif>` | corridor tiles (OKD + 2 m), `tiles.csv` with road-edge metres per tile |
+| 4 | `export_label_tiles.py <ortho.tif>` | 16 m JPEG tiles at native 2.49 cm, train / val / test split by road section |
+| 5 | `labelstudio_setup.py` | one Label Studio project per split, six labels, local-files storage |
+| 6 | `prelabel.py <split> …` | DETR + Grounding DINO drafts pushed as predictions (resumable) |
+| 7 | `labelstudio_review_order.py` | "Review: road edge first" tab in every project |
+| 8 | `backup_labels.py` | tiles + export + DB copy + SHA-256 manifest to `backup/` |
+| 9 | `make_yolo_dataset.py <backup dir>` | YOLO txt labels, balanced train list, `data.yaml` |
+| – | `try_pretrained.py`, `try_detr.py` | zero-shot tests of YOLOv8-OBB, Grounding DINO, DETR (section 5) |
+| – | `try_sam2_curve.py <ortho.tif> [--leg]` | SAM 2 road mask and curve radii (section 9) |
+
+Training: `yolo detect train data=analysis/out/yolo/data.yaml model=yolo11n.pt imgsz=640 batch=8 device=cpu fliplr=0.5 flipud=0.5`.
+The Label Studio scripts read the API token from `tools/labelstudio/.k158_admin` (line 3), which is never committed.
+
 ## Environment used
 
 Windows 11, 8 GB RAM, 8 CPU cores, GTX 1650 (unused, driver too old for CUDA 13). Python 3.12 with torch 2.15 (CPU),
