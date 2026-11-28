@@ -107,8 +107,8 @@ export function summarize(
   const items: ItemSummary[] = [];
   for (const { item, categories } of flattenItems(boq)) {
     contractOz.add(item.oz);
-    const rows = rowsByOz.get(item.oz);
-    if (rows?.length) items.push(build(item.oz, rows, item, categories));
+    // Items nobody measured stay in the bill with nothing billed ("not measured yet").
+    items.push(build(item.oz, rowsByOz.get(item.oz) ?? [], item, categories));
   }
   const unmatched = [...rowsByOz.entries()]
     .filter(([oz]) => !contractOz.has(oz))

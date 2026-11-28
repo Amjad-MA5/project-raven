@@ -16,10 +16,12 @@ import { BoQReadError, flattenItems, readBoQ } from './lib/gaeb/readBoQ.ts';
 import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.ts';
 import { lineTotalCents } from './lib/numbers.ts';
 import { stageResults } from './lib/pipeline.ts';
+import { loadBundleFromFiles, loadBundleFromUrl, SiteBundleError, type SiteBundle } from './site/bundle.ts';
+import { SiteEmpty, SiteView } from './site/SiteView.tsx';
 import { findRisks, risksByMeasurement } from './lib/risks.ts';
 import type { ContractBoQ, MeasurementSet, Risk } from './lib/types.ts';
 
-type Tab = 'quantities' | 'risks' | 'export';
+type Tab = 'site' | 'quantities' | 'risks' | 'export';
 /** Start page, choosing the flights, the (simulated) processing, and the bill. */
 type View = 'start' | 'import' | 'processing' | 'results';
 type Message = { kind: 'ok' | 'error'; text: string } | null;
@@ -27,6 +29,12 @@ type Message = { kind: 'ok' | 'error'; text: string } | null;
 const EXAMPLE_CONTRACT = 'K158_LV_Beispiel.X86';
 const EXAMPLE_MEASUREMENTS = 'K158_Aufmass_Beispiel.json';
 const LANG_KEY = 'raven-lang';
+
+/** YYYY-MM-DD from a flight file name such as K158_2026-11-05.laz. */
+function flightDate(name?: string): string | undefined {
+  const m = name && /(\d{4})-?(\d{2})-?(\d{2})/.exec(name);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : undefined;
+}
 
 function storedLang(): Lang {
   try {
@@ -61,6 +69,9 @@ export function App() {
   const [flights, setFlights] = useState<FlightSelection>({});
   const [focus, setFocus] = useState<Focus | null>(null);
   const [message, setMessage] = useState<Message>(null);
+  const [bundle, setBundle] = useState<SiteBundle | null>(null);
+  const [bundleState, setBundleState] = useState<{ loading: boolean; error?: string }>({ loading: true });
+  const [focusRange, setFocusRange] = useState<{ from: number; to: number; key: number } | undefined>();
   const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
 
   const fmt = useMemo(() => makeFormat(i18n.locale, contract?.currency ?? 'EUR'), [i18n.locale, contract?.currency]);
@@ -113,9 +124,39 @@ export function App() {
     void loadExample();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The site bundle the drone processing wrote next to the app (git-ignored); none is fine.
+  useEffect(() => {
+    loadBundleFromUrl(`${import.meta.env.BASE_URL}local-site/`)
+      .then((b) => {
+        setBundle(b);
+        setBundleState({ loading: false });
+      })
+      .catch((e) => setBundleState({ loading: false, error: e instanceof SiteBundleError && e.code === 'no_site_json' ? undefined : bundleErrorText(e) }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A bundle's measured quantities replace the example quantities (the example contract stays).
+  useEffect(() => {
+    if (bundle?.measurements && (!set || set.source === EXAMPLE_MEASUREMENTS)) setSet(bundle.measurements);
+  }, [bundle, set]);
+
+  const bundleErrorText = (e: unknown) =>
+    i18n.t('siteError', { reason: e instanceof SiteBundleError ? `${e.code}${e.file ? ` (${e.file})` : ''}` : String(e) });
+
+  const openFolder = async (files: FileList) => {
+    setBundleState({ loading: true });
+    try {
+      setBundle(await loadBundleFromFiles(files));
+      setBundleState({ loading: false });
+    } catch (e) {
+      setBundleState({ loading: false, error: bundleErrorText(e) });
+    }
+  };
+
+  const firstTab = (): Tab => (bundle ? 'site' : 'quantities');
+
   const openExampleBill = async () => {
     await loadExample();
-    setTab('quantities');
+    setTab(firstTab());
     setView('results');
   };
 
@@ -175,8 +216,25 @@ export function App() {
     setView('processing');
   };
   const showBill = () => {
-    setTab('quantities');
+    setTab(firstTab());
     setView('results');
+  };
+
+  const initialPair = useMemo(() => {
+    const ids = new Set(bundle?.flights.map((f) => f.id));
+    const a = flightDate(flights.previous?.fileName);
+    const b = flightDate(flights.current?.fileName);
+    return a && b && ids.has(a) && ids.has(b) ? { a, b } : undefined;
+  }, [bundle, flights]);
+
+  const showOnMap = (from: number, to: number) => {
+    setFocusRange({ from, to, key: Date.now() });
+    setTab('site');
+  };
+  const showInBill = (from: number, to: number) => {
+    const rows = (set?.measurements ?? []).filter((m) => m.stationFrom < to && m.stationTo > from).sort((x, y) => x.oz.localeCompare(y.oz));
+    if (rows.length) setFocus({ oz: rows[0].oz, rowIds: rows.map((m) => m.id) });
+    setTab('quantities');
   };
 
   // One indicator slides under the selected tab; it jumps into place first, then animates.
@@ -261,7 +319,7 @@ export function App() {
                   aria-hidden
                 />
               )}
-              {(['quantities', 'risks', 'export'] as Tab[]).map((id) => (
+              {(['site', 'quantities', 'risks', 'export'] as Tab[]).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -272,12 +330,20 @@ export function App() {
                   className="tab"
                   onClick={() => setTab(id)}
                 >
-                  {t(id === 'quantities' ? 'tabQuantities' : id === 'risks' ? 'tabRisks' : 'tabExport')}
+                  {t(id === 'site' ? 'tabSite' : id === 'quantities' ? 'tabQuantities' : id === 'risks' ? 'tabRisks' : 'tabExport')}
                   {id === 'risks' && openRisks > 0 && <span className="tab-count">{openRisks}</span>}
                 </button>
               ))}
             </div>
             <section className="panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+              {tab === 'site' &&
+                (bundle ? (
+                  <SiteView bundle={bundle} fmt={fmt} initialPair={initialPair} focusRange={focusRange} onShowInBill={showInBill} />
+                ) : bundleState.loading ? (
+                  <div className="empty">{t('siteLoading')}</div>
+                ) : (
+                  <SiteEmpty onOpenFolder={openFolder} error={bundleState.error} />
+                ))}
               {tab === 'quantities' && (
                 <QuantitiesTable
                   summary={summary}
@@ -285,6 +351,7 @@ export function App() {
                   fmt={fmt}
                   focus={focus}
                   onToggle={(id, include) => setOverrides((o) => ({ ...o, [id]: include }))}
+                  onShowOnMap={bundle ? showOnMap : undefined}
                 />
               )}
               {tab === 'risks' && <RiskList risks={risks} items={itemsByOz} fmt={fmt} onShow={showRisk} />}

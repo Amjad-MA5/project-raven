@@ -56,6 +56,15 @@ describe('billing decisions', () => {
     expect(summary.unmatched.map((s) => s.oz)).toEqual(['01.0050']);
   });
 
+  it('keeps contract items nobody measured, with nothing billed', () => {
+    const only = { ...set, measurements: set.measurements.filter((m) => m.oz === '01.0020') };
+    const s = summarize(boq, only, findRisks(boq, only), risksByMeasurement(findRisks(boq, only)), {});
+    const missing = s.items.find((i) => i.oz === '01.0030')!;
+    expect(missing.rows).toEqual([]);
+    expect(missing.cumulativeCents).toBe(0);
+    expect(s.totals.itemsBilled).toBe(1);
+  });
+
   it('lets a reviewer bill a checked row, but never one outside the contract', () => {
     const checked = set.measurements.find((m) => m.status === 'check')!;
     const outside = set.measurements.find((m) => m.oz === '01.0050')!;

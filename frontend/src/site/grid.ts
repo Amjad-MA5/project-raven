@@ -230,17 +230,17 @@ export function sectionQuantities(b: SiteBundle, from: number, to: number): Reco
     let st = c.states.get(f.id);
     if (!st) c.states.set(f.id, (st = classify(f.dem, okd, ep)));
     const v = cutFill(dz, cells, LOD, union(first.mask, f.mask), b.grid.cellM);
-    const n = { '01.0040': 0, '02.0010': 0, '02.0020': 0, '02.0030': 0 };
+    const n = { '01.0040': 0, '02.0020': 0, '02.0030': 0, '02.0040': 0 };
     for (let i = 0; i < cells.length; i++) {
       if (!cells[i]) continue;
       const s = st[i];
       if (s <= 2) n['01.0040']++;
-      if (s === 0) n['02.0030']++;
+      if (s === 0) n['02.0040']++;
       const z = f.dem[i];
       const o = okd[i];
       if (Number.isNaN(o) || Number.isNaN(z) || z > o + TOL) continue;
-      if (z >= o - 0.1 - TOL) n['02.0010']++;
-      if (z >= o - 0.04 - TOL) n['02.0020']++;
+      if (z >= o - 0.1 - TOL) n['02.0020']++; // base course laid
+      if (z >= o - 0.04 - TOL) n['02.0030']++; // binder laid
     }
     return { '01.0020': v.cutM3, '01.0030': v.fillM3, ...Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x * cellA])) };
   };

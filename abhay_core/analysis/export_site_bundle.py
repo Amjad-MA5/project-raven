@@ -16,9 +16,9 @@ ITEMS = [  # oz, unit, method, status, note
     ("01.0020", "m3", VOL, "ok", ""),
     ("01.0030", "m3", VOL, "ok", ""),
     ("01.0040", "m2", AREA, "ok", ""),
-    ("02.0010", "m2", AREA, "ok", ""),
-    ("02.0020", "m2", AREA, "check", "Schichten von 4–6 cm liegen unter der Höhenauflösung von ±5 cm"),
-    ("02.0030", "m2", AREA, "check", "Schichten von 4–6 cm liegen unter der Höhenauflösung von ±5 cm"),
+    ("02.0020", "m2", AREA, "ok", ""),                 # asphalt base course (top = OKD - 10 cm)
+    ("02.0030", "m2", AREA, "check", "Schichten von 4–6 cm liegen unter der Höhenauflösung von ±5 cm"),  # binder
+    ("02.0040", "m2", AREA, "check", "Schichten von 4–6 cm liegen unter der Höhenauflösung von ±5 cm"),  # surface
 ]
 OFF_AXIS = "außerhalb der Hauptachse (Einmündungen)"
 
@@ -149,9 +149,9 @@ def layer_areas(dem, okd, ep, cells):
     with np.errstate(invalid="ignore"):
         top = dem <= okd + TOL
         return {"01.0040": cells & np.isin(st, (0, 1, 2)),
-                "02.0010": has & top & (dem >= okd - 0.10 - TOL),
-                "02.0020": has & top & (dem >= okd - 0.04 - TOL),
-                "02.0030": cells & (st == 0)}
+                "02.0020": has & top & (dem >= okd - 0.10 - TOL),   # base course laid (binder + surface missing)
+                "02.0030": has & top & (dem >= okd - 0.04 - TOL),   # binder laid (surface missing)
+                "02.0040": cells & (st == 0)}                       # surface course laid
 
 
 def item_quantities(cells, dems, okd, ep, masks, biases=None, details=None):
@@ -356,7 +356,7 @@ def selftest():
         s_prv = sum(r["qty_previous"] for r in rows if r["oz"] == oz)
         assert np.isclose(s_cum, cum, atol=0.01) and np.isclose(s_prv, prv, atol=0.01), (oz, s_cum, cum, s_prv, prv)
     assert any("Hauptachse" in r["note"] for r in rows), "junction leg must land in the remainder"
-    assert total["01.0030"][1] > 0 and total["02.0030"][1] == okd[np.isfinite(okd)].size - 9  # machine cells not at OKD
+    assert total["01.0030"][1] > 0 and total["02.0040"][1] == okd[np.isfinite(okd)].size - 9  # machine cells not at OKD
 
     # (d) bias of a +0.02 m shift on stable ground
     rng = np.random.default_rng(0)

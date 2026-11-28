@@ -245,6 +245,16 @@ export function SiteMap({ bundle, flight, layers, overlays, view, onView, swipe,
   const tf = `matrix(${1 / m} 0 0 ${-1 / m} ${size.w / 2 - view.cx / m} ${size.h / 2 + view.cy / m})`;
   const pts = (r: Ring | [number, number, number][]) => r.map((p) => `${p[0]},${p[1]}`).join(' ');
   const axis = bundle.design.axis;
+  // Labels at round stations, denser when zoomed in.
+  const every = m < 0.5 ? 50 : m < 1.5 ? 100 : 200;
+  const ticks = useMemo(() => {
+    const out: [number, [number, number, number]][] = [];
+    for (let k = 0, i = 0; k * every <= axis[axis.length - 1][2]; k++) {
+      while (i < axis.length - 1 && axis[i][2] < k * every) i++;
+      out.push([k * every, axis[i]]);
+    }
+    return out;
+  }, [axis, every]);
   const hl = highlight ? axis.filter((p) => p[2] >= highlight.from && p[2] <= highlight.to) : [];
   const scale = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find((l) => l / m >= 80) ?? 2000;
   const at = hover && stationOf(axis, hover.x, hover.y);
@@ -282,9 +292,9 @@ export function SiteMap({ bundle, flight, layers, overlays, view, onView, swipe,
             : <polygon points={pts(done.ring)} className="sm-shape" />)}
           {live.length > 0 && <polyline points={pts(live)} className="sm-draft" />}
         </g>
-        {layers.design && axis.filter((_, i) => i % 200 === 0 || i === axis.length - 1).map((p) => (
-          <text key={p[2]} className="sm-station" x={(p[0] - view.cx) / m + size.w / 2 + 6} y={(view.cy - p[1]) / m + size.h / 2}>
-            {fmtStation(p[2])}
+        {layers.design && ticks.map(([s, p]) => (
+          <text key={s} className="sm-station" x={(p[0] - view.cx) / m + size.w / 2 + 6} y={(view.cy - p[1]) / m + size.h / 2}>
+            {fmtStation(s)}
           </text>
         ))}
       </svg>

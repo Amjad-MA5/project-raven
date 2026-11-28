@@ -219,7 +219,9 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
                         </td>
                         <td className="text-cell">
                           <div>{s.item?.shortText ?? note ?? '–'}</div>
-                          <div className="sub">{t('sectionsBilled', { billed: s.included.length, all: s.rows.length })}</div>
+                          <div className="sub">
+                            {s.rows.length ? t('sectionsBilled', { billed: s.included.length, all: s.rows.length }) : t('notMeasured')}
+                          </div>
                         </td>
                         <td>{s.unit}</td>
                         <td className="num">{s.item ? fmt.qty(s.item.qty, s.unit) : '–'}</td>
