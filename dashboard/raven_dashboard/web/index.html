@@ -15,6 +15,7 @@
   h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8da2b3; margin: 0 0 8px; }
   .muted { color: #8da2b3; font-size: 12px; overflow-wrap: anywhere; }
   .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: #00dcff; margin-right: 8px; }
+  .swatch.design { background: #ff9d00; }
   .value { color: #8da2b3; font-variant-numeric: tabular-nums; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #e8b93c; }
   .dot.ready { background: #45cf7a; } .dot.error { background: #ef5b5b; }
@@ -51,6 +52,11 @@
     <div class="row" style="margin-top:10px"><span style="flex:1">Detail</span>
       <select id="level" aria-label="Detail level"><option value="auto">auto (by zoom)</option></select></div>
   </section>
+  <section id="designPanel" hidden>
+    <h2><span class="swatch design"></span>Design (planned)</h2>
+    <label class="row"><input type="checkbox" id="showDesign" checked> show design lines (O)</label>
+    <div class="muted" id="designName" style="margin-top:6px"></div>
+  </section>
   <section class="muted">SAM 3, text prompt <b>road</b>. Masks are unchecked model output.</section>
 </aside>
 <main>
@@ -65,7 +71,7 @@
 const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
-let result = null, miniImage = null;
+let result = null, miniImage = null, designLines = [];
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -207,6 +213,33 @@ function drawPending() {
   ctx.setLineDash([]);
 }
 
+// ---------------------------------------------------------------- design lines
+async function loadDesign() {
+  const response = await fetch('/api/design');
+  if (!response.ok) throw new Error(`design lines: ${response.statusText}`);
+  designLines = (await response.json()).lines.map(line => {
+    const xs = line.points.map(p => p[0]), ys = line.points.map(p => p[1]);
+    return { ...line, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+  });
+  draw();
+}
+function drawDesign() {
+  if (!designLines.length || !$('#showDesign').checked) return;
+  const [x0, y0, x1, y1] = visible();
+  const far = view.scale * info.resolution[0] > 0.4;      // more than 40 cm per screen pixel: thin lines
+  ctx.lineJoin = 'round';
+  for (const [kind, width] of [['breakline', far ? 0.6 : 1.2], ['boundary', far ? 1 : 2.5]]) {
+    ctx.beginPath();
+    for (const line of designLines) {
+      const [a, b, c, d] = line.box;
+      if (line.kind !== kind || a > x1 || c < x0 || b > y1 || d < y0) continue;
+      line.points.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    }
+    if (!far) { ctx.lineWidth = width + 2; ctx.strokeStyle = '#000000a0'; ctx.stroke(); }   // dark rim for contrast
+    ctx.lineWidth = width; ctx.strokeStyle = '#ff9d00'; ctx.stroke();
+  }
+}
+
 // ---------------------------------------------------------------- drawing
 let framePending = false;
 function draw() { if (!framePending) { framePending = true; requestAnimationFrame(frame); } }
@@ -216,7 +249,7 @@ function frame() {
   if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
   ctx.imageSmoothingEnabled = view.scale > 0.5;
-  drawTiles(); drawMasks(); drawPending(); drawMini();
+  drawTiles(); drawMasks(); drawDesign(); drawPending(); drawMini();
 }
 function drawMini() {
   if (!miniImage) return;
@@ -313,6 +346,7 @@ window.addEventListener('keydown', e => {
   else if (key === '-') zoomBy(1.4);
   else if (key === '0') fit();
   else if (key === 'h') { $('#show').checked = !$('#show').checked; draw(); }
+  else if (key === 'o' && info.design) { $('#showDesign').checked = !$('#showDesign').checked; $('#showDesign').onchange(); }
   else return;
   e.preventDefault();
 });
@@ -325,6 +359,7 @@ $('#fit').onclick = fit;
 for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
+$('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 window.addEventListener('resize', () => info && moved());
 
 // ---------------------------------------------------------------- start
@@ -347,6 +382,11 @@ async function start() {
   image.src = '/overview.jpg';
   if (!fromHash()) view = { x: info.width / 2, y: info.height / 2, scale: fitScale() };
   moved(); map.focus();
+  if (info.design) {
+    $('#designPanel').hidden = false; $('#designName').textContent = info.design.name;
+    $('#showDesign').checked = load('design', true) !== false;
+    await loadDesign();
+  }
 }
 window.addEventListener('hashchange', () => { if (info && fromHash()) moved(); });
 start().catch(error => banner(`Could not start: ${error.message}`));

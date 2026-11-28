@@ -49,7 +49,7 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 |---|---|
 | A Linux machine | [`pixi`](https://pixi.sh) installs Python and every package; the default environment is about 3.2 GB (40 s on the Colab VM), the optional `torch` environment about 11 GB more |
 | Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch in `torch`, with a separate `sam3` environment adding Transformers and torchvision |
-| Dataset access | Access to the gated [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) repo for point clouds and design files, and the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) repo for GeoTIFFs |
+| Dataset access | Access to the gated [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) repo for point clouds, and the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) repo for GeoTIFFs and LandXML design files |
 | For the browser viewer | Once: `pixi run ll viewer setup` (pinned Node and the OpenLiDARViewer build, needs network, about 1.5 min). For the browser checks: `pixi run browsers` (Chromium) |
 | A GPU (optional) | PyTorch training and WebGL rendering; everything else runs on the CPU |
 
@@ -62,12 +62,11 @@ pixi install -e torch                      # optional, only for PyTorch (CUDA 12
 pixi install -e sam3                       # optional, PyTorch + Transformers for road following via segment-lidar
 pixi run hf auth login                     # skip if a token is cached
 
-# point clouds and design files from the gated challenge dataset
+# point clouds from the gated challenge dataset
 pixi run hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/hackathon-2026 \
-  --include "challenges/eyes-in-the-sky/pointclouds/*.laz" \
-  --include "challenges/eyes-in-the-sky/design/*.xml"
+  --include "challenges/eyes-in-the-sky/pointclouds/*.laz"
 
-# both GeoTIFFs from the private Bunte dataset
+# GeoTIFFs and LandXML design files from the private Bunte dataset
 pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 
 # or just one .laz (repeat --include per pattern: huggingface_hub 2.5.0 reads extra patterns after one flag as filenames)
@@ -82,8 +81,6 @@ What `challenges/eyes-in-the-sky/` holds (sizes and point counts read from the f
 | `pointclouds/K158_2025-01-22.laz` | 1,217,071,509 B | 142,074,861 |
 | `pointclouds/K158_2026-01-15.laz` | 1,101,998,383 B | 143,130,027 |
 | `pointclouds/K158_2026-11-05.laz` | 965,143,013 B | 108,174,739 |
-| `design/*.xml` (two LandXML designs) | 11.7 MB and 1.8 MB | |
-
 All three `.laz` are LAS 1.4, point format 7, scale 0.0001 m, in chunks of 50,000 points. laspy reads the CRS name ("ETRS89 / UTM zone 32N") only from the
 2026-11-05 file; the challenge README states EPSG:25832 for the data. In the commands below `$K` stands for
 `data/hackathon-2026/challenges/eyes-in-the-sky/pointclouds/K158_2026-11-05.laz`.
@@ -245,12 +242,14 @@ pixi run ll copc $K --out k158.copc.laz    # refuses when PDAL's memory estimate
 
 `tif-loader` opens GeoTIFF metadata without reading the raster pixels. Request coordinate windows in the file's CRS or walk fixed-size pixel tiles; data stays in memory until you explicitly save a window or choose an output directory.
 
-The GeoTIFFs are in the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset. After downloading it in step 1, use either date:
+The private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset contains the two GeoTIFFs and these LandXML design files. After downloading it in step 1, use either GeoTIFF date:
 
-| File | Size |
-|---|---:|
-| `24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | 8,566,704,519 B |
-| `24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | 8,202,289,374 B |
+| File | Type | Size |
+|---|---|---:|
+| `24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | GeoTIFF | 8,566,704,519 B |
+| `24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff` | GeoTIFF | 8,202,289,374 B |
+| `K158N-EP-V31.xml` | LandXML design | 11,749,965 B |
+| `K158N-DGM-OKD-V2.xml` | LandXML design | 1,807,284 B |
 
 ```bash
 T=data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff

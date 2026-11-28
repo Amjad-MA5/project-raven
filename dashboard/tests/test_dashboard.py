@@ -16,6 +16,7 @@ from tif_loader import TifSource
 
 from raven_dashboard import grid
 from raven_dashboard.analyzer import Analyzer
+from raven_dashboard.design import load_lines
 from raven_dashboard.grid import CHIP, CORE, MARGIN, Chip, Coverage
 from raven_dashboard.server import BadRequest, Tiles, make_server, parse_segment
 
@@ -377,6 +378,70 @@ def test_segment_and_mask_endpoints_end_to_end_write_nothing(served, raster):
     for path in ("/mask/3/0/0.png", "/mask/2/999/999.png", "/mask/2/-1/0.png"):
         assert get(path)[0] == 404, path
     assert sorted(p.name for p in raster.parent.iterdir()) == before
+
+
+# ---------------------------------------------------------------- design lines
+def landxml(path, boundary, breakline, definition=True):
+    """A tiny LandXML surface; points are given as raster pixels and written as northing easting elevation."""
+    def points(pixels):
+        out = []
+        for x, y in pixels:
+            easting, northing = TRANSFORM @ (x, y)
+            out.append(f"{northing:.4f} {easting:.4f} 5.0")
+        return " ".join(out)
+
+    surface = (f'<SourceData><Boundaries><Boundary bndType="outer"><PntList3D>{points(boundary)}</PntList3D></Boundary>'
+               f'</Boundaries><Breaklines><Breakline><PntList3D>{points(breakline)}</PntList3D></Breakline>'
+               f'</Breaklines></SourceData>')
+    mesh = '<Definition surfType="TIN"><Pnts/><Faces/></Definition>' if definition else ""
+    path.write_text('<?xml version="1.0" encoding="ISO-8859-1"?><LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2">'
+                    f'<Surfaces><Surface name="a">{surface}{mesh}</Surface><Surface name="lines">{surface}</Surface>'
+                    '</Surfaces></LandXML>')
+    return path
+
+
+def test_design_lines_are_placed_on_the_raster(source, tmp_path):
+    corners, middle = [(100, 200), (900, 200), (900, 600), (100, 600)], [(100, 400), (900, 450)]
+    lines = load_lines(landxml(tmp_path / "okd.xml", corners, middle), source)
+    assert [line["kind"] for line in lines] == ["boundary", "breakline"]       # the copy without a mesh is skipped
+    assert np.allclose(lines[0]["points"], corners + corners[:1], atol=0.11)   # a boundary is closed
+    assert np.allclose(lines[1]["points"], middle, atol=0.11)
+
+
+@pytest.mark.parametrize("content, message", [
+    ("<LandXML", "not readable"),
+    ("<LandXML/>", "no surface boundaries"),
+    ('<LandXML><Surface><Definition/><Breakline><PntList3D>1 2 3 4</PntList3D></Breakline></Surface></LandXML>', "triples"),
+    ('<LandXML><Surface><Definition/><Breakline><PntList3D>1 2 3 4 5 6</PntList3D></Breakline></Surface></LandXML>', "outside"),
+])
+def test_unusable_design_files_are_refused(source, tmp_path, content, message):
+    path = tmp_path / "bad.xml"
+    path.write_text(content)
+    with pytest.raises(ValueError, match=message):
+        load_lines(path, source)
+
+
+def test_server_serves_the_design_only_when_it_has_one(served, source, coverage, tmp_path):
+    get, _ = served
+    assert json.loads(get("/api/info")[2])["design"] is None and get("/api/design")[0] == 404
+    lines = load_lines(landxml(tmp_path / "okd.xml", [(1, 1), (9, 1), (9, 9)], [(1, 5), (9, 5)]), source)
+    server = make_server(source, Tiles(source, coverage), Analyzer(source, coverage, ColourSegmenter()), 0,
+                         {"name": "okd.xml", "lines": lines})
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        def fetch(path):
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+            connection.request("GET", path)
+            response = connection.getresponse()
+            body = response.read()
+            connection.close()
+            return response.status, json.loads(body)
+
+        assert fetch("/api/info")[1]["design"] == {"name": "okd.xml"}
+        assert fetch("/api/design") == (200, {"name": "okd.xml", "lines": lines})
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_only_8_bit_rasters_are_shown(tmp_path):

@@ -2,6 +2,7 @@
 
   /                          the page (web/index.html)
   /api/info                  raster facts and the analysis grid
+  /api/design                the design surface's lines (raster pixel coordinates)
   /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16
                              queue this view for road segmentation and list its masks (raster pixel coordinates)
   /mask/<level>/<i>/<j>.png  road mask of one chip's core, grey value = score in percent
@@ -123,15 +124,18 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     return view, None if raw_level == "auto" else int(raw_level)
 
 
-def source_info(source, tiles) -> dict:
-    return {"name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
+def source_info(source, tiles, design=None) -> dict:
+    return {"design": None if design is None else {"name": design["name"]},
+            "name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
             "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
             "prompt": PROMPT}
 
 
-def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServer:
-    info = json.dumps(source_info(source, tiles)).encode()
+def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None) -> ThreadingHTTPServer:
+    """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None."""
+    info = json.dumps(source_info(source, tiles, design)).encode()
+    design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
 
     class Handler(BaseHTTPRequestHandler):
@@ -165,6 +169,8 @@ def make_server(source, tiles: Tiles, analyzer, port: int) -> ThreadingHTTPServe
                     return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if url.path == "/api/info":
                     return self._send(200, info, "application/json")
+                if url.path == "/api/design" and design_body is not None:
+                    return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
                 if url.path == "/api/segment":

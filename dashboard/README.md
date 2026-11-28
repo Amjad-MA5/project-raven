@@ -7,6 +7,7 @@ pixi install -e sam3                  # once: PyTorch + Transformers
 pixi run hf auth login                # once: a token with access to facebook/sam3
 pixi run dashboard                    # K158 orthophoto on http://127.0.0.1:8097/
 pixi run dashboard other.tif --port 8098
+pixi run dashboard other.tif --design surface.xml   # draw the lines of a LandXML surface
 ```
 
 On a remote machine, forward the port (VS Code → **Ports** → `8097`). The map works at once; SAM 3 loads in the background (about 20 s on the Colab VM with the weights already downloaded).
@@ -19,6 +20,7 @@ On a remote machine, forward the port (VS Code → **Ports** → `8097`). The ma
 | Zoom | wheel, double click, `+` `−`; `0` shows the whole raster |
 | Show or hide the road | the checkbox or `H`; **opacity** slider |
 | Filter | the **minimum score** slider (0.30 to 0.95, instant) |
+| Show or hide the design lines | the checkbox or `O` |
 | Share a place | the address bar holds `#E=…&N=…&width=…` (EPSG:25832 metres) |
 
 Dashed squares are areas still being segmented; until one is ready, it shows what another detail level found there. Masks stay in memory, so going back to a place is immediate. The overview map shows all road found so far.
@@ -29,6 +31,10 @@ Dashed squares are areas still being segmented; until one is ready, it shows wha
 - SAM 3 gets the text prompt `road`. The score of a pixel is that of the best road mask covering it.
 - Only the central 756 × 756 pixels of each mask are kept (38, 76, 152 or 305 m). These squares tile the raster without overlap; the surrounding margin gives the model context.
 - One worker segments one chip at a time. The newest view goes to the front, nearest the centre first; when the view is finished, the surrounding chips are done ahead.
+
+## Design lines (orange)
+
+With the K158 orthophoto, the lines of `design/K158N-DGM-OKD-V2.xml` are drawn if the file is in `data/`: the surface's outer edges and holes (thick) and its breaklines (thin; thinner still when zoomed out). OKD appears to be the planned finished pavement surface (the dataset does not define the name). It shows the **plan, not what has been built**, and the file does not say which line is a pavement edge, a lane division or a kerb. Only the position seen from above is drawn, not the height. The file declares no coordinate system; the raster's (EPSG:25832) is assumed.
 
 ## Limits
 
@@ -44,7 +50,7 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 
 ## Files and tests
 
-`raven_dashboard/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3), `server.py` (tiles, masks and API), `web/index.html` (the page).
+`raven_dashboard/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3), `design.py` (LandXML lines), `server.py` (tiles, masks and API), `web/index.html` (the page).
 
 ```bash
 pixi run test-dash                    # synthetic GeoTIFF and a stand-in segmenter: no GPU, no network, no partner data
