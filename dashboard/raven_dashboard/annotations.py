@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import math
 import os
 import tempfile
 import unicodedata
@@ -32,16 +33,29 @@ class AnnotationStore:
             raise ValueError("use a single line of text for the class name")
 
     def _check_box(self, box):
-        if not isinstance(box, dict) or box.keys() - {"class"} != {"id", "x", "y", "width", "height"}:
+        if not isinstance(box, dict) or box.keys() - {"class", "angle"} != {"id", "x", "y", "width", "height"}:
             raise ValueError("expected a bounding box")
         if "class" in box:
             self._check_class(box["class"])
         if not isinstance(box["id"], str) or str(UUID(box["id"])) != box["id"]:
             raise ValueError("invalid box ID")
         x, y, w, h = (box[key] for key in ("x", "y", "width", "height"))
-        if any(type(value) is not int for value in (x, y, w, h)):
-            raise ValueError("box coordinates must be integer pixels")
-        if not (0 <= x < x + w <= self.image["width"] and 0 <= y < y + h <= self.image["height"]):
+        width, height = self.image["width"], self.image["height"]
+        # Local dimensions can exceed one raster axis when a long box is rotated.
+        limit = math.hypot(width, height)
+        if any(type(n) is not int or not 1 <= n <= limit for n in (w, h)):
+            raise ValueError("box dimensions must be positive integer pixels within the image diagonal")
+        if any(type(n) not in (int, float) or not -limit <= n <= 2 * limit for n in (x, y)):
+            raise ValueError("invalid box position")
+        angle = box.get("angle", 0)
+        if type(angle) not in (int, float) or not 0 <= angle < 360:
+            raise ValueError("box angle must be in [0, 360) degrees")
+        radians = math.radians(angle)
+        c, s = abs(math.cos(radians)), abs(math.sin(radians))
+        rx, ry = (w * c + h * s) / 2, (w * s + h * c) / 2
+        cx, cy = x + w / 2, y + h / 2
+        eps = 1e-7  # Rotation and boundary clamping use floating-point coordinates.
+        if not (rx - eps <= cx <= width - rx + eps and ry - eps <= cy <= height - ry + eps):
             raise ValueError("box outside the image")
 
     def read(self):

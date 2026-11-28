@@ -92,6 +92,9 @@ The server accepts `--port` if you need another port. The original dashboard com
 ### Label and save
 
 In **Label** mode, click an object to center a box on it. Drag a corner or edge handle to resize the box.
+Drag the **round handle** above the selected box to rotate it around its center, or enter an angle in
+**Rotation (°)** and press Enter. Positive angles turn clockwise. The square handles resize along the
+box’s rotated edges. At an image boundary, the editor shifts the center just enough to keep all corners inside.
 The next click uses the last resized dimensions. Click a box to select it, drag its body to move it, or press
 **Delete** to remove it. Scroll to zoom, click the overview to jump, or switch to **Navigate** to drag the map.
 
@@ -103,8 +106,9 @@ Each new box displays its class on the map. To label an existing box, click it a
 Completed edits autosave to the JSON file printed at startup, under the Git-ignored `dashboard/labels/` directory.
 Use `--labels-dir /path/to/labels` to choose a different directory. Reopen the same TIFF with the same labels
 directory to resume. The image key includes the resolved TIFF path, size, and modification time.
-Each box has a stable ID and integer `x`, `y`, `width`, and `height` in original raster pixels,
-measured from the top-left. Right and bottom bounds are exclusive. If a save fails, keep the tab open,
+Each box stores a stable ID, integer `width` and `height`, and the top-left position `x`, `y` before rotation,
+all in original raster pixels. Its optional `angle` is clockwise degrees around the center
+`(x + width/2, y + height/2)`. A missing angle means 0°. Positions can be fractional after rotation or resizing. If a save fails, keep the tab open,
 address the reported error, and click **Retry**.
 
 ### Compare two surveys

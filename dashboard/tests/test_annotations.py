@@ -59,6 +59,31 @@ def test_separate_images_and_concurrent_edits(raster, tmp_path):
         elsewhere.apply(edit(None, box))
 
 
+def test_oriented_box_bounds_and_legacy_rotation(raster, tmp_path):
+    source = SimpleNamespace(path=raster, width=800, height=600)
+    store = AnnotationStore(source, tmp_path)
+    box = dict(id=str(uuid4()), x=350, y=70, width=20, height=650, angle=90)
+
+    def edit(before, after):
+        store.apply({"image": store.image["id"], "before": before, "after": after})
+
+    # A tall local rectangle fits across the image after rotation.
+    edit(None, box)
+    assert store.read()["boxes"] == [box]
+    with pytest.raises(ValueError, match="outside"):
+        edit(box, dict(box, angle=0))
+    for angle in (True, "90", float("inf"), float("nan"), -1, 360):
+        with pytest.raises(ValueError, match="angle"):
+            edit(box, dict(box, angle=angle))
+    original = dict(id=str(uuid4()), x=0, y=0, width=20, height=20)
+    edit(None, original)
+    with pytest.raises(ValueError, match="outside"):
+        edit(original, dict(original, angle=45))
+    rotated = dict(original, angle=45, x=4.15, y=4.15)
+    edit(original, rotated)
+    assert store.read()["boxes"] == [box, rotated]
+
+
 def test_classes_in_legacy_annotations(raster, tmp_path):
     source = SimpleNamespace(path=raster, width=800, height=600)
     store = AnnotationStore(source, tmp_path)
@@ -195,6 +220,45 @@ def test_box_editor_in_chromium(raster, past_raster, tmp_path):
             drag((520, 170), (540, 180))   # bottom right handle
             saved()
             sized = dict(box, width=60, height=50)
+            assert store.read()["boxes"] == [sized]
+
+            # Rotate around the center, then resize along its rotated width axis.
+            angle_input = page.get_by_role("spinbutton", name="Rotation in degrees")
+            drag((510, 106), (559, 155))
+            saved()
+            assert store.read()["boxes"] == [dict(sized, angle=90)]
+            page.wait_for_function("ctx.getImageData(235*2,185*2,1,1).data[1] === 207")
+            drag((510, 185), (510, 195))
+            saved()
+            assert store.read()["boxes"] == [dict(sized, x=175, y=135, width=70, angle=90)]
+            drag((510, 195), (510, 185))
+            saved()
+            angle_input.fill("45")
+            angle_input.press("Enter")
+            saved()
+            tilted = dict(sized, angle=45)
+            assert store.read()["boxes"] == [tilted]
+            reopened = browser.new_page(viewport=page.viewport_size, device_scale_factor=2)
+            reopened.goto(url)
+            expect(reopened.locator("#box-status")).to_have_text("All edits saved")
+            # This point is inside the tilted rectangle but beyond its original bottom edge.
+            reopened.mouse.click(516, 186)
+            expect(reopened.get_by_label("Rotation in degrees")).to_have_value("45")
+            reopened.mouse.wheel(0, -100)
+            reopened.wait_for_function("""() => {
+                if (view.scale >= 0.9) return false;
+                const [x, y] = toScreen(210 + 5 / Math.sqrt(2), 155 + 55 / Math.sqrt(2));
+                return ctx.getImageData(x * 2, y * 2, 1, 1).data[1] === 207;
+            }""")
+            reopened.close()
+            drag((510, 155), (520, 167))
+            saved()
+            assert store.read()["boxes"] == [dict(tilted, x=190, y=142)]
+            drag((520, 167), (510, 155))
+            saved()
+            angle_input.fill("0")
+            angle_input.press("Enter")
+            saved()
             assert store.read()["boxes"] == [sized]
 
             page.mouse.move(500, 150)

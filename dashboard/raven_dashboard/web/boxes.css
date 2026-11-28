@@ -38,3 +38,7 @@ body.box-editor { --accent: #ffcf71; }
   #fff 7px 9px, #18212a 9px 10px, transparent 10px); }
 #swipe-divider span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   border: 1px solid white; border-radius: 16px; padding: 1px 6px; background: #222c34; color: white; }
+
+.box-angle-row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
+#box-angle { width: 6em; padding: 4px 6px; border: 1px solid #455768; border-radius: 5px;
+  background: #12181d; color: inherit; font: inherit; }

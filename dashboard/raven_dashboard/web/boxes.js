@@ -30,6 +30,10 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       <button id="box-delete" title="Delete selected box (Delete)">Delete</button>
     </div>
     <div id="box-selected-class-row" hidden>
+      <label class="box-angle-row">Rotation (°)
+        <input id="box-angle" type="number" step="0.1" aria-label="Rotation in degrees">
+      </label>
+      <div id="box-angle-note" role="status" class="muted"></div>
       <label for="box-selected-class">Selected box class</label>
       <select id="box-selected-class"><option value="">Unassigned</option></select>
     </div>
@@ -54,6 +58,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     el('delete').disabled = !box || !labeling;
     el('selected-class-row').hidden = !box || !labeling;
     selectedClass.value = box?.class ?? '';
+    if (document.activeElement !== el('angle')) el('angle').value = box?.angle ?? 0;
     defaultClass.disabled = el('new-class').disabled = !imageId || !labeling;
     el('status').textContent = failure || (!imageId ? 'Loading labels…' : pending.length ? 'Saving…' : 'All edits saved');
     el('status').dataset.error = String(Boolean(failure));
@@ -160,24 +165,100 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
   });
 
   const clamp = (n, min, max) => Math.max(min, Math.min(max, Math.round(n)));
+  const degrees = Math.PI / 180;
+  const handleAxes = {nw: [-1, -1], ne: [1, -1], sw: [-1, 1], se: [1, 1],
+                      n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0]};
+  function turn(x, y, angle = 0) {
+    const c = Math.cos(angle * degrees), s = Math.sin(angle * degrees);
+    return [c * x - s * y, s * x + c * y];
+  }
+
+  // Axis-aligned half extents of the oriented rectangle, in raster pixels.
+  function extents(box) {
+    const [c, s] = turn(1, 0, box.angle).map(Math.abs);
+    return [(box.width * c + box.height * s) / 2, (box.width * s + box.height * c) / 2];
+  }
+
+  function position(box, cx, cy) {
+    const [rx, ry] = extents(box);
+    if (2 * rx > info.width + 1e-7 || 2 * ry > info.height + 1e-7) return null;
+    return {...box, x: Math.max(rx, Math.min(cx, info.width - rx)) - box.width / 2,
+                    y: Math.max(ry, Math.min(cy, info.height - ry)) - box.height / 2};
+  }
+
+  function rotated(box, angle) {
+    const next = {...box};
+    const tenths = ((Math.round(angle * 10) % 3600) + 3600) % 3600;
+    if (tenths) next.angle = tenths / 10;
+    else delete next.angle;
+    const result = position(next, box.x + box.width / 2, box.y + box.height / 2);
+    el('angle-note').textContent = result ? '' : 'This box is too large to fit at that angle.';
+    return result;
+  }
+
+  el('angle').onchange = event => {
+    const input = event.target, box = boxes.get(selected);
+    if (!labeling || !box || gesture) return;
+    const angle = input.valueAsNumber;
+    const after = Number.isFinite(angle) ? rotated(box, angle % 360) : null;
+    input.value = (after ?? box).angle ?? 0;
+    if (after && after.angle !== box.angle) {
+      boxes.set(box.id, after);
+      commit(box, after);
+    }
+  };
+  el('angle').onkeydown = e => { if (e.key === 'Enter') map.focus(); };
+
+  // Grow one local axis while keeping its opposite edge anchored. Only the two
+  // moving corners can reach a new image boundary when the rectangle expands.
+  function resizeAxis(box, dimension, sign, distance) {
+    if (!sign) return box;
+    const [ux, uy] = turn(dimension === 'width' ? sign : 0, dimension === 'height' ? sign : 0, box.angle);
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const [rx, ry] = extents(box);
+    function room(unit, center, radius, limit) {
+      if (Math.abs(unit) < 1e-12) return Infinity;
+      const gap = unit > 0 ? limit - center - radius : center - radius;
+      return Math.max(0, gap) / Math.abs(unit);
+    }
+    const maxGrowth = Math.floor(Math.min(room(ux, cx, rx, info.width), room(uy, cy, ry, info.height)) + 1e-7);
+    const delta = clamp(sign * distance, 1 - box[dimension], maxGrowth);
+    const after = {...box, [dimension]: box[dimension] + delta};
+    after.x = cx + ux * delta / 2 - after.width / 2;
+    after.y = cy + uy * delta / 2 - after.height / 2;
+    return after;
+  }
+
   function handles(box) {
+    const [cx, cy] = toScreen(box.x + box.width / 2, box.y + box.height / 2);
     const [x, y] = toScreen(box.x, box.y);
-    const [r, b] = toScreen(box.x + box.width, box.y + box.height);
-    const mx = (x + r) / 2, my = (y + b) / 2;
-    return [['nw', x, y], ['ne', r, y], ['sw', x, b], ['se', r, b],
-            ['n', mx, y], ['s', mx, b], ['w', x, my], ['e', r, my]];
+    function point(name, dx, dy) {
+      const [u, v] = turn(dx, dy, box.angle);
+      return [name, cx + u, cy + v];
+    }
+    const points = Object.entries(handleAxes).map(([name, [u, v]]) => point(name, u * (cx - x), v * (cy - y)));
+    points.push(point('rotate', 0, y - cy - 24));
+    return points;
   }
 
   function paint() {
     ctx.save();
     for (const box of boxes.values()) {
-      const [x, y] = toScreen(box.x, box.y);
-      const [r, b] = toScreen(box.x + box.width, box.y + box.height);
+      const [rx, ry] = extents(box);
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      const [x, y] = toScreen(cx - rx, cy - ry);
+      const [r, b] = toScreen(cx + rx, cy + ry);
       if (r < -5 || b < -5 || x > map.clientWidth + 5 || y > map.clientHeight + 5) continue;
+      const [sx, sy] = toScreen(cx, cy);
+      const [ux, uy] = toScreen(box.x, box.y);
+      const w = 2 * (sx - ux), h = 2 * (sy - uy);
+      const color = box.id === selected ? '#ffcf71' : '#fff';
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate((box.angle ?? 0) * degrees);
       ctx.strokeStyle = '#18212a'; ctx.lineWidth = 4;
-      ctx.strokeRect(x, y, r - x, b - y);
-      ctx.strokeStyle = box.id === selected ? '#ffcf71' : '#fff'; ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, r - x, b - y);
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = color; ctx.lineWidth = 2;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+      ctx.restore();
       if (box.class) {
         ctx.font = '600 12px system-ui, sans-serif';
         const tagWidth = Math.min(ctx.measureText(box.class).width + 10, map.clientWidth);
@@ -185,13 +266,20 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
         const top = y >= 21 ? y - 20 : Math.max(0, y + 4);
         ctx.fillStyle = '#18212a';
         ctx.fillRect(left, top, tagWidth, 17);
-        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fillStyle = color;
         ctx.fillText(box.class, left + 5, top + 12, tagWidth - 10);
       }
     }
     if (labeling && selected) {
       ctx.lineWidth = 1; ctx.fillStyle = '#ffcf71'; ctx.strokeStyle = '#18212a';
-      for (const [, x, y] of handles(boxes.get(selected))) {
+      const points = handles(boxes.get(selected));
+      const [, nx, ny] = points.find(([name]) => name === 'n');
+      const [, hx, hy] = points.pop();
+      ctx.beginPath(); ctx.moveTo(nx, ny); ctx.lineTo(hx, hy);
+      ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1; ctx.strokeStyle = '#ffcf71'; ctx.stroke();
+      ctx.strokeStyle = '#18212a';
+      ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      for (const [, x, y] of points) {
         ctx.fillRect(x - 3, y - 3, 6, 6); ctx.strokeRect(x - 3, y - 3, 6, 6);
       }
     }
@@ -212,14 +300,20 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     // Prefer the topmost box when several overlap.
     let top = null;
     for (const box of boxes.values()) {
-      if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) top = box;
+      const [u, v] = turn(x - box.x - box.width / 2, y - box.y - box.height / 2, -(box.angle ?? 0));
+      if (Math.abs(u) <= box.width / 2 && Math.abs(v) <= box.height / 2) top = box;
     }
     return {box: top, action: top ? 'move' : 'place'};
   }
 
   function setCursor(action) {
-    map.style.cursor = !labeling ? '' : action === 'place' ? 'crosshair'
-      : action === 'move' ? 'move' : action + '-resize';
+    let cursor = {place: 'crosshair', move: 'move', rotate: 'grab'}[action];
+    if (!cursor) {
+      const [u, v] = turn(...handleAxes[action], boxes.get(selected)?.angle);
+      const axis = (Math.round(Math.atan2(v, u) / (Math.PI / 4)) + 4) % 4;
+      cursor = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][axis];
+    }
+    map.style.cursor = labeling ? cursor : '';
   }
   function pointerDown(event) {
     if (!imageId || gesture || event.button !== 0 || !event.isPrimary) return;
@@ -228,6 +322,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     const [x, y] = toRaster(...screen);
     if (!box && (x < 0 || y < 0 || x >= info.width || y >= info.height)) return;
     selected = box?.id ?? null;
+    el('angle-note').textContent = '';
     gesture = {pointer: event.pointerId, box, action, x, y, screen, moved: false};
     map.setPointerCapture(event.pointerId);
     setCursor(action);
@@ -245,16 +340,20 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     const [x, y] = toRaster(sx, sy);
     const dx = x - gesture.x, dy = y - gesture.y;
     let edited;
-    if (action === 'move') {
-      edited = {...box, x: clamp(box.x + dx, 0, info.width - box.width),
-                        y: clamp(box.y + dy, 0, info.height - box.height)};
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    if (action === 'rotate') {
+      if (Math.hypot(cx - x, cy - y) < 1e-7) return;
+      const start = Math.atan2(gesture.y - cy, gesture.x - cx);
+      const angle = (box.angle ?? 0) + (Math.atan2(y - cy, x - cx) - start) / degrees;
+      edited = rotated(box, angle);
+      if (!edited) return;
+    } else if (action === 'move') {
+      edited = position(box, cx + Math.round(dx), cy + Math.round(dy));
     } else {
-      let left = box.x, top = box.y, right = left + box.width, bottom = top + box.height;
-      if (action.includes('w')) left = clamp(left + dx, 0, right - 1);
-      if (action.includes('e')) right = clamp(right + dx, left + 1, info.width);
-      if (action.includes('n')) top = clamp(top + dy, 0, bottom - 1);
-      if (action.includes('s')) bottom = clamp(bottom + dy, top + 1, info.height);
-      edited = {...box, x: left, y: top, width: right - left, height: bottom - top};
+      const [u, v] = turn(dx, dy, -(box.angle ?? 0));
+      const [h, k] = handleAxes[action];
+      edited = resizeAxis(box, 'width', h, u);
+      edited = resizeAxis(edited, 'height', k, v);
     }
     boxes.set(box.id, edited);
     updatePanel();
@@ -280,8 +379,8 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       commit(null, placed);
     } else if (box) {
       const after = boxes.get(box.id);
-      if (after.x !== box.x || after.y !== box.y || after.width !== box.width || after.height !== box.height) {
-        if (action !== 'move') lastSize = {width: after.width, height: after.height};
+      if (after.x !== box.x || after.y !== box.y || after.width !== box.width || after.height !== box.height || after.angle !== box.angle) {
+        if (handleAxes[action]) lastSize = {width: after.width, height: after.height};
         commit(box, after);
       }
     }
@@ -303,7 +402,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     if (!label) showClassForm(false);
     el('label').setAttribute('aria-pressed', String(label));
     el('navigate').setAttribute('aria-pressed', String(!label));
-    el('hint').textContent = label ? 'Click to place a box. Drag a handle to resize or the box to move it.'
+    el('hint').textContent = label ? 'Click to place a box. Drag the round handle to rotate, a square to resize, or the box to move it.'
                                    : 'Drag to pan. Scroll to zoom or click the overview to move.';
     map.setAttribute('aria-label', 'Orthophoto map. ' + el('hint').textContent);
     setCursor('place');
