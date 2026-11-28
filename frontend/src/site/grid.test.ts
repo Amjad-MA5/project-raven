@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBundleFromFiles, type GridSpec } from './bundle.ts';
-import { change, classify, cutFill, polygonCells, sectionQuantities, stationOf, verdict } from './grid.ts';
+import { cellsBounds, change, classify, cutFill, polygonCells, sectionQuantities, stationOf, verdict } from './grid.ts';
 
 const g: GridSpec = { cellM: 1, x0: 0, y0: 4, width: 4, height: 4 };
 const f32 = (v: number[]) => Float32Array.from(v);
@@ -71,6 +71,18 @@ describe('stationOf', () => {
   it('flags points beyond the axis ends', () => {
     expect(stationOf(axis, 0, 120).onAxis).toBe(false);
     expect(stationOf(axis, 5, 50).offset).toBeCloseTo(-5);
+  });
+});
+
+describe('cellsBounds', () => {
+  it('frames the marked cells in world metres, row 0 at the top edge', () => {
+    const cells = new Uint8Array(16);
+    cells[1 * 4 + 2] = 1; // row 1, col 2 -> x 2..3, y 2..3
+    cells[2 * 4 + 3] = 1; // row 2, col 3 -> x 3..4, y 1..2
+    expect(cellsBounds(g, cells)).toEqual([2, 1, 4, 3]);
+  });
+  it('gives null when nothing is marked', () => {
+    expect(cellsBounds(g, new Uint8Array(16))).toBeNull();
   });
 });
 

@@ -66,8 +66,8 @@ export function stateImage(states: Uint8Array): Rgba {
 }
 
 /** Machine / stockpile mask in amber. */
-export function maskImage(mask: Uint8Array): Rgba {
+export function maskImage(mask: Uint8Array, rgba: [number, number, number, number] = [255, 176, 32, 230]): Rgba {
   const data = new Uint8ClampedArray(mask.length * 4);
-  for (let i = 0; i < mask.length; i++) if (mask[i]) data.set([255, 176, 32, 230], i * 4);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) data.set(rgba, i * 4);
   return { width: 0, height: 0, data };
 }

@@ -3,7 +3,7 @@
  * abhay_core/analysis/export_site_bundle.py so the map and the bill give the same numbers.
  */
 import { ALIGNMENT_NOISE_LIMIT_M, ALIGNMENT_OFFSET_LIMIT_M, COVERAGE_LIMIT_PCT } from '../lib/risks.ts';
-import type { AxisPoint, Flight, GridSpec, PairQuality, Ring, SiteBundle } from './bundle.ts';
+import type { AxisPoint, Bounds, Flight, GridSpec, PairQuality, Ring, SiteBundle } from './bundle.ts';
 
 export const TOL = 0.05;
 export const LOD = 0.1;
@@ -209,9 +209,25 @@ function cache(b: SiteBundle) {
   return d;
 }
 
-function union(a?: Uint8Array, b?: Uint8Array): Uint8Array | undefined {
+export function union(a?: Uint8Array, b?: Uint8Array): Uint8Array | undefined {
   if (!a || !b) return a ?? b;
   return a.map((v, i) => v | b[i]);
+}
+
+/** World bounds of the marked cells, or null if none are marked. */
+export function cellsBounds(grid: GridSpec, cells: Uint8Array): Bounds | null {
+  let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+  for (let i = 0; i < cells.length; i++) {
+    if (!cells[i]) continue;
+    const r = Math.floor(i / grid.width), c = i % grid.width;
+    if (r < r0) r0 = r;
+    if (r > r1) r1 = r;
+    if (c < c0) c0 = c;
+    if (c > c1) c1 = c;
+  }
+  if (r1 < 0) return null;
+  const m = grid.cellM;
+  return [grid.x0 + c0 * m, grid.y0 - (r1 + 1) * m, grid.x0 + (c1 + 1) * m, grid.y0 - r0 * m];
 }
 
 /** {oz: previous / cumulative} for one station range, from the first flight to the last two (exporter rules). */

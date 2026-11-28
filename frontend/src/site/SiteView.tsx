@@ -5,7 +5,7 @@ import { useI18n } from '../i18n.ts';
 import { BillCheck } from './BillCheck.tsx';
 import type { Bounds, Ring, SiteBundle } from './bundle.ts';
 import { CrossSection } from './CrossSection.tsx';
-import { change, classify, cutFill, footprint, MAX_OFFSET_M, polygonCells, profile, sectionQuantities, stationOf } from './grid.ts';
+import { cellsBounds, change, classify, cutFill, footprint, MAX_OFFSET_M, polygonCells, profile, sectionCells, sectionQuantities, stationOf, union } from './grid.ts';
 import { heatmap, maskImage, STATE_COLOURS, stateImage } from './render.ts';
 import { RoadStrip } from './RoadStrip.tsx';
 import { fitBounds, SiteMap, type MapLayers, type MapView, type Shape, type Tool } from './SiteMap.tsx';
@@ -22,12 +22,8 @@ const LAYERS: (keyof MapLayers)[] = ['image', 'design', 'cutfill', 'progress', '
 const LAYER_KEY = { image: 'layerImage', design: 'layerDesign', cutfill: 'layerCutfill', progress: 'layerProgress', mask: 'layerMask' } as const;
 const UNIT: Record<string, string> = { '01.0020': 'm3', '01.0030': 'm3' };
 
-type Measure = { kind: 'distance'; m: number } | { kind: 'area'; m2: number } | { kind: 'volume'; raw: ReturnType<typeof cutFill>; clean: ReturnType<typeof cutFill> | null } | { kind: 'offAxis' };
+type Measure = { kind: 'distance'; m: number } | { kind: 'area'; m2: number } | { kind: 'volume'; cells: Uint8Array } | { kind: 'offAxis' };
 
-function union(a?: Uint8Array, b?: Uint8Array) {
-  if (!a || !b) return a ?? b;
-  return a.map((v, i) => v | b[i]);
-}
 const ringLength = (r: Ring) => r.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - r[i][0], p[1] - r[i][1]), 0);
 const ringArea = (r: Ring) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
 
@@ -88,12 +84,6 @@ export function SiteView({ bundle, fmt, initialPair, focusRange, onShowInBill }:
     }
   }, [initialPair?.a, initialPair?.b]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!focusRange) return;
-    setRange({ from: focusRange.from, to: focusRange.to });
-    setFit({ bounds: axisBounds(design.axis, focusRange.from, focusRange.to, 60), key: focusRange.key + 1 });
-  }, [focusRange?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const fa = flights.find((f) => f.id === a) ?? flights[0];
   const fb = flights.find((f) => f.id === b) ?? flights[flights.length - 1];
   const q = bundle.quality.find((x) => x.from === fa.id && x.to === fb.id);
@@ -102,10 +92,23 @@ export function SiteView({ bundle, fmt, initialPair, focusRange, onShowInBill }:
   const mask = useMemo(() => union(fa.mask, fb.mask), [fa, fb]);
   const heat = useMemo(() => heatmap(dz, foot, deadband), [dz, foot, deadband]);
   const states = useMemo(() => classify(fb.dem, design.okd, design.ep), [fb, design]);
+  const length = design.axis[design.axis.length - 1][2];
+  const offMain = !!range && range.from >= length - 0.05;
+  const rangeCells = useMemo(() => (offMain && range ? sectionCells(grid, design.axis, foot, range.from, range.to) : null), [offMain, range, grid, design, foot]);
   const overlays = useMemo(
-    () => ({ heat, states: stateImage(states), mask: mask && maskImage(mask) }),
-    [heat, states, mask],
+    () => ({ heat, states: stateImage(states), mask: mask && maskImage(mask), range: rangeCells ? maskImage(rangeCells, [111, 178, 214, 220]) : undefined }),
+    [heat, states, mask, rangeCells],
   );
+
+  useEffect(() => {
+    if (!focusRange) return;
+    const { from, to } = focusRange;
+    setRange({ from, to });
+    // The rows past the axis end are the junction cells off the main road: frame those, not the end point.
+    const cb = from >= length - 0.05 ? cellsBounds(grid, sectionCells(grid, design.axis, foot, from, to)) : null;
+    const bounds: Bounds = cb ? [cb[0] - 20, cb[1] - 20, cb[2] + 20, cb[3] + 20] : axisBounds(design.axis, from, to, 60);
+    setFit({ bounds, key: focusRange.key + 1 });
+  }, [focusRange?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const raw = useMemo(() => cutFill(dz, foot, deadband, undefined, grid.cellM), [dz, foot, deadband, grid]);
   const clean = useMemo(() => (mask ? cutFill(dz, foot, deadband, mask, grid.cellM) : null), [dz, foot, deadband, mask, grid]);
   const stateAreas = useMemo(() => {
@@ -116,7 +119,11 @@ export function SiteView({ bundle, fmt, initialPair, focusRange, onShowInBill }:
   const strip = useMemo(() => stripStates(bundle, states), [bundle, states]);
   const rangeQ = useMemo(() => (range ? sectionQuantities(bundle, range.from, range.to) : null), [bundle, range]);
   const xs = useMemo(() => (section === null ? null : profile(bundle, section, [fa.id, fb.id])), [bundle, section, fa, fb]);
-  const length = design.axis[design.axis.length - 1][2];
+  // Worked out on render so a new pair, deadband or mask updates a drawn volume.
+  const volume = useMemo(
+    () => (measure?.kind === 'volume' ? { raw: cutFill(dz, measure.cells, deadband, undefined, grid.cellM), clean: mask ? cutFill(dz, measure.cells, deadband, mask, grid.cellM) : null } : null),
+    [measure, dz, deadband, mask, grid],
+  );
 
   const onShape = (s: Shape) => {
     if (s.kind === 'section') {
@@ -129,10 +136,7 @@ export function SiteView({ bundle, fmt, initialPair, focusRange, onShowInBill }:
       setSection(p.station);
     } else if (s.kind === 'distance') setMeasure({ kind: 'distance', m: ringLength(s.ring) });
     else if (s.kind === 'area') setMeasure({ kind: 'area', m2: ringArea(s.ring) });
-    else {
-      const cells = polygonCells(grid, s.ring);
-      setMeasure({ kind: 'volume', raw: cutFill(dz, cells, deadband, undefined, grid.cellM), clean: mask ? cutFill(dz, cells, deadband, mask, grid.cellM) : null });
-    }
+    else setMeasure({ kind: 'volume', cells: polygonCells(grid, s.ring) });
   };
 
   const vol = (v: number) => `${fmt.num(v, 0)} m³`;
@@ -260,14 +264,14 @@ export function SiteView({ bundle, fmt, initialPair, focusRange, onShowInBill }:
             <h3>{t('measureResult')}</h3>
             {measure.kind === 'distance' && <p>{t('distanceResult', { m: fmt.num(measure.m, 1) })}</p>}
             {measure.kind === 'area' && <p>{t('areaResult', { m2: fmt.num(measure.m2, 0) })}</p>}
-            {measure.kind === 'volume' && totalsTable(measure.raw, measure.clean)}
+            {volume && totalsTable(volume.raw, volume.clean)}
             {measure.kind === 'offAxis' && <p>{t('offAxis')}</p>}
           </section>
         )}
 
         {range && rangeQ && (
           <section className="site-range">
-            <h3>{t('rangeTitle', { from: fmt.station(range.from), to: fmt.station(Math.min(range.to, length)) })}</h3>
+            <h3>{offMain ? t('rangeOffMain') : t('rangeTitle', { from: fmt.station(range.from), to: fmt.station(Math.min(range.to, length)) })}</h3>
             <table className="site-totals">
               <thead>
                 <tr>

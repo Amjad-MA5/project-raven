@@ -14,7 +14,7 @@ interface Props {
   /** Flight shown without swipe. */
   flight: string;
   layers: MapLayers;
-  overlays: { heat?: Rgba; states?: Rgba; mask?: Rgba };
+  overlays: { heat?: Rgba; states?: Rgba; mask?: Rgba; range?: Rgba };
   view: MapView;
   onView(v: MapView): void;
   swipe: { a: string; b: string; x: number } | null;
@@ -162,6 +162,7 @@ export function SiteMap({ bundle, flight, layers, overlays, view, onView, swipe,
     if (layers.progress && overlays.states) layer(overlays.states);
     if (layers.cutfill && overlays.heat) layer(overlays.heat);
     if (layers.mask && overlays.mask) layer(overlays.mask);
+    if (overlays.range) layer(overlays.range);
   }, [bundle, flight, layers, overlays, view, size, swipe, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- pointer ------------------------------------------------------------------------------------------

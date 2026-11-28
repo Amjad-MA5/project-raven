@@ -336,10 +336,14 @@ export function App() {
               ))}
             </div>
             <section className="panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-              {tab === 'site' &&
-                (bundle ? (
+              {/* Kept mounted while hidden so the pair, view and measurements survive a trip to the bill. */}
+              {bundle && (
+                <div hidden={tab !== 'site'}>
                   <SiteView bundle={bundle} fmt={fmt} initialPair={initialPair} focusRange={focusRange} onShowInBill={showInBill} />
-                ) : bundleState.loading ? (
+                </div>
+              )}
+              {tab === 'site' &&
+                (bundle ? null : bundleState.loading ? (
                   <div className="empty">{t('siteLoading')}</div>
                 ) : (
                   <SiteEmpty onOpenFolder={openFolder} error={bundleState.error} />
