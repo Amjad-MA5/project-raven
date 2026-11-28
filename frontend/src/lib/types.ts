@@ -73,6 +73,8 @@ export interface Measurement {
   qtyCumulative: number;
   /** Quantity for the period as the pipeline stated it; checked against cumulative minus previous. */
   qtyPeriod?: number;
+  /** Quantity when the design is fully built, from the design vs the first flight. */
+  qtyFinal?: number;
   /** Measurement uncertainty, plus or minus, in the same unit. */
   uncertainty: number;
   method: string;

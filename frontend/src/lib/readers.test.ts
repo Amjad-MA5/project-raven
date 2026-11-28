@@ -46,6 +46,17 @@ describe('measurements', () => {
     expect(set.measurements[0].qtyPrevious).toBe(380);
   });
 
+  it('reads the quantity at completion when given, in JSON and CSV', () => {
+    const csv = parseMeasurementCsv('oz;unit;station_from;station_to;qty_cumulative;qty_final\n01.0030;m3;0;200;500;"1.200,5"\n01.0030;m3;200;400;5;\n', 'a.csv');
+    expect(csv.measurements.map((m) => m.qtyFinal)).toEqual([1200.5, undefined]);
+    const json = parseMeasurementFile(
+      JSON.stringify({ measurements: [{ oz: '01.0030', unit: 'm3', station_from: 0, station_to: 200, qty_cumulative: 500, qty_final: 900 }] }),
+      'a.json',
+    );
+    expect(json.measurements[0].qtyFinal).toBe(900);
+    expect(() => parseMeasurementCsv('oz,unit,station_from,station_to,qty_cumulative,qty_final\n01.0030,m3,0,200,5,abc\n', 'a.csv')).toThrow(MeasurementReadError);
+  });
+
   it('refuses a file with missing columns or unreadable rows, naming them', () => {
     expect(() => parseMeasurementCsv('oz,unit\n01,m3\n', 'a.csv')).toThrow(MeasurementReadError);
     try {

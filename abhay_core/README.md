@@ -206,7 +206,13 @@ Every script takes the partner data path as an argument and writes to `analysis/
 | 9 | `make_yolo_dataset.py <backup dir>` | YOLO txt labels, balanced train list, `data.yaml` |
 | – | `try_pretrained.py`, `try_detr.py` | zero-shot tests of YOLOv8-OBB, Grounding DINO, DETR (section 5) |
 | – | `try_sam2_curve.py <ortho.tif> [--leg]` | SAM 2 road mask and curve radii (section 9) |
-| 10 | `export_site_bundle.py <out dir> <ortho.tif> <bundle dir>` | site bundle for the front end's Site tab: float32 grids, design, axis, ortho tiles, quantities (`--selftest` checks it) |
+| 10 | `export_site_bundle.py <out dir> <ortho.tif> <bundle dir>` | site bundle for the front end's Site tab: float32 grids, design, axis, ortho tiles, quantities incl. `qty_final` (`--selftest` checks it) |
+| – | `site_pipeline.py <bundle dir> <design.xml>… -- <flight.laz>=<YYYY-MM-DD>…` | any road site: LandXML TIN surfaces + 2–3 flights → the same bundle, no K158 constants (`--selftest`) |
+| – | `raven_server.py [8765]` | local processing server for the front end's import (127.0.0.1 only; jobs in the system temp folder); the Vite dev server proxies `/api` to it |
+
+Any site, live: start `raven_server.py`, then `npm run dev` in `frontend/`. In the import step, pick the design LandXML
+and 2–3 flights (same coordinate system); the server grids every point, rasterises the design, traces the centre line,
+masks machines and stockpiles by height and returns the bill with built so far, final at completion and remaining.
 
 Training: `yolo detect train data=analysis/out/yolo/data.yaml model=yolo11n.pt imgsz=640 batch=8 device=cpu fliplr=0.5 flipud=0.5`.
 The Label Studio scripts read the API token from `tools/labelstudio/.k158_admin` (line 3), which is never committed.

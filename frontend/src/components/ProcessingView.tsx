@@ -14,11 +14,13 @@ interface Props {
   run?: (onProgress: (p: Progress) => void) => () => void;
   /** Real processing failed and the steps fell back to the simulation (the reason is in the page banner). */
   fellBack?: boolean;
+  /** `run` processes on Raven's local server rather than in the browser. */
+  server?: boolean;
 }
 
 const START: Progress = { stage: 0, fraction: 0, overall: 0, done: false };
 
-export function ProcessingView({ results, fmt, onShowBill, run, fellBack }: Props) {
+export function ProcessingView({ results, fmt, onShowBill, run, fellBack, server }: Props) {
   const { t } = useI18n();
   const [progress, setProgress] = useState<Progress>(START);
   const stop = useRef<() => void>(() => {});
@@ -61,7 +63,7 @@ export function ProcessingView({ results, fmt, onShowBill, run, fellBack }: Prop
           {progress.done ? t('processingDone') : t('processingTitle')}
         </h1>
         {progress.done && <p className="brand-line enter">{t('brandLine')}</p>}
-        <p className="muted simulated">{run && !fellBack ? t('browserNote') : t('simulatedNote')}</p>
+        <p className="muted simulated">{run && !fellBack ? t(server ? 'serverNote' : 'browserNote') : t('simulatedNote')}</p>
         <div className="overall">
           <div className="overall-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.overall * 100)}>
             <span style={{ transform: `scaleX(${progress.overall})` }} />

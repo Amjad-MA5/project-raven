@@ -39,6 +39,20 @@ function ShareBar({ s, fmt }: { s: ItemSummary; fmt: Format }) {
   );
 }
 
+/** Final quantity at completion, what remains and the share built; '–' where the pipeline gave no final quantity. */
+function FinalCells({ rows, built, unit, fmt }: { rows: Measurement[]; built: number; unit: string; fmt: Format }) {
+  const finals = rows.filter((m) => m.qtyFinal !== undefined);
+  const final = finals.reduce((sum, m) => sum + m.qtyFinal!, 0);
+  if (!finals.length) return <><td className="num">–</td><td className="num">–</td><td className="num">–</td></>;
+  return (
+    <>
+      <td className="num">{fmt.qty(final, unit)}</td>
+      <td className="num">{fmt.qty(Math.max(final - built, 0), unit)}</td>
+      <td className="num">{final === 0 ? '–' : fmt.percent(Math.min(built / final, 1))}</td>
+    </>
+  );
+}
+
 function groupLabel(s: ItemSummary): string {
   return s.categories
     .filter((c) => c.rnoPart || c.label)
@@ -70,11 +84,21 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
   for (const s of summary.items) groups.set(groupLabel(s), [...(groups.get(groupLabel(s)) ?? []), s]);
   if (summary.unmatched.length) groups.set(`\u0000${t('notInContract')}`, summary.unmatched);
 
+  const hasFinal = [...summary.items, ...summary.unmatched].some((s) => s.rows.some((m) => m.qtyFinal !== undefined));
+  const columns = COLUMNS + (hasFinal ? 3 : 0);
+  const finalHeads = hasFinal && (
+    <>
+      <th className="num">{t('colFinal')}</th>
+      <th className="num">{t('colRemaining')}</th>
+      <th className="num">{t('colComplete')}</th>
+    </>
+  );
+
   const sideText = (m: Measurement) => t(m.side === 'L' ? 'sideL' : m.side === 'R' ? 'sideR' : 'sideB');
 
   const sections = (s: ItemSummary) => (
     <tr className="sections">
-      <td colSpan={COLUMNS}>
+      <td colSpan={columns}>
         <div className="sections-inner">
           <table>
             <thead>
@@ -84,6 +108,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
                 <th className="num">{t('colPrevious')}</th>
                 <th className="num">{t('colTotal')}</th>
                 <th className="num">{t('colPeriod')}</th>
+                {finalHeads}
                 <th className="num">{t('colUncertainty')}</th>
                 <th>{t('colEvidence')}</th>
                 <th>{t('colMethod')}</th>
@@ -119,6 +144,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
                     <td className="num">{fmt.qty(m.qtyPrevious, m.unit)}</td>
                     <td className="num">{fmt.qty(m.qtyCumulative, m.unit)}</td>
                     <td className="num">{fmt.qty(periodQty(m), m.unit)}</td>
+                    {hasFinal && <FinalCells rows={[m]} built={m.qtyCumulative} unit={m.unit} fmt={fmt} />}
                     <td className="num">{fmt.qty(m.uncertainty, m.unit)}</td>
                     <td className="mono">{m.evidenceRef ?? '–'}</td>
                     <td>{m.method || '–'}</td>
@@ -164,6 +190,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
             <th className="num">{t('colPrevious')}</th>
             <th className="num">{t('colPeriod')}</th>
             <th className="num">{t('colTotal')}</th>
+            {finalHeads}
             <th className="num">{t('colShare')}</th>
             <th className="num">{t('colUncertainty')}</th>
             <th className="num">{t('colAmount')}</th>
@@ -177,7 +204,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
             return (
               <Fragment key={label}>
                 <tr className="group-row">
-                  <td colSpan={COLUMNS - 2}>{unmatched ? label.slice(1) : label}</td>
+                  <td colSpan={columns - 2}>{unmatched ? label.slice(1) : label}</td>
                   <td className="num">{unmatched ? '' : fmt.money(subtotal)}</td>
                   <td />
                 </tr>
@@ -228,6 +255,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle, onShowOn
                         <td className="num">{fmt.qty(shown.previous, s.unit)}</td>
                         <td className="num">{fmt.qty(shown.period, s.unit)}</td>
                         <td className="num"><strong>{fmt.qty(shown.cumulative, s.unit)}</strong></td>
+                        {hasFinal && <FinalCells rows={s.item ? s.included : s.rows} built={shown.cumulative} unit={s.unit} fmt={fmt} />}
                         <td className="num"><ShareBar s={s} fmt={fmt} /></td>
                         <td className="num">{fmt.qty(shown.uncertainty, s.unit)}</td>
                         <td className="num">{s.item ? fmt.money(s.periodCents) : '–'}</td>

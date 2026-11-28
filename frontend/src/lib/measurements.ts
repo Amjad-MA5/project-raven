@@ -48,6 +48,8 @@ function readRow(raw: Raw, index: number, decimalComma: boolean, problems: strin
   const period = str(periodRaw) === '' ? undefined : toNumber(periodRaw, decimalComma);
   const previousRaw = raw.qty_previous;
   let previous = str(previousRaw) === '' ? undefined : toNumber(previousRaw, decimalComma);
+  const finalRaw = raw.qty_final;
+  const final = str(finalRaw) === '' ? undefined : toNumber(finalRaw, decimalComma);
   const uncertaintyRaw = raw.uncertainty;
   const uncertainty = str(uncertaintyRaw) === '' ? 0 : toNumber(uncertaintyRaw, decimalComma);
   const side = SIDES[str(raw.side).toLowerCase()];
@@ -61,6 +63,7 @@ function readRow(raw: Raw, index: number, decimalComma: boolean, problems: strin
   if (cumulative === undefined) missing.push('qty_cumulative');
   if (str(periodRaw) !== '' && period === undefined) missing.push('qty_period');
   if (str(previousRaw) !== '' && previous === undefined) missing.push('qty_previous');
+  if (str(finalRaw) !== '' && final === undefined) missing.push('qty_final');
   if (uncertainty === undefined) missing.push('uncertainty');
   if (side === undefined) missing.push('side');
   if (status === undefined) missing.push('status');
@@ -81,6 +84,7 @@ function readRow(raw: Raw, index: number, decimalComma: boolean, problems: strin
     qtyPrevious: previous,
     qtyCumulative: cumulative!,
     qtyPeriod: period,
+    qtyFinal: final,
     uncertainty: uncertainty!,
     method: str(raw.method),
     evidenceRef: str(raw.evidence_ref) || undefined,

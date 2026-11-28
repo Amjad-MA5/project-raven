@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, FileCode2, ScanLine, TriangleAlert, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FileCode2, Layers, ScanLine, TriangleAlert, Upload } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
@@ -7,8 +7,12 @@ import { areaKm2, EXAMPLE_FLIGHTS, readFlightFile, type FlightFile } from '../li
 import type { ContractBoQ } from '../lib/types.ts';
 
 export interface FlightSelection {
+  /** An earlier flight as the starting ground, for the quantities at completion. */
+  baseline?: FlightFile;
   previous?: FlightFile;
   current?: FlightFile;
+  /** Design surfaces (LandXML); with them, the flights are processed on the local server. */
+  design?: File[];
 }
 
 interface Props {
@@ -22,7 +26,13 @@ interface Props {
   onBack: () => void;
 }
 
-type Slot = 'previous' | 'current';
+type Slot = 'baseline' | 'previous' | 'current';
+
+const SLOT_TEXT = {
+  baseline: ['flightBaseline', 'flightBaselineHint'],
+  previous: ['flightPrevious', 'flightPreviousHint'],
+  current: ['flightCurrent', 'flightCurrentHint'],
+} as const;
 
 function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
   slot: Slot;
@@ -49,8 +59,8 @@ function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
     >
       <header className="flight-head">
         <div>
-          <h2>{t(slot === 'previous' ? 'flightPrevious' : 'flightCurrent')}</h2>
-          <span className="muted">{t(slot === 'previous' ? 'flightPreviousHint' : 'flightCurrentHint')}</span>
+          <h2>{t(SLOT_TEXT[slot][0])}</h2>
+          <span className="muted">{t(SLOT_TEXT[slot][1])}</span>
         </div>
         {flight && (
           <button type="button" className="btn" onClick={() => input.current?.click()}>
@@ -102,6 +112,7 @@ function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
 export function ImportView({ contract, flights, fmt, onFlights, onContractFile, onError, onStart, onBack }: Props) {
   const { t } = useI18n();
   const contractInput = useRef<HTMLInputElement>(null);
+  const designInput = useRef<HTMLInputElement>(null);
 
   const setFile = async (slot: Slot, file: File) => {
     try {
@@ -135,6 +146,7 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
       <div className="flights stagger">
         <FlightSlot slot="previous" flight={flights.previous} fmt={fmt} onFile={(f) => setFile('previous', f)} onDate={(d) => setDate('previous', d)} />
         <FlightSlot slot="current" flight={flights.current} fmt={fmt} onFile={(f) => setFile('current', f)} onDate={(d) => setDate('current', d)} />
+        <FlightSlot slot="baseline" flight={flights.baseline} fmt={fmt} onFile={(f) => setFile('baseline', f)} onDate={(d) => setDate('baseline', d)} />
       </div>
 
       <div className="import-foot">
@@ -158,6 +170,33 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onContractFile(f);
+              e.target.value = '';
+            }}
+          />
+        </div>
+        <div className="contract-line">
+          <Layers size={16} aria-hidden />
+          <span>
+            <span className="muted">{t('designLabel')}: </span>
+            <span className="mono">{flights.design?.length ? flights.design.map((f) => f.name).join(', ') : '–'}</span>
+          </span>
+          <button type="button" className="link" onClick={() => designInput.current?.click()}>
+            {t(flights.design?.length ? 'replaceFile' : 'chooseDesign')}
+          </button>
+          {flights.design?.length ? (
+            <button type="button" className="link" onClick={() => onFlights({ ...flights, design: undefined })}>
+              {t('removeDesign')}
+            </button>
+          ) : null}
+          <input
+            ref={designInput}
+            type="file"
+            accept=".xml,.XML"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length) onFlights({ ...flights, design: files });
               e.target.value = '';
             }}
           />

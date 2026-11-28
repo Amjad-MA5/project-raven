@@ -38,11 +38,16 @@ def cell_xy(js, is_, x0, y0, cell):
 
 
 def axis_from_okd(okd, x0, y0, cell, step=5.0, half_width=12.0):
-    """Track the main road from its north end: per step, the median cross-offset of OKD cells in a slice ahead."""
+    """Track the main road from its north end (west end for a road running east-west): per step, the median
+    cross-offset of OKD cells in a slice ahead."""
     js, is_ = np.nonzero(np.isfinite(okd))
     px, py = cell_xy(js, is_, x0, y0, cell)
-    top = py >= py.max() - cell / 2
-    c = np.array([np.median(px[top]), py.max()]); d = np.array([0.0, -1.0])
+    if np.ptp(py) >= np.ptp(px):
+        top = py >= py.max() - cell / 2
+        c = np.array([np.median(px[top]), py.max()]); d = np.array([0.0, -1.0])
+    else:
+        west = px <= px.min() + cell / 2
+        c = np.array([px.min(), np.median(py[west])]); d = np.array([1.0, 0.0])
     pts = [c.copy()]
     for _ in range(100000):
         rel = np.stack([px - c[0], py - c[1]], 1)
@@ -109,9 +114,11 @@ def machine_mask(dem, okd, ep, dem_first):
 def quality(dem_a, dem_b, foot):
     dz = dem_b - dem_a; v = np.isfinite(dz)
     stable = v & ~foot & (np.abs(dz) < 0.5)
+    if not stable.any():  # clouds cropped to the design area: no unchanged ground to align on
+        return {"bias_m": 0.0, "nmad_m": 0.0, "coverage_pct": float(100 * (foot & v).sum() / max(foot.sum(), 1))}
     bias = float(np.median(dz[stable]))
     return {"bias_m": bias, "nmad_m": float(1.4826 * np.median(np.abs(dz[stable] - bias))),
-            "coverage_pct": float(100 * (foot & v).sum() / foot.sum())}
+            "coverage_pct": float(100 * (foot & v).sum() / max(foot.sum(), 1))}
 
 
 def states(dem, okd, ep):
@@ -154,21 +161,32 @@ def layer_areas(dem, okd, ep, cells):
                 "02.0040": cells & (st == 0)}                       # surface course laid
 
 
-def item_quantities(cells, dems, okd, ep, masks, biases=None, details=None):
+def final_quantities(cells, dem_first, okd, ep):
+    """{oz: quantity when the design is fully built}, by the same rules as item_quantities applied to the design
+    surface, from the first flight; cells (m3 or cell counts)."""
+    target = target_of(okd, ep)
+    cut, fill, _ = volume(target - dem_first, cells, None)
+    out = {"01.0020": cut, "01.0030": fill}
+    out.update({oz: float(r.sum()) for oz, r in layer_areas(target, okd, ep, cells).items()})
+    return out
+
+
+def item_quantities(cells, dems, okd, ep, masks, biases=None, details=None, dates=None):
     """{oz: (previous, cumulative)} in cells (m3 or cell counts); previous at PREVIOUS, cumulative at CURRENT, from
     FIRST. `details`, if given, receives the counted volume cells and the current area regions (for uncertainty)."""
+    first, prev, cur = dates or (FIRST, PREVIOUS, CURRENT)
     foot = np.isfinite(okd) | np.isfinite(ep)
     if biases is None:
-        biases = {d: quality(dems[FIRST], dems[d], foot)["bias_m"] for d in (PREVIOUS, CURRENT)}
+        biases = {d: quality(dems[first], dems[d], foot)["bias_m"] for d in (prev, cur)}
     out = {}
-    vols = {d: volume(dems[d] - dems[FIRST] - biases[d], cells, _mask(masks, FIRST, d)) for d in (PREVIOUS, CURRENT)}
-    out["01.0020"] = (vols[PREVIOUS][0], vols[CURRENT][0])
-    out["01.0030"] = (vols[PREVIOUS][1], vols[CURRENT][1])
-    areas = {d: layer_areas(dems[d], okd, ep, cells) for d in (PREVIOUS, CURRENT)}
-    for oz in areas[CURRENT]:
-        out[oz] = (float(areas[PREVIOUS][oz].sum()), float(areas[CURRENT][oz].sum()))
+    vols = {d: volume(dems[d] - dems[first] - biases[d], cells, _mask(masks, first, d)) for d in (prev, cur)}
+    out["01.0020"] = (vols[prev][0], vols[cur][0])
+    out["01.0030"] = (vols[prev][1], vols[cur][1])
+    areas = {d: layer_areas(dems[d], okd, ep, cells) for d in (prev, cur)}
+    for oz in areas[cur]:
+        out[oz] = (float(areas[prev][oz].sum()), float(areas[cur][oz].sum()))
     if details is not None:
-        details.update(counted=vols[CURRENT][2], areas=areas[CURRENT])
+        details.update(counted=vols[cur][2], areas=areas[cur])
     return out
 
 
@@ -176,10 +194,12 @@ def fmt_station(s):
     return f"{int(s // 1000)}+{int(round(s % 1000)):03d}"
 
 
-def measurements(dems, okd, ep, axis, masks, x0, y0, cell, section_m=SECTION_M, max_offset=MAX_OFFSET_M):
+def measurements(dems, okd, ep, axis, masks, x0, y0, cell, section_m=SECTION_M, max_offset=MAX_OFFSET_M, dates=None):
     from scipy import ndimage
+    dates = dates or (FIRST, PREVIOUS, CURRENT)
+    first, prev, cur = dates
     foot = np.isfinite(okd) | np.isfinite(ep)
-    biases = {d: quality(dems[FIRST], dems[d], foot)["bias_m"] for d in (PREVIOUS, CURRENT)}
+    biases = {d: quality(dems[first], dems[d], foot)["bias_m"] for d in (prev, cur)}
     js, is_ = np.nonzero(foot)
     sta, off, on = station_of(axis, *cell_xy(js, is_, x0, y0, cell))
     main = on & (np.abs(off) <= max_offset)
@@ -197,11 +217,12 @@ def measurements(dems, okd, ep, axis, masks, x0, y0, cell, section_m=SECTION_M, 
         if not cells.any():
             continue
         det = {}
-        q = item_quantities(cells, dems, okd, ep, masks, biases, det)
+        q = item_quantities(cells, dems, okd, ep, masks, biases, det, dates)
+        fin = final_quantities(cells, dems[first], okd, ep)
         for oz, unit, method, status, inote in ITEMS:
             prv, cum = q[oz]
             if unit == "m3":
-                unc = abs(biases[CURRENT]) * det["counted"] * cell * cell
+                unc = abs(biases[cur]) * det["counted"] * cell * cell
             else:
                 reg = det["areas"][oz]
                 unc = float((reg & ~ndimage.binary_erosion(reg)).sum()) * cell * cell
@@ -211,6 +232,7 @@ def measurements(dems, okd, ep, axis, masks, x0, y0, cell, section_m=SECTION_M, 
                 "qty_previous": round(prv * cell * cell, 3),
                 "qty_cumulative": round(cum * cell * cell, 3),
                 "qty_period": round((cum - prv) * cell * cell, 3),
+                "qty_final": round(fin[oz] * cell * cell, 3),
                 "uncertainty": round(unc, 3), "method": method,
                 "evidence_ref": f"Site {fmt_station(a)}–{fmt_station(b)}",
                 "status": "check" if note else status, "note": note or inote,
@@ -249,17 +271,27 @@ def ortho_jpeg(src, bounds, px, path):
 
 
 def export(out_dir, ortho_path, dest):
-    import rasterio
+    d = np.load(out_dir / "design_rasters.npz")
+    X0, Y0, _, _ = d["grid"]
+    dems = {t: load_dem(out_dir / f"K158_{t}.npz") for t in (FIRST, PREVIOUS, CURRENT)}
+    write_bundle(dest, d["okd"], d["ep"], float(X0), float(Y0), 1.0, dems,
+                 {"name": "K158 Verlegung", "number": "24-0698"}, "EPSG:25832", ortho_path)
+
+
+def write_bundle(dest, okd, ep, X0, Y0, cell, dems, project, crs="", ortho_path=None, step=lambda stage: None, axis=None):
+    """Write a site bundle. Rasters have row 0 = south edge; dems = {ISO date: dem}, at least two flights. The earliest
+    flight is the starting ground, the latest the current one, the one before it the previous (= first with two)."""
     from scipy import ndimage
     dest.mkdir(parents=True, exist_ok=True)
-    d = np.load(out_dir / "design_rasters.npz")
-    okd, ep = d["okd"].astype(np.float32), d["ep"].astype(np.float32)
-    X0, Y0, NX, NY = d["grid"]; NX, NY = int(NX), int(NY); cell = 1.0
+    okd, ep = okd.astype(np.float32), ep.astype(np.float32)
+    NY, NX = okd.shape
     foot = np.isfinite(okd) | np.isfinite(ep)
-    dates = [FIRST, PREVIOUS, CURRENT]
-    dems = {t: load_dem(out_dir / f"K158_{t}.npz") for t in dates}
-    masks = {t: machine_mask(dems[t], okd, ep, dems[FIRST]) for t in (PREVIOUS, CURRENT)}
-    axis = axis_from_okd(okd, X0, Y0, cell)
+    dates = sorted(dems)
+    first, prev, cur = dates[0], dates[-2], dates[-1]
+    step(3)
+    masks = {t: machine_mask(dems[t], okd, ep, dems[first]) for t in dates[1:]}
+    if axis is None:
+        axis = axis_from_okd(okd if np.isfinite(okd).any() else ep, X0, Y0, cell)
     print(f"axis {axis[-1, 2]:,.0f} m, {len(axis)} points; masks " +
           ", ".join(f"{t}: {m.sum():,} m2" for t, m in masks.items()))
 
@@ -268,59 +300,63 @@ def export(out_dir, ortho_path, dest):
     for t, m in masks.items():
         np.flipud(m).astype(np.uint8).tofile(dest / f"mask_{t}.u8")
 
-    # orthophoto: overview at 1 m over the footprint bbox + 50 m, 256 m tiles at 0.125 m where the corridor is
-    js, is_ = np.nonzero(foot)
-    bx = (X0 + is_.min() - 50, Y0 + js.min() - 50, X0 + is_.max() + 51, Y0 + js.max() + 51)
-    tiles = []
-    with rasterio.open(ortho_path) as src:
-        ov = [round(v) for v in bx]
-        ortho_jpeg(src, ov, ((ov[2] - ov[0]), (ov[3] - ov[1])), dest / "ortho_ov.jpg")
-        near = ndimage.binary_dilation(foot, iterations=30)
-        T = 256
-        for r in range(int(np.ceil(NY / T))):          # r = 0 is the north row of tiles
-            for c in range(int(np.ceil(NX / T))):
-                j1 = NY - r * T; j0 = max(0, j1 - T); i0 = c * T; i1 = min(NX, i0 + T)
-                if not near[j0:j1, i0:i1].any():
-                    continue
-                b = (X0 + i0, Y0 + j0, X0 + i1, Y0 + j1)
-                f = f"ortho_t_{r:02d}_{c:02d}.jpg"
-                ortho_jpeg(src, b, ((i1 - i0) * 8, (j1 - j0) * 8), dest / f)
-                tiles.append({"href": f, "bounds": list(map(float, b))})
-    print(f"ortho: overview + {len(tiles)} tiles")
+    image = {}
+    if ortho_path:  # overview at 1 m over the footprint bbox + 50 m, 256 m tiles at 0.125 m where the corridor is
+        import rasterio
+        js, is_ = np.nonzero(foot)
+        ov = [round(v) for v in (X0 + is_.min() - 50, Y0 + js.min() - 50, X0 + is_.max() + 51, Y0 + js.max() + 51)]
+        tiles = []
+        with rasterio.open(ortho_path) as src:
+            ortho_jpeg(src, ov, ((ov[2] - ov[0]), (ov[3] - ov[1])), dest / "ortho_ov.jpg")
+            near = ndimage.binary_dilation(foot, iterations=30)
+            T = 256
+            for r in range(int(np.ceil(NY / T))):          # r = 0 is the north row of tiles
+                for c in range(int(np.ceil(NX / T))):
+                    j1 = NY - r * T; j0 = max(0, j1 - T); i0 = c * T; i1 = min(NX, i0 + T)
+                    if not near[j0:j1, i0:i1].any():
+                        continue
+                    b = (X0 + i0, Y0 + j0, X0 + i1, Y0 + j1)
+                    f = f"ortho_t_{r:02d}_{c:02d}.jpg"
+                    ortho_jpeg(src, b, ((i1 - i0) * 8, (j1 - j0) * 8), dest / f)
+                    tiles.append({"href": f, "bounds": list(map(float, b))})
+        image = {"image": {"overview": {"href": "ortho_ov.jpg", "bounds": list(map(float, ov))}, "tiles": tiles}}
+        print(f"ortho: overview + {len(tiles)} tiles")
 
-    pairs = [(FIRST, PREVIOUS), (PREVIOUS, CURRENT), (FIRST, CURRENT)]
+    step(4)
+    pairs = list(zip(dates, dates[1:])) + ([(first, cur)] if len(dates) > 2 else [])
     qual = [{"from": a, "to": b, **quality(dems[a], dems[b], foot)} for a, b in pairs]
-    rows = measurements(dems, okd, ep, axis, masks, X0, Y0, cell)
-    q = qual[1]
+    step(5)
+    rows = measurements(dems, okd, ep, axis, masks, X0, Y0, cell, dates=(first, prev, cur))
+    q = next(e for e in qual if e["to"] == cur and e["from"] == (prev if prev != cur else first))
     (dest / "measurements.json").write_text(json.dumps({
-        "project": {"name": "K158 Verlegung", "number": "24-0698"},
-        "flights": {"previous": PREVIOUS, "current": CURRENT},
+        "project": project,
+        "flights": {"previous": prev, "current": cur},
         "quality": {"alignment_offset_m": round(q["bias_m"], 4), "alignment_noise_m": round(q["nmad_m"], 4),
                     "coverage_pct": round(q["coverage_pct"], 1)},
         "measurements": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
 
     site = {
-        "version": 1, "crs": "EPSG:25832", "project": {"name": "K158 Verlegung", "number": "24-0698"},
+        "version": 1, "crs": crs, "project": project,
         "grid": {"cell_m": cell, "x0": float(X0), "y0": float(Y0 + NY * cell), "width": NX, "height": NY,
                  "encoding": "float32"},
         "design": {"okd": "okd.f32", "ep": "ep.f32",
                    "outline_okd": outlines(np.isfinite(okd), X0, Y0, cell), "outline_ep": outlines(np.isfinite(ep), X0, Y0, cell),
                    "axis": [[round(x, 2), round(y, 2), round(s, 2)] for x, y, s in axis]},
         "flights": [{"id": t, "date": t, "dem": f"dem_{t}.f32", **({"mask": f"mask_{t}.u8"} if t in masks else {}),
-                     **({"image": {"overview": {"href": "ortho_ov.jpg", "bounds": list(map(float, ov))}, "tiles": tiles}}
-                        if t == CURRENT else {})} for t in dates],
+                     **(image if t == cur else {})} for t in dates],
         "quality": [{k: (round(v, 6) if isinstance(v, float) else v) for k, v in e.items()} for e in qual],
         "objects": [],
         "measurements": "measurements.json",
     }
     (dest / "site.json").write_text(json.dumps(site, ensure_ascii=False), encoding="utf-8")
 
-    dz = dems[CURRENT] - dems[PREVIOUS] - qual[1]["bias_m"]
+    dz = dems[cur] - dems[prev] - q["bias_m"]
     cut, fill, _ = volume(dz, foot, None)
-    cutc, fillc, _ = volume(dz, foot, _mask(masks, PREVIOUS, CURRENT))
+    cutc, fillc, _ = volume(dz, foot, _mask(masks, prev, cur))
     mb = sum(f.stat().st_size for f in dest.iterdir()) / 1e6
-    print(f"{PREVIOUS} -> {CURRENT}: cut {cut:,.0f} fill {fill:,.0f} m3 (clean {cutc:,.0f} / {fillc:,.0f}); "
+    print(f"{prev} -> {cur}: cut {cut:,.0f} fill {fill:,.0f} m3 (clean {cutc:,.0f} / {fillc:,.0f}); "
           f"{len(rows)} bill rows; bundle {mb:.0f} MB in {dest}")
+    return rows
 
 
 def selftest():
@@ -356,6 +392,11 @@ def selftest():
         s_prv = sum(r["qty_previous"] for r in rows if r["oz"] == oz)
         assert np.isclose(s_cum, cum, atol=0.01) and np.isclose(s_prv, prv, atol=0.01), (oz, s_cum, cum, s_prv, prv)
     assert any("Hauptachse" in r["note"] for r in rows), "junction leg must land in the remainder"
+    # final at completion: every road-top cell surfaced, 1.5 m of fill there and 1 m on the subgrade-only cells
+    fin = lambda oz: sum(r["qty_final"] for r in rows if r["oz"] == oz)
+    n_okd, n_ep_only = np.isfinite(okd).sum(), (foot & ~np.isfinite(okd)).sum()
+    assert fin("02.0040") == n_okd and fin("01.0040") == foot.sum(), (fin("02.0040"), fin("01.0040"))
+    assert np.isclose(fin("01.0030"), 1.5 * n_okd + 1.0 * n_ep_only, atol=0.01) and fin("01.0020") == 0
     assert total["01.0030"][1] > 0 and total["02.0040"][1] == okd[np.isfinite(okd)].size - 9  # machine cells not at OKD
 
     # (d) bias of a +0.02 m shift on stable ground

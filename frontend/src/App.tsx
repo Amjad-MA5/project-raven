@@ -14,6 +14,8 @@ import { I18nContext, translator, type Lang } from './i18n.ts';
 import { summarize, type Overrides } from './lib/billing.ts';
 import { BoQReadError, flattenItems, readBoQ } from './lib/gaeb/readBoQ.ts';
 import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.ts';
+import { runBackend } from './lib/backend.ts';
+import type { FlightFile } from './lib/lasHeader.ts';
 import { lineTotalCents } from './lib/numbers.ts';
 import { COMPLETE, simulateProcessing, stageResults, type Progress } from './lib/pipeline.ts';
 import { OffSiteError, processClouds } from './lib/processClouds.ts';
@@ -254,6 +256,43 @@ export function App() {
           };
         }
       : undefined;
+  // With design surfaces, the flights go to Raven's local server, which builds the whole site.
+  const design = flights.design;
+  const backendRun =
+    design?.length && prev?.file && cur?.file
+      ? (onProgress: (p: Progress) => void) => {
+          const ctl = new AbortController();
+          let stopSim = () => {};
+          const picked = [flights.baseline, prev, cur].filter((f): f is FlightFile => Boolean(f?.file));
+          runBackend(
+            {
+              design,
+              flights: picked.map((f) => ({ file: f.file!, name: f.fileName, date: f.date })),
+              project: contract ? { name: contract.projectName, number: contract.projectNumber } : undefined,
+            },
+            onProgress,
+            ctl.signal,
+          )
+            .then(({ siteUrl }) => loadBundleFromUrl(siteUrl))
+            .then((b) => {
+              if (ctl.signal.aborted) return;
+              setBundle(b);
+              baseBundle.current = b;
+              if (b.measurements) setSet(b.measurements);
+              onProgress(COMPLETE);
+            })
+            .catch((e) => {
+              if (ctl.signal.aborted) return;
+              setFellBack(true);
+              setMessage({ kind: 'error', text: i18n.t('backendErrorNote', { error: e instanceof Error ? e.message : String(e) }) });
+              stopSim = simulateProcessing(onProgress);
+            });
+          return () => {
+            ctl.abort();
+            stopSim();
+          };
+        }
+      : undefined;
   const showBill = () => {
     setTab(firstTab());
     setView('results');
@@ -341,7 +380,7 @@ export function App() {
             onBack={() => setView('start')}
           />
         )}
-        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={realRun} fellBack={fellBack} />}
+        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={backendRun ?? realRun} fellBack={fellBack} server={Boolean(backendRun)} />}
         {view === 'results' && isExample && (
           <div className="banner banner-example">
             <p>{t('exampleBanner')}</p>
