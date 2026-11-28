@@ -61,6 +61,11 @@ In **Label** mode, click an object to center a box on it. Drag a corner or edge 
 The next click uses the last resized dimensions. Click a box to select it, drag its body to move it, or press
 **Delete** to remove it. Scroll to zoom, click the overview to jump, or switch to **Navigate** to drag the map.
 
+Use **+ New class** to add a name to this TIFF. It becomes the **Class for new boxes**.
+Each new box displays its class on the map. To label an existing box, click it and change
+**Selected box class**. Choose **Unassigned** to clear its label. The saved JSON includes a
+`classes` list and a `class` field on each assigned box. Older annotations open as unassigned.
+
 Completed edits autosave to the JSON file printed at startup, under the Git-ignored `dashboard/labels/` directory.
 Use `--labels-dir /path/to/labels` to choose a different directory. Reopen the same TIFF with the same labels
 directory to resume. The image key includes the resolved TIFF path, size, and modification time.

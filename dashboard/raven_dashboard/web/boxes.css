@@ -14,3 +14,13 @@ body.box-editor { --accent: #ffcf71; }
 .box-save { display: flex; gap: 8px; align-items: baseline; margin-top: 9px; }
 #box-status[data-error="true"] { color: #ffbe94; }
 #box-panel button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+
+.box-class-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#box-panel label { font-size: 12px; font-weight: 600; }
+#box-new-class { font-size: 12px; padding: 3px 7px; }
+#box-panel select { width: 100%; margin: 5px 0 8px; }
+#box-class-form { margin-bottom: 12px; }
+#box-class-form .box-class-tools { margin-top: 4px; }
+#box-class-name { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border-radius: 5px;
+  border: 1px solid #455768; background: #12181d; color: inherit; }
+#box-selected-class-row { margin-top: 6px; }

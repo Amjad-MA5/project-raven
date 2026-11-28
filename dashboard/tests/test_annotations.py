@@ -1,4 +1,5 @@
 """Pixel geometry, durability and the browser editing workflow on a small known raster."""
+import json
 import shutil
 import threading
 from contextlib import contextmanager
@@ -53,6 +54,35 @@ def test_separate_images_and_concurrent_edits(raster, tmp_path):
     assert elsewhere.read()["boxes"] == []
     with pytest.raises(Conflict):
         elsewhere.apply(edit(None, box))
+
+
+def test_classes_in_legacy_annotations(raster, tmp_path):
+    source = SimpleNamespace(path=raster, width=800, height=600)
+    store = AnnotationStore(source, tmp_path)
+    original = dict(id=str(uuid4()), x=1, y=2, width=10, height=10)
+    legacy = {"image": store.image, "boxes": [original]}
+    store.path.write_text(json.dumps(legacy))
+    assert store.read() == dict(legacy, classes=[])
+
+    def apply(**change):
+        store.apply({"image": store.image["id"], **change})
+
+    labeled = {**original, "class": "Storm drain"}
+    with pytest.raises(ValueError, match="create the class"):
+        apply(before=original, after=labeled)
+    assert json.loads(store.path.read_text()) == legacy
+    for name in ("", "  ", "two\nlines", 123, "x" * 81):
+        with pytest.raises(ValueError):
+            apply(add_class=name)
+
+    apply(add_class="Storm drain")
+    apply(add_class="Storm drain")
+    apply(before=original, after=labeled)
+    with pytest.raises(Conflict):
+        apply(before=original, after=None)
+    apply(before=labeled, after=original)
+    apply(before=original, after=None)
+    assert AnnotationStore(source, tmp_path).read() == {"image": store.image, "classes": ["Storm drain"], "boxes": []}
 
 
 class OfflineRoad:
@@ -169,13 +199,51 @@ def test_box_editor_in_chromium(raster, tmp_path):
             page.unroute("**/api/annotations")
             page.get_by_role("button", name="Retry").click()
             saved()
+            # A new class becomes the default for subsequent boxes only.
+            names = page.get_by_label("Class for new boxes")
+            assignment = page.get_by_label("Selected box class")
+            create = page.get_by_role("button", name="+ New class", exact=True)
+            name_field = page.get_by_label("New class name")
+            create.click()
+            name_field.fill("  Storm drain  ")
+            name_field.press("Enter")
+            saved()
+            expect(names).to_have_value("Storm drain")
+            expect(assignment).to_have_value("")
+            assert store.read()["classes"] == ["Storm drain"]
+            assert all("class" not in box for box in store.read()["boxes"])
+            page.mouse.click(700, 250)
+            saved()
+            placed = store.read()["boxes"][-1]
+            assert placed["class"] == "Storm drain"
+
+            create.click()
+            name_field.fill("Manhole")
+            page.get_by_role("button", name="Add", exact=True).click()
+            saved()
+            expect(assignment).to_have_value("Storm drain")
+            assignment.select_option("Manhole")
+            saved()
+            assert store.read()["boxes"][-1] == {**placed, "class": "Manhole"}
+            names.select_option("Storm drain")
+            expect(assignment).to_have_value("Manhole")
+            page.mouse.click(750, 300)
+            saved()
+            assert store.read()["boxes"][-1]["class"] == "Storm drain"
+            page.mouse.click(700, 250)
+            saved()
+            expect(assignment).to_have_value("Manhole")
+            assignment.select_option("")
+            saved()
+            assert "class" not in store.read()["boxes"][-2]
             recorded = store.read()
-            assert len(recorded["boxes"]) == 2
+            assert len(recorded["boxes"]) == 4
 
         with serve(raster, directory) as (restarted, _):
             page.goto(restarted)
             saved()
-            expect(page.locator("#box-count")).to_have_text("2")
+            expect(page.locator("#box-count")).to_have_text("4")
+            expect(names.locator("option")).to_have_text(["Unassigned", "Storm drain", "Manhole"])
             assert page.request.get(restarted + "/api/annotations").json() == recorded
         assert not errors
         browser.close()

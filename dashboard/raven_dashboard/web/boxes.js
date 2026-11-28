@@ -13,15 +13,36 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       <button id="box-navigate" aria-pressed="false">Navigate</button>
     </div>
     <p id="box-hint" class="muted"></p>
+    <div class="box-class-tools">
+      <label for="box-default-class">Class for new boxes</label>
+      <button id="box-new-class" aria-controls="box-class-form" aria-expanded="false">+ New class</button>
+    </div>
+    <select id="box-default-class"><option value="">Unassigned</option></select>
+    <form id="box-class-form" hidden>
+      <label for="box-class-name">New class name</label>
+      <div class="box-class-tools">
+        <input id="box-class-name" maxlength="80" required autocomplete="off">
+        <button type="submit">Add</button>
+      </div>
+    </form>
     <div class="box-details">
       <span id="box-selection" class="muted"></span>
       <button id="box-delete" title="Delete selected box (Delete)">Delete</button>
+    </div>
+    <div id="box-selected-class-row" hidden>
+      <label for="box-selected-class">Selected box class</label>
+      <select id="box-selected-class"><option value="">Unassigned</option></select>
     </div>
     <div class="box-save"><span id="box-status" class="muted" role="status"></span>
       <button id="box-retry" hidden>Retry</button></div>`;
   document.querySelector('aside section').after(panel);
   const el = id => panel.querySelector('#box-' + id);
   const boxes = new Map();
+  const classes = new Set();
+  const defaultClass = el('default-class');
+  const selectedClass = el('selected-class');
+  const classForm = el('class-form');
+  const className = el('class-name');
   const pending = [];
   let labeling = true, selected = null, gesture = null, lastSize = null;
   let imageId = null, saving = false, failure = '';
@@ -31,6 +52,9 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     const box = boxes.get(selected);
     el('selection').textContent = box ? box.width + ' × ' + box.height + ' px' : 'No box selected';
     el('delete').disabled = !box || !labeling;
+    el('selected-class-row').hidden = !box || !labeling;
+    selectedClass.value = box?.class ?? '';
+    defaultClass.disabled = el('new-class').disabled = !imageId || !labeling;
     el('status').textContent = failure || (!imageId ? 'Loading labels…' : pending.length ? 'Saving…' : 'All edits saved');
     el('status').dataset.error = String(Boolean(failure));
     el('retry').hidden = !failure;
@@ -43,6 +67,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       const response = await fetch('/api/annotations');
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || response.statusText);
+      for (const name of data.classes ?? []) addOption(name);
       for (const box of data.boxes) boxes.set(box.id, box);
       imageId = data.image.id;
     } catch (error) {
@@ -72,12 +97,58 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
     }
   }
 
-  function commit(before, after) {
-    pending.push({image: imageId, before, after});
+  function enqueue(edit) {
+    pending.push({image: imageId, ...edit});
     updatePanel();
     flush();
     draw();
   }
+  function commit(before, after) {
+    enqueue({before, after});
+  }
+
+  function addOption(name) {
+    classes.add(name);
+    defaultClass.add(new Option(name, name));
+    selectedClass.add(new Option(name, name));
+  }
+
+  function showClassForm(open) {
+    classForm.hidden = !open;
+    el('new-class').setAttribute('aria-expanded', String(open));
+    if (open) className.focus();
+  }
+
+  el('new-class').onclick = () => showClassForm(classForm.hidden);
+  className.oninput = () => className.setCustomValidity('');
+  classForm.onsubmit = event => {
+    event.preventDefault();
+    const name = className.value.trim();
+    if (!name || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
+      className.setCustomValidity('Enter a class name on one line.');
+      className.reportValidity();
+      return;
+    }
+    if (!classes.has(name)) {
+      addOption(name);
+      enqueue({add_class: name});
+    }
+    defaultClass.value = name;
+    classForm.reset();
+    showClassForm(false);
+    map.focus();
+  };
+  selectedClass.onchange = () => {
+    const before = boxes.get(selected);
+    if (!before || !labeling || gesture) return;
+    const after = {...before};
+    if (selectedClass.value) after.class = selectedClass.value;
+    else delete after.class;
+    boxes.set(selected, after);
+    commit(before, after);
+    map.focus();
+  };
+
   el('retry').onclick = () => {
     if (!imageId) return loadBoxes();
     failure = '';
@@ -107,6 +178,16 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       ctx.strokeRect(x, y, r - x, b - y);
       ctx.strokeStyle = box.id === selected ? '#ffcf71' : '#fff'; ctx.lineWidth = 2;
       ctx.strokeRect(x, y, r - x, b - y);
+      if (box.class) {
+        ctx.font = '600 12px system-ui, sans-serif';
+        const tagWidth = Math.min(ctx.measureText(box.class).width + 10, map.clientWidth);
+        const left = Math.max(0, Math.min(x, map.clientWidth - tagWidth));
+        const top = y >= 21 ? y - 20 : Math.max(0, y + 4);
+        ctx.fillStyle = '#18212a';
+        ctx.fillRect(left, top, tagWidth, 17);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fillText(box.class, left + 5, top + 12, tagWidth - 10);
+      }
     }
     if (labeling && selected) {
       ctx.lineWidth = 1; ctx.fillStyle = '#ffcf71'; ctx.strokeStyle = '#18212a';
@@ -194,6 +275,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
       selected = crypto.randomUUID();
       const placed = {id: selected, x: clamp(x - width / 2, 0, info.width - width),
                       y: clamp(y - height / 2, 0, info.height - height), width, height};
+      if (defaultClass.value) placed.class = defaultClass.value;
       boxes.set(selected, placed);
       commit(null, placed);
     } else if (box) {
@@ -218,6 +300,7 @@ window.createBoxEditor = function ({map, ctx, info, local, toRaster, toScreen, d
   function setMode(label) {
     if (gesture) pointerEnd({pointerId: gesture.pointer}, true);
     labeling = label;
+    if (!label) showClassForm(false);
     el('label').setAttribute('aria-pressed', String(label));
     el('navigate').setAttribute('aria-pressed', String(!label));
     el('hint').textContent = label ? 'Click to place a box. Drag a handle to resize or the box to move it.'
