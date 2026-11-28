@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Raven labeller</title>
+<style>
+:root{--bg:#16181d;--panel:#1f232b;--line:#333a46;--fg:#e8eaed;--mut:#9aa3b2;--acc:#4da3ff;
+--asphalt:#5b6cff;--gravel:#f2c14e;--bare_soil:#b5653a;--vegetation:#35b24a;--other:#c77dff;--flag:#ff2e88;--gap:#ff00ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 8px 0 0}
+.tab{background:none;border:1px solid var(--line);color:var(--fg);padding:5px 12px;border-radius:6px;cursor:pointer}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:600}
+#save{margin-left:auto;color:var(--mut)}#save.err{color:#ff6b6b}#save.ok{color:#7bd88f}
+main{padding:12px 14px}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.card h3{margin:0 0 6px;font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+canvas{display:block;image-rendering:pixelated;background:#000;border-radius:4px}
+.cls{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.cls button{border:2px solid transparent;border-radius:6px;padding:7px 10px;cursor:pointer;font-weight:600;color:#000;min-width:92px}
+.cls button.on{border-color:#fff;box-shadow:0 0 0 2px #000 inset}
+.cls button.flagbtn{background:#2b2f38;color:var(--fg);border-color:var(--line)}
+.cls button.flagbtn.on{background:var(--flag);color:#000;border-color:#fff}
+.k{opacity:.65;font-weight:400;margin-right:3px}
+#plist{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;max-width:330px}
+#plist div{font-size:11px;padding:3px 2px;text-align:center;border-radius:3px;cursor:pointer;background:#2b2f38;border:1px solid transparent;color:var(--fg)}
+#plist div.cur{border-color:#fff}#plist div.lab{color:#000;font-weight:600}#plist div.amb{background:var(--flag);color:#000}
+select,input[type=text]{background:#2b2f38;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:5px}
+input[type=text]{width:100%}
+.mut{color:var(--mut)}.big{font-size:20px;font-weight:700}
+table{border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left}
+.tools button,.seg button{background:#2b2f38;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:5px 9px;cursor:pointer}
+.tools button.on,.seg button.on{background:var(--acc);color:#000;border-color:var(--acc);font-weight:600}
+.tools{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#pcwrap{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#000}
+#pc{cursor:crosshair}
+.help{font-size:12px;color:var(--mut);max-width:340px}.help b{color:var(--fg)}
+.bar{height:8px;background:#2b2f38;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:#7bd88f}
+.warn{color:#ffb454}.bad{color:#ff6b6b}.good{color:#7bd88f}
+button.primary{background:var(--acc);color:#000;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer}
+</style></head>
+<body>
+<header>
+  <h1>Raven labeller</h1>
+  <button class="tab on" data-tab="points">Points <span id="ptcount" class="mut"></span></button>
+  <button class="tab" data-tab="patches">Patches <span id="pacount" class="mut"></span></button>
+  <button class="tab" data-tab="status">Status / done</button>
+  <span class="mut">Labels are written straight to the GeoPackages. Model predictions and 3D change layers are never loaded here.</span>
+  <span id="save">ready</span>
+</header>
+<main>
+<!-- ============================== POINTS ============================== -->
+<section id="tab-points">
+  <div class="row">
+    <div class="card">
+      <h3>Point list</h3>
+      <div style="display:flex;gap:6px;margin-bottom:6px">
+        <select id="ftile"></select><select id="fdate"></select>
+        <label class="mut"><input type="checkbox" id="fopen"> unlabelled only</label>
+      </div>
+      <div id="plist"></div>
+      <p class="help" style="margin-top:10px">
+        <b>1–5</b> set class and jump to the next unlabelled point · <b>0</b> clear ·
+        <b>A</b> ambiguous (class left blank, note required) · <b>←/→</b> previous/next ·
+        <b>N</b> edit note · <b>Z</b> cycle texture zoom 1/1.5/3/6 m · <b>T</b> enhance texture · <b>M</b> marker on/off · <b>C</b> open contact sheet</p>
+    </div>
+    <div class="card">
+      <h3 id="pid">–</h3>
+      <div class="row" style="gap:10px">
+        <div><div class="mut">3 × 3 m · 5 cm grid (contact-sheet view)</div><canvas id="c5" width="240" height="240"></canvas>
+          <div class="seg" style="margin-top:10px"><div class="mut">texture view</div>
+            <div id="zbtn" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"></div>
+            <label class="mut" style="display:block;margin-top:6px"><input type="checkbox" id="enh"> <b>T</b> enhance texture</label>
+            <label class="mut" style="display:block"><input type="checkbox" id="xh" checked> <b>M</b> show marker</label></div></div>
+        <div><div class="mut" id="cnlab">native orthophoto</div><canvas id="cn" width="540" height="540" style="width:540px;height:540px"></canvas></div>
+      </div>
+      <div class="cls" id="pcls"></div>
+      <div class="cls"><button class="flagbtn" id="pamb"><span class="k">A</span>ambiguous / obscured</button></div>
+      <input type="text" id="pnote" placeholder="note (required for ambiguous points; Enter saves)">
+      <div class="mut" id="pinfo" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h3>Context</h3>
+      <div class="mut">12 m around the point (3 m box)</div><canvas id="cctx" width="300" height="300"></canvas>
+      <div class="mut" style="margin-top:6px">Whole 50 m tile</div><canvas id="ctile" width="300" height="300"></canvas>
+    </div>
+  </div>
+</section>
+<!-- ============================== PATCHES ============================== -->
+<section id="tab-patches" hidden>
+  <div class="row">
+    <div class="card" style="flex:1;min-width:340px">
+      <div class="tools">
+        <span class="seg" id="gtile"></span>
+        <span class="seg" id="gdate"></span>
+        <span style="width:10px"></span>
+        <span class="tools" id="gtools"></span>
+        <label class="mut">size <input type="range" id="bsize" min="1" max="60" value="8" style="width:90px"></label>
+        <label class="mut">opacity <input type="range" id="gop" min="0" max="100" value="45" style="width:80px"></label>
+      </div>
+      <div class="cls" id="gcls"></div>
+      <div id="pcwrap"><canvas id="pc" width="900" height="760"></canvas></div>
+    </div>
+    <div class="card" style="width:340px">
+      <h3>Patch <span id="gname"></span></h3>
+      <div class="bar"><i id="gbar" style="width:0"></i></div>
+      <div id="gstats" style="margin-top:6px"></div>
+      <h3 style="margin-top:12px">Keys</h3>
+      <div class="help">
+        <b>1–5</b> class · <b>R</b> toggle review flag (paints the class with a flag) ·
+        <b>P</b> polygon: click vertices, <b>Enter</b>/double-click fills, <b>Backspace</b> removes the last vertex, <b>Esc</b> cancels ·
+        <b>B</b> brush · <b>E</b> eraser · <b>F</b> bucket fill (connected region of the same label) ·
+        <b>G</b> paint gaps only (protect labelled pixels) · <b>[ ]</b> brush size ·
+        <b>H</b> hide labels · <b>O</b> outlines only · <b>X</b> highlight gaps · <b>N</b> native imagery ·
+        <b>Ctrl+Z / Ctrl+Y</b> undo/redo · wheel zoom · right-drag or Space+drag pan · <b>Home</b> fit.<br><br>
+        Paint each patch edge to edge. Every pixel ends up as exactly one polygon, so overlaps cannot occur; gaps show in the stats.
+        Saved automatically about a second after each edit. Only this date's labels are shown.
+      </div>
+      <div class="tools" style="margin-top:8px"><button id="gfill">Fill all gaps with current class</button></div>
+    </div>
+  </div>
+</section>
+<!-- ============================== STATUS ============================== -->
+<section id="tab-status" hidden>
+  <div class="row">
+    <div class="card" style="min-width:360px"><h3>Points</h3><div id="spoints"></div></div>
+    <div class="card" style="min-width:420px"><h3>Patches</h3><div id="spatches"></div></div>
+    <div class="card" style="max-width:380px"><h3>Finish</h3>
+      <p class="help">Runs the checks and writes <b>labels_status.json</b> next to the GeoPackages, recording you as a human labeller.
+      Then tell the agent <b>labels are done</b>.</p>
+      <button class="primary" id="done">Check and confirm labels</button>
+      <div id="sdone" style="margin-top:8px"></div>
+    </div>
+  </div>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let META, CLASSES, POINTS=[], IMGS={}, cur=0, tab='points';
+const COL={}; const FLAGV=10;
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function status(msg,cls=''){const s=$('#save');s.textContent=msg;s.className=cls}
+async function api(path,body){
+  const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const j=await r.json(); if(!r.ok||j.error) throw new Error(j.error||r.statusText); return j}
+function img(src){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src})}
+async function tileImg(t,d){const k=t+d; if(!IMGS[k]) IMGS[k]=await img(`/img/tile?tile=${t}&date=${d}`); return IMGS[k]}
+const short=d=>d.startsWith('2026-01')?'Jan':'Nov';
+
+// ------------------------------------------------------------------ tabs
+$$('.tab').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+function show(t){tab=t;$$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab==t));
+  ['points','patches','status'].forEach(n=>$('#tab-'+n).hidden=n!=t);
+  if(t=='patches') loadPatch(); if(t=='status') loadStatus();}
+
+// ------------------------------------------------------------------ points
+function filtered(){const t=$('#ftile').value,d=$('#fdate').value,o=$('#fopen').checked;
+  return POINTS.filter(p=>(t=='all'||p.tile==t)&&(d=='all'||p.date==d)&&(!o||!p.cls||p===POINTS[cur]))}
+function renderList(){const L=$('#plist');L.innerHTML='';
+  filtered().forEach(p=>{const e=document.createElement('div');e.textContent=p.id.replace(/^T\d-/,'');e.title=p.id+(p.cls?' · '+p.cls:'')+(p.note?' · '+p.note:'');
+    if(p.cls){e.classList.add('lab');e.style.background=COL[p.cls]} else if(p.note) e.classList.add('amb');
+    if(p===POINTS[cur]) e.classList.add('cur'); e.onclick=()=>{cur=POINTS.indexOf(p);drawPoint()}; L.appendChild(e)});
+  const n=POINTS.filter(p=>p.cls).length; $('#ptcount').textContent=`${n}/${POINTS.length}`}
+function cross(g,cx,cy,s,gap){g.lineCap='butt';for(const [c,w] of [['#000',4],['#ff2828',2]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();
+  g.moveTo(cx-s,cy);g.lineTo(cx-gap,cy);g.moveTo(cx+gap,cy);g.lineTo(cx+s,cy);g.moveTo(cx,cy-s);g.lineTo(cx,cy-gap);g.moveTo(cx,cy+gap);g.lineTo(cx,cy+s);g.stroke()}}
+async function drawPoint(){const p=POINTS[cur]; if(!p) return; renderList();
+  $('#pid').textContent=`${p.id} · ${p.tile} · ${p.date}`;
+  $('#pinfo').textContent=`E ${p.x.toFixed(2)}  N ${p.y.toFixed(2)}  ·  ${p.cls?('class '+p.cls):'unlabelled'}${p.source?' · '+p.source:''}`;
+  $('#pnote').value=p.note||'';
+  $$('#pcls button').forEach(b=>b.classList.toggle('on',b.dataset.c==p.cls)); $('#pamb').classList.toggle('on',!p.cls&&!!p.note);
+  const im=await tileImg(p.tile,p.date); if(POINTS[cur]!==p) return;
+  const draw=(cv,half,box)=>{const g=cv.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);
+    g.drawImage(im,p.col-half,p.row-half,2*half,2*half,0,0,cv.width,cv.height);
+    if(box){const s=cv.width/(2*half)*30;g.strokeStyle='#ffe14d';g.lineWidth=1.5;g.strokeRect(cv.width/2-s,cv.height/2-s,2*s,2*s);cross(g,cv.width/2,cv.height/2,10,3)}
+    else cross(g,cv.width/2,cv.height/2,30,8)};
+  draw($('#c5'),30,false); draw($('#cctx'),120,true); zoomButtons();
+  const t=$('#ctile').getContext('2d');t.imageSmoothingEnabled=true;t.drawImage(im,0,0,300,300);
+  const s=300/1000;t.strokeStyle='#ffe14d';t.lineWidth=1;t.beginPath();t.moveTo(150,0);t.lineTo(150,300);t.stroke();
+  const pr=META.tiles[p.tile].patch_rc,pp=META.tiles[p.tile].patch_px;t.strokeStyle='#22d3ee';t.strokeRect(pr[1]*s,pr[0]*s,pp[1]*s,pp[0]*s);cross(t,p.col*s,p.row*s,9,2);
+  nativeZoom(p)}
+const ZOOMS=[1,1.5,3,6]; let ZI=2, NREQ=0;
+function zoomButtons(){$('#zbtn').innerHTML='';ZOOMS.forEach((z,i)=>{const b=document.createElement('button');b.textContent=z+' m';b.className=i==ZI?'on':'';
+  b.onclick=()=>{ZI=i;zoomButtons();nativeZoom(POINTS[cur])};$('#zbtn').appendChild(b)})}
+async function nativeZoom(p){const size=ZOOMS[ZI];const cv=$('#cn'),g=cv.getContext('2d');const dpr=Math.min(2,window.devicePixelRatio||1);
+  const W=Math.round(540*dpr);if(cv.width!=W){cv.width=W;cv.height=W}const req=++NREQ;
+  $('#cnlab').textContent=`${size} × ${size} m · native orthophoto (${p.date}) · loading…`;
+  try{const n=await img(`/img/native?date=${p.date}&x=${p.x}&y=${p.y}&size=${size}&px=${W}&enh=${$('#enh').checked?1:0}`);
+    if(POINTS[cur]!==p||req!==NREQ) return;
+    g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(n,0,0,W,W);
+    if($('#xh').checked){const c=W/2;if(size>3){const s=W/size*1.5;g.strokeStyle='#ffe14d';g.lineWidth=1.5*dpr;g.strokeRect(c-s,c-s,2*s,2*s)}
+      const cell=W/size*0.05; g.strokeStyle='#ff2828';g.lineWidth=1.5*dpr;g.strokeRect(c-cell/2,c-cell/2,cell,cell); cross(g,c,c,34*dpr,Math.max(10*dpr,cell))}
+    $('#cnlab').textContent=`${size} × ${size} m · native orthophoto (${p.date})${$('#enh').checked?' · enhanced':''} · red square = 5 cm label pixel`;
+  }catch(e){g.fillStyle='#400';g.fillRect(0,0,W,W);$('#cnlab').textContent='native crop failed'}}
+$('#enh').onchange=()=>nativeZoom(POINTS[cur]);$('#xh').onchange=()=>nativeZoom(POINTS[cur]);
+async function setPoint(cls,advance=true){const p=POINTS[cur];const note=$('#pnote').value.trim();
+  if(cls===null&&!note){$('#pnote').focus();$('#pnote').placeholder='write why it is ambiguous, then Enter';status('note required for ambiguous point','err');return}
+  try{status('saving…');await api('/api/point',{id:p.id,cls,note});p.cls=cls;p.note=note;p.source='human';status('saved '+p.id,'ok')}
+  catch(e){status('SAVE FAILED: '+e.message,'err');return}
+  if(advance){const f=filtered();const i=f.indexOf(p);const nxt=f.slice(i+1).find(q=>!q.cls&&!q.note)||f.find(q=>!q.cls&&!q.note);
+    if(nxt) cur=POINTS.indexOf(nxt)} drawPoint()}
+function step(d){const f=filtered();let i=f.indexOf(POINTS[cur]);i=Math.max(0,Math.min(f.length-1,i+d));if(f[i]){cur=POINTS.indexOf(f[i]);drawPoint()}}
+$('#pamb').onclick=()=>setPoint(null);
+$('#pnote').addEventListener('keydown',e=>{if(e.key=='Enter'){e.preventDefault();const p=POINTS[cur];setPoint(p.cls||null,!p.cls?true:false);$('#pnote').blur()} if(e.key=='Escape') $('#pnote').blur()});
+['#ftile','#fdate','#fopen'].forEach(s=>$(s).onchange=()=>{const f=filtered();if(f.length&&!f.includes(POINTS[cur]))cur=POINTS.indexOf(f.find(q=>!q.cls)||f[0]);drawPoint()});
+
+// ------------------------------------------------------------------ patches
+const G={tile:null,date:null,lab:null,h:0,w:0,rc:[0,0],cls:1,flag:false,tool:'poly',protect:false,hide:false,outline:false,gaps:false,
+  native:false,poly:[],undo:[],redo:[],scale:1.4,ox:0,oy:0,dirty:false,timer:null,nat:{}};
+const TOOLS=[['poly','P polygon'],['brush','B brush'],['erase','E eraser'],['fill','F bucket']];
+function seg(el,items,get,set){el.innerHTML='';items.forEach(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>set(v);
+  b.classList.toggle('on',get()==v);el.appendChild(b)})}
+function refreshBars(){seg($('#gtile'),Object.keys(META.tiles).map(t=>[t,t]),()=>G.tile,t=>switchPatch(t,G.date));
+  seg($('#gdate'),META.dates.map(d=>[d,short(d)+' '+d]),()=>G.date,d=>switchPatch(G.tile,d));
+  seg($('#gtools'),TOOLS,()=>G.tool,t=>{G.tool=t;G.poly=[];refreshBars();drawG()});
+  const ex=document.createElement('span');ex.innerHTML=` <button class="${G.protect?'on':''}" id="gprot">G gaps only</button> <button class="${G.native?'on':''}" id="gnat">N native</button> <button class="${G.gaps?'on':''}" id="ggap">X gaps</button>`;
+  $('#gtools').appendChild(ex);$('#gprot').onclick=()=>key('g');$('#gnat').onclick=()=>key('n');$('#ggap').onclick=()=>key('x');
+  $$('#gcls button').forEach(b=>b.classList.toggle('on',b.dataset.v==G.cls));$('#gflag').classList.toggle('on',G.flag)}
+async function switchPatch(t,d){if(G.dirty) await saveG(); G.tile=t;G.date=d;G.loaded=false;loadPatch()}
+async function loadPatch(){if(!G.tile){G.tile=Object.keys(META.tiles)[0];G.date=META.dates[0]}
+  refreshBars();const t=META.tiles[G.tile];G.rc=t.patch_rc;[G.h,G.w]=t.patch_px;
+  $('#gname').textContent=`${G.tile} · ${G.date}`;status('loading patch…');
+  const j=await api(`/api/patch?tile=${G.tile}&date=${G.date}`);
+  G.lab=Uint8Array.from(atob(j.data),c=>c.charCodeAt(0));G.undo=[];G.redo=[];G.poly=[];G.dirty=false;
+  G.img=await tileImg(G.tile,G.date);fit();stats(j.stats);status('patch loaded','ok');drawG()}
+function fit(){const cv=$('#pc');const m=40;G.scale=Math.min((cv.width-2*m)/G.w,(cv.height-2*m)/G.h);
+  G.ox=cv.width/2-(G.rc[1]+G.w/2)*G.scale;G.oy=cv.height/2-(G.rc[0]+G.h/2)*G.scale}
+function resize(){const cv=$('#pc');const r=$('#pcwrap').getBoundingClientRect();const w=Math.max(400,Math.floor(r.width)),h=Math.max(400,Math.floor(window.innerHeight-cv.getBoundingClientRect().top-24));
+  if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h;if(G.lab){fit();drawG()}}}
+window.addEventListener('resize',resize);
+let overlay=null;
+function buildOverlay(){if(!overlay||overlay.width!=G.w){overlay=document.createElement('canvas');overlay.width=G.w;overlay.height=G.h}
+  const g=overlay.getContext('2d');const id=g.createImageData(G.w,G.h);const a=+$('#gop').value/100*255;const L=G.lab;
+  const rgb=[null,...CLASSES.map(c=>hex(COL[c]))];const fl=hex(css('--flag')),gp=hex(css('--gap'));
+  for(let i=0;i<L.length;i++){const v=L[i],o=i*4;
+    if(v==0){if(G.gaps){const x=i%G.w,y=(i/G.w)|0;if(((x+y)>>2)%2==0){id.data[o]=gp[0];id.data[o+1]=gp[1];id.data[o+2]=gp[2];id.data[o+3]=200}}continue}
+    const c=rgb[v%FLAGV];let al=a;
+    if(G.outline){const x=i%G.w;const e=(x>0&&L[i-1]!=v)||(x<G.w-1&&L[i+1]!=v)||(i>=G.w&&L[i-G.w]!=v)||(i<L.length-G.w&&L[i+G.w]!=v);if(!e)continue;al=255}
+    if(v>FLAGV&&!G.outline){const x=i%G.w,y=(i/G.w)|0;if(((x-y)>>2)%3==0){id.data[o]=fl[0];id.data[o+1]=fl[1];id.data[o+2]=fl[2];id.data[o+3]=230;continue}}
+    id.data[o]=c[0];id.data[o+1]=c[1];id.data[o+2]=c[2];id.data[o+3]=al}
+  g.putImageData(id,0,0)}
+function drawG(rebuild=true){const cv=$('#pc'),g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);
+  if(!G.img) return; g.setTransform(G.scale,0,0,G.scale,G.ox,G.oy);g.imageSmoothingEnabled=G.scale<2;
+  const nat=G.native&&G.nat[G.tile+G.date];
+  if(nat) g.drawImage(nat,0,0,1000,1000); else g.drawImage(G.img,0,0);
+  g.fillStyle='rgba(0,0,0,.45)';const [r0,c0]=G.rc;   // dim outside the patch
+  g.fillRect(-2000,-2000,5000,r0+2000);g.fillRect(-2000,r0+G.h,5000,3000);g.fillRect(-2000,r0,c0+2000,G.h);g.fillRect(c0+G.w,r0,3000,G.h);
+  if(!G.hide){if(rebuild) buildOverlay(); g.imageSmoothingEnabled=false; g.drawImage(overlay,c0,r0)}
+  g.strokeStyle='#22d3ee';g.lineWidth=2/G.scale;g.strokeRect(c0,r0,G.w,G.h);
+  if(G.poly.length){g.strokeStyle=COL[CLASSES[G.cls-1]]||'#fff';g.lineWidth=2/G.scale;g.beginPath();G.poly.forEach(([x,y],i)=>i?g.lineTo(c0+x,r0+y):g.moveTo(c0+x,r0+y));
+    if(G.mouse) g.lineTo(c0+G.mouse[0],r0+G.mouse[1]); g.stroke();
+    g.fillStyle='#fff';G.poly.forEach(([x,y])=>{g.fillRect(c0+x-2/G.scale,r0+y-2/G.scale,4/G.scale,4/G.scale)})}
+  if(G.mouse&&(G.tool=='brush'||G.tool=='erase')){const r=+$('#bsize').value/2;g.strokeStyle='#fff';g.lineWidth=1/G.scale;g.beginPath();g.arc(c0+G.mouse[0],r0+G.mouse[1],r,0,7);g.stroke()}
+  g.setTransform(1,0,0,1,0,0)}
+function toPatch(e){const r=$('#pc').getBoundingClientRect();const x=(e.clientX-r.left-G.ox)/G.scale-G.rc[1],y=(e.clientY-r.top-G.oy)/G.scale-G.rc[0];return [x,y]}
+function value(){return G.tool=='erase'?0:G.cls+(G.flag?FLAGV:0)}
+function pushUndo(){G.undo.push(G.lab.slice());if(G.undo.length>60)G.undo.shift();G.redo=[]}
+function setPx(i,v){if(G.protect&&G.lab[i]!=0&&v!=0)return;G.lab[i]=v}
+function paintDisc(x,y,v){const r=+$('#bsize').value/2;const x0=Math.max(0,Math.floor(x-r)),x1=Math.min(G.w-1,Math.ceil(x+r)),y0=Math.max(0,Math.floor(y-r)),y1=Math.min(G.h-1,Math.ceil(y+r));
+  for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){const dx=xx+.5-x,dy=yy+.5-y;if(dx*dx+dy*dy<=r*r)setPx(yy*G.w+xx,v)}}
+function stroke(a,b,v){const d=Math.hypot(b[0]-a[0],b[1]-a[1]);const n=Math.max(1,Math.ceil(d/Math.max(1,+$('#bsize').value/4)));for(let k=0;k<=n;k++)paintDisc(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n,v)}
+function fillPoly(pts,v){const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const x0=Math.max(0,Math.floor(Math.min(...xs))),x1=Math.min(G.w-1,Math.ceil(Math.max(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),y1=Math.min(G.h-1,Math.ceil(Math.max(...ys)));
+  for(let y=y0;y<=y1;y++){const cy=y+.5;const xsI=[];for(let i=0,j=pts.length-1;i<pts.length;j=i++){const [xi,yi]=pts[i],[xj,yj]=pts[j];
+      if((yi>cy)!=(yj>cy)) xsI.push(xi+(cy-yi)*(xj-xi)/(yj-yi))} xsI.sort((a,b)=>a-b);
+    for(let k=0;k+1<xsI.length;k+=2){const a=Math.max(x0,Math.ceil(xsI[k]-.5)),b=Math.min(x1,Math.floor(xsI[k+1]-.5));for(let x=a;x<=b;x++)setPx(y*G.w+x,v)}}}
+function flood(x,y,v){x=Math.floor(x);y=Math.floor(y);if(x<0||y<0||x>=G.w||y>=G.h)return;const s=G.lab[y*G.w+x];if(s==v)return;if(G.protect&&s!=0)return;
+  const st=[y*G.w+x];const seen=new Uint8Array(G.lab.length);while(st.length){const i=st.pop();if(seen[i]||G.lab[i]!=s)continue;seen[i]=1;G.lab[i]=v;const xx=i%G.w;
+    if(xx>0)st.push(i-1);if(xx<G.w-1)st.push(i+1);if(i>=G.w)st.push(i-G.w);if(i<G.lab.length-G.w)st.push(i+G.w)}}
+function inside([x,y]){return x>=0&&y>=0&&x<G.w&&y<G.h}
+function changed(){G.dirty=true;drawG();clearTimeout(G.timer);status('unsaved changes…');G.timer=setTimeout(saveG,1000)}
+function closePoly(){if(G.poly.length>=3){pushUndo();fillPoly(G.poly,value());G.poly=[];changed()}else{G.poly=[];drawG()}}
+let drag=null,space=false;
+const pc=$('#pc');
+pc.addEventListener('contextmenu',e=>e.preventDefault());
+pc.addEventListener('mousedown',e=>{const p=toPatch(e);
+  if(e.button==2||e.button==1||space){drag={pan:true,x:e.clientX,y:e.clientY,ox:G.ox,oy:G.oy};return}
+  if(G.tool=='poly'){if(e.detail>=2){closePoly();return}G.poly.push([Math.max(0,Math.min(G.w,p[0])),Math.max(0,Math.min(G.h,p[1]))]);drawG(false);return}
+  if(G.tool=='fill'){if(inside(p)){pushUndo();flood(p[0],p[1],value());changed()}return}
+  pushUndo();drag={paint:true,last:p};stroke(p,p,value());drawG()});
+window.addEventListener('mousemove',e=>{if(tab!='patches'||!G.lab)return;const p=toPatch(e);G.mouse=p;
+  if(drag&&drag.pan){G.ox=drag.ox+e.clientX-drag.x;G.oy=drag.oy+e.clientY-drag.y;drawG(false);return}
+  if(drag&&drag.paint){stroke(drag.last,p,value());drag.last=p;drawG();return}
+  if(e.target===pc&&(G.poly.length||G.tool=='brush'||G.tool=='erase'))drawG(false)});
+window.addEventListener('mouseup',()=>{if(drag&&drag.paint)changed();drag=null});
+pc.addEventListener('wheel',e=>{e.preventDefault();const r=pc.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;
+  const f=Math.exp(-e.deltaY*0.0015);const ns=Math.max(0.3,Math.min(40,G.scale*f));G.ox=mx-(mx-G.ox)*ns/G.scale;G.oy=my-(my-G.oy)*ns/G.scale;G.scale=ns;drawG(false)},{passive:false});
+async function saveG(){clearTimeout(G.timer);if(!G.dirty)return;const t=G.tile,d=G.date,data=G.lab.slice();G.dirty=false;
+  let b='';for(let i=0;i<data.length;i+=8192)b+=String.fromCharCode.apply(null,data.subarray(i,i+8192));
+  try{status('saving patch…');const s=await api('/api/patch',{tile:t,date:d,data:btoa(b)});if(t==G.tile&&d==G.date)stats(s);status(`saved ${t} ${short(d)}`,'ok')}
+  catch(e){G.dirty=true;status('SAVE FAILED: '+e.message,'err')}}
+function stats(s){const pct=100*s.labelled_m2/s.patch_m2;$('#gbar').style.width=pct.toFixed(1)+'%';
+  const rows=CLASSES.map(c=>`<tr><td><span style="display:inline-block;width:10px;height:10px;background:${COL[c]};margin-right:6px"></span>${c}</td><td>${s.class_m2[c].toFixed(2)} m²</td></tr>`).join('');
+  $('#gstats').innerHTML=`<div class="big">${pct.toFixed(1)}%</div><div class="${s.gap_m2>0.0025?'warn':'good'}">gaps ${s.gap_m2.toFixed(2)} m² · overlaps ${s.overlap_m2.toFixed(4)} m² · polygons ${s.n_polygons}</div>
+   <table style="margin-top:6px">${rows}</table>${s.flagged.length?`<div class="warn" style="margin-top:6px">${s.flagged.length} flagged polygon(s) for review</div>`:''}`;
+  $('#pacount').textContent=''}
+$('#gop').oninput=()=>drawG();
+$('#gfill').onclick=()=>{pushUndo();const v=G.cls+(G.flag?FLAGV:0);for(let i=0;i<G.lab.length;i++)if(G.lab[i]==0)G.lab[i]=v;changed()};
+async function toggleNative(){G.native=!G.native;const k=G.tile+G.date;
+  if(G.native&&!G.nat[k]){const b=META.tiles[G.tile].bounds;status('loading native imagery…');
+    G.nat[k]=await img(`/img/native?date=${G.date}&x=${(b[0]+b[2])/2}&y=${(b[1]+b[3])/2}&size=${b[2]-b[0]}&px=2000`);status('native imagery','ok')}
+  refreshBars();drawG(false)}
+
+// ------------------------------------------------------------------ status
+async function loadStatus(){if(G.dirty) await saveG(); const s=await api('/api/status');
+  $('#spoints').innerHTML=`<div class="big">${s.n_labelled}/${s.n_points}</div><table><tr><th>tile · date</th><th>labelled</th><th>blank</th>${CLASSES.map(c=>`<th>${c}</th>`).join('')}</tr>`+
+   Object.entries(s.points).map(([k,b])=>`<tr><td>${k}</td><td>${b.labelled}/${b.total}</td><td>${b.blank_ids.length}</td>${CLASSES.map(c=>`<td>${b.classes[c]}</td>`).join('')}</tr>`).join('')+`</table>`+
+   (s.ambiguous.length?`<h3 style="margin-top:10px">Ambiguous (blank + note)</h3>`+s.ambiguous.map(a=>`<div><b>${a.id}</b> – ${a.note}</div>`).join(''):'');
+  $('#spatches').innerHTML=`<div class="${s.gt_scoreable?'good':'warn'}" style="margin-bottom:6px">${s.gt_scoreable?'All six patch-dates fully covered without overlaps':'Some patch-dates have gaps, overlaps or area outside the patch'}</div><table><tr><th>patch</th><th>covered</th><th>gaps m²</th><th>overlap m²</th><th>flagged</th></tr>`+
+   s.patches.map(p=>`<tr><td>${p.tile} ${short(p.date)}</td><td>${(100*p.labelled_m2/p.patch_m2).toFixed(1)}%</td><td class="${p.gap_m2>0.0025?'warn':''}">${p.gap_m2.toFixed(2)}</td><td>${p.overlap_m2.toFixed(4)}</td><td>${p.flagged.map(f=>`${f.cls} ${f.m2} m² @ ${f.x}, ${f.y}`).join('<br>')||'–'}</td></tr>`).join('')+'</table>';
+  return s}
+$('#done').onclick=async()=>{const s=await api('/api/done',{});await loadStatus();
+  const blank=s.n_points-s.n_labelled-s.ambiguous.length;
+  $('#sdone').innerHTML=`<div class="${s.gt_scoreable&&blank==0?'good':'warn'}">Written labels_status.json at ${s.confirmed_at}.<br>${s.n_labelled} points labelled, ${s.ambiguous.length} ambiguous, ${blank} untouched. ${s.gt_scoreable?'Patches are scoreable.':'Patches still have gaps — scoring will reject them.'}</div>`};
+
+// ------------------------------------------------------------------ keys
+function key(k,e){
+  if(tab=='points'){const n=+k;if(n>=1&&n<=5)return setPoint(CLASSES[n-1]);
+    if(k=='0')return setPoint(null,false).catch(()=>{});if(k=='a')return setPoint(null);if(k=='arrowright')return step(1);if(k=='arrowleft')return step(-1);
+    if(k=='n'){e&&e.preventDefault();$('#pnote').focus();return}if(k=='z'){ZI=(ZI+1)%ZOOMS.length;zoomButtons();return nativeZoom(POINTS[cur])}
+    if(k=='t'){$('#enh').checked=!$('#enh').checked;return nativeZoom(POINTS[cur])}if(k=='m'){$('#xh').checked=!$('#xh').checked;return nativeZoom(POINTS[cur])}
+    if(k=='c'){const p=POINTS[cur];window.open(`/img/contact?tile=${p.tile}&date=${p.date}`,'_blank');return}}
+  if(tab=='patches'){const n=+k;if(n>=1&&n<=5){G.cls=n;refreshBars();return}
+    const T={p:'poly',b:'brush',e:'erase',f:'fill'};if(T[k]){G.tool=T[k];G.poly=[];refreshBars();drawG(false);return}
+    if(k=='r'){G.flag=!G.flag;refreshBars();return}if(k=='g'){G.protect=!G.protect;refreshBars();return}
+    if(k=='h'){G.hide=!G.hide;drawG();return}if(k=='o'){G.outline=!G.outline;drawG();return}if(k=='x'){G.gaps=!G.gaps;refreshBars();drawG();return}
+    if(k=='n'){return toggleNative()}if(k=='home'){fit();drawG(false);return}
+    if(k=='['||k==']'){const s=$('#bsize');s.value=+s.value+(k==']'?2:-2);drawG(false);return}
+    if(k=='enter'){closePoly();return}if(k=='escape'){G.poly=[];drawG(false);return}
+    if(k=='backspace'){e&&e.preventDefault();G.poly.pop();drawG(false);return}}}
+document.addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'&&e.target.type=='text')return;
+  if(e.key==' '){space=true;e.preventDefault();return}
+  if((e.ctrlKey||e.metaKey)&&tab=='patches'){const k=e.key.toLowerCase();
+    if(k=='z'&&G.undo.length){e.preventDefault();G.redo.push(G.lab.slice());G.lab=G.undo.pop();changed()}
+    if(k=='y'&&G.redo.length){e.preventDefault();G.undo.push(G.lab.slice());G.lab=G.redo.pop();changed()}
+    if(k=='s'){e.preventDefault();saveG()}return}
+  if(e.ctrlKey||e.metaKey||e.altKey)return; key(e.key.toLowerCase(),e)});
+document.addEventListener('keyup',e=>{if(e.key==' ')space=false});
+window.addEventListener('beforeunload',e=>{if(G.dirty){saveG();e.preventDefault()}});
+
+// ------------------------------------------------------------------ init
+(async()=>{META=await api('/api/meta');CLASSES=META.classes;CLASSES.forEach(c=>COL[c]=css('--'+c));
+  const mk=(el,list)=>{el.innerHTML=list.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')};
+  mk($('#ftile'),[['all','all tiles'],...Object.keys(META.tiles).map(t=>[t,t])]);mk($('#fdate'),[['all','both dates'],...META.dates.map(d=>[d,d])]);
+  const pc=$('#pcls'),gc=$('#gcls');
+  CLASSES.forEach((c,i)=>{for(const [el,fn] of [[pc,()=>setPoint(c)],[gc,()=>{G.cls=i+1;refreshBars()}]]){const b=document.createElement('button');
+    b.innerHTML=`<span class="k">${i+1}</span>${c}`;b.style.background=COL[c];b.dataset.c=c;b.dataset.v=i+1;b.onclick=fn;el.appendChild(b)}});
+  const fb=document.createElement('button');fb.className='flagbtn';fb.id='gflag';fb.innerHTML='<span class="k">R</span>review flag';fb.onclick=()=>key('r');gc.appendChild(fb);
+  POINTS=await api('/api/points');POINTS.sort((a,b)=>a.id.localeCompare(b.id));cur=Math.max(0,POINTS.findIndex(p=>!p.cls&&!p.note));
+  drawPoint();resize();status('ready','ok')})().catch(e=>status('LOAD FAILED: '+e.message,'err'));
+</script>
+</body></html>

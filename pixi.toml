@@ -1,0 +1,47 @@
+[workspace]
+channels = ['conda-forge']
+name = "raven"
+platforms = ['linux-64']
+version = "0.1.0"
+
+[tasks]
+
+[dependencies]
+python = "3.11.*"
+gdal = "*"
+rasterio = "*"
+pdal = "*"
+python-pdal = "*"
+laspy = "*"
+lazrs-python = "*"
+geopandas = "*"
+shapely = "*"
+pyproj = "*"
+numpy = "*"
+scipy = "*"
+pandas = "*"
+scikit-image = "*"
+matplotlib = "*"
+pillow = "*"
+tqdm = "*"
+lxml = "*"
+openpyxl = "*"
+pdfplumber = "*"
+pyyaml = "*"
+pytest = "*"
+ipykernel = "*"
+pip = "*"
+huggingface_hub = ">=2.5.0,<3"
+
+[pypi-dependencies]
+opencv-python-headless = "*"
+
+# Optional GPU environment for the road-marking detector (scripts/markings_*.py).
+# The default environment is unchanged; use `pixi run -e detect ...`.
+[feature.detect.pypi-dependencies]
+torch = "*"
+torchvision = "*"
+ultralytics = "*"
+
+[environments]
+detect = ["detect"]

@@ -79,7 +79,7 @@ def block_sigma(res: np.ndarray, mask: np.ndarray, grid: Grid, scales=(0.5, 2, 5
         n = m[:H, :W].reshape(H // k, k, W // k, k).sum((1, 3))
         sel = n >= 0.5 * k * k
         means = s[sel] / n[sel]
-        out.append(dict(L_m=L, blocks=int(sel.sum()), nmad_cm=round(100 * nmad(means), 2),
+        out.append(dict(L_m=L, blocks=int(sel.sum()), nmad_cm=round(100 * nmad(means), 2) if means.size else None,
                         p95_abs_cm=round(100 * float(np.percentile(np.abs(means - np.median(means)), 95)), 2) if sel.any() else None))
     return out
 
@@ -89,12 +89,12 @@ def noise(ctx: Ctx) -> dict:
     for (A, B), bias in ctx.bias.items():
         SA, SB = ctx.S[A], ctx.S[B]
         dz = SB.z_raw - SA.z_raw - bias["bias_m"]
-        hard = ctx.stable & np.isfinite(dz) & (np.abs(dz) < a["max_abs_dz"])
+        hard = ctx.stable & np.isfinite(dz) & (np.abs(SB.z_raw - SA.z_raw) < a["max_abs_dz"])
         for s in (SA, SB):
             hard &= (s.roughness < a["hard_roughness_max"]) & (s.slope < a["hard_slope_max"]) & ~s.rough
         out[f"{A}->{B}"] = dict(bias_cm=round(100 * bias["bias_m"], 2), cells=int(hard.sum()),
-                                block_200m_spread_cm=round(100 * bias["block_median_spread_m"], 2),
-                                block_200m_iqr_cm=round(100 * bias["block_median_iqr_m"], 2),
+                                block_200m_spread_cm=round(100 * bias["block_median_spread_m"], 2) if bias["n_blocks"] else None,
+                                block_200m_iqr_cm=round(100 * bias["block_median_iqr_m"], 2) if bias["block_median_iqr_m"] is not None else None,
                                 by_scale=block_sigma(dz, hard, g))
     return out
 
@@ -209,6 +209,7 @@ def sensitivity(cfg: Config, base: Ctx, coarse: bool = True) -> dict:
                 "cell statistic = lowest point (zmin)": dict(stat="zmin"),
                 "roughness mask 0.10 m": dict(masks__roughness_max=0.10),
                 "roughness mask 0.25 m": dict(masks__roughness_max=0.25),
+                "mound exception off": dict(masks__mound_max_grade=None),
                 "tall-object mask off": dict(masks__tall_object_min_height_m=1e3),
                 "tall-object mask 4 m": dict(masks__tall_object_min_height_m=4.0),
                 "fill distance 2 m": dict(masks__fill_max_distance_m=2.0),
@@ -238,7 +239,7 @@ def run(cfg: Config, out_dir: Path, coarse: bool = True) -> dict:
     rep["injection"] = injection(ctx)
     rep["sensitivity"] = sensitivity(cfg, ctx, coarse=coarse)
     rep["seconds"] = round(time.time() - t0)
-    (out_dir / "accuracy.json").write_text(json.dumps(rep, indent=1, default=float))
+    (out_dir / "accuracy.json").write_text(json.dumps(rep, indent=1, default=float, allow_nan=False))
     (out_dir / "accuracy.md").write_text(report_md(rep))
     return rep
 
@@ -262,10 +263,10 @@ def report_md(r: dict) -> str:
     L += ["", f"## 3. As-built asphalt vs design OKD ({f['flight']}, cells within ±15 cm, {f['area_m2']:,} m²)", "",
           f"Median {f['median_cm']:+.1f} cm, NMAD {f['nmad_cm']} cm, percentiles (5/25/50/75/95): "
           + ", ".join(f"{v:+.1f}" for v in f["percentiles_cm"].values()) + " cm", ""]
-    L += ["## 4. Synthetic objects injected into the real 2026-11-05 surface (25 sites each)", "",
-          "| Object | true | recovered (median) | 5–95 % | ratio | masked share |", "|---|---|---|---|---|---|"]
+    L += ["## 4. Synthetic objects injected into the latest survey surface", "",
+          "| Object | Sites | true | recovered (median) | 5–95 % | ratio | masked share |", "|---|---|---|---|---|---|---|"]
     for k, v in r["injection"].items():
-        L.append(f"| {k} | {v['true_m3']} m³ | {v['recovered_median_m3']} m³ | {v['recovered_p05_p95_m3'][0]} – {v['recovered_p05_p95_m3'][1]} | "
+        L.append(f"| {k} | {v['sites']} | {v['true_m3']} m³ | {v['recovered_median_m3']} m³ | {v['recovered_p05_p95_m3'][0]} – {v['recovered_p05_p95_m3'][1]} | "
                  f"{v['ratio_median'] if v['ratio_median'] is not None else 'expect 0'} | {v['masked_cells_share']} |")
     S = r["sensitivity"]; base = S["baseline"]
     for iv in base:

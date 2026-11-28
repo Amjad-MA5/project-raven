@@ -9,6 +9,7 @@ import copy
 
 import numpy as np
 
+from raven.engine.align import nmad
 from raven.engine.layers import (OUTSIDE, SIDE_STATES, LayerModel, build_model, classify, layer_cake,
                                  road_state_names)
 from raven.grid import Grid
@@ -21,7 +22,26 @@ def item(name, unit, value, unc=None, rng=None, billable=True, assumptions=(), n
                 billable=billable, assumptions=list(assumptions), note=note)
 
 
-def _completed_areas(stA, stB, model, ca) -> dict:
+def earthwork_activity(report: dict) -> dict:
+    """Sum the reported quantities over adjacent surveys, counting placement and excavation separately."""
+    fields = {
+        "fill_m3": "Earthworks fill (below design subgrade)",
+        "cut_m3": "Earthworks cut – total",
+        "cut_below_subgrade_m3": "of which cut below design subgrade",
+        "cut_above_subgrade_m3": "of which excavation above subgrade (soil / old pavement)",
+    }
+    phases = []
+    dates = sorted(report["flights"])
+    for start, end in zip(dates, dates[1:]):
+        items = report["intervals"][f"{start}->{end}"]["items"]
+        quantities = {item["item"].strip(): item["value"] for item in items}
+        amounts = {key: quantities[label] for key, label in fields.items()}
+        phases.append(dict(start=start, end=end, **amounts, gross_activity_m3=amounts["fill_m3"] + amounts["cut_m3"]))
+    totals = {key: sum(phase[key] for phase in phases) for key in (*fields, "gross_activity_m3")}
+    return dict(phases=phases, totals=totals)
+
+
+def _completed_areas(stA, stB, model, ca, masks=None) -> dict:
     """area that reached each road level (and side levels) for the first time in this interval"""
     names = road_state_names(model)
     above = len(names) - 1
@@ -30,15 +50,43 @@ def _completed_areas(stA, stB, model, ca) -> dict:
     roadB = np.where(stB < 100, stB, OUTSIDE).astype(np.int16)
     okr = (roadA != OUTSIDE) & (roadB != OUTSIDE) & (roadB != above)
     for k in range(1, above):
-        out[names[k]] = float(((roadB >= k) & (roadA < k) & okr).sum() * ca)
+        reached = (roadB >= k) & (roadA < k) & okr
+        out[names[k]] = float(reached.sum() * ca)
+        if masks is not None:
+            masks["reached_" + names[k]] = reached.astype(np.uint8)
     sA, sB = stA.astype(np.int16) - 100, stB.astype(np.int16) - 100
     oks = (stA >= 100) & (stA != OUTSIDE) & (stB >= 100) & (stB != OUTSIDE) & (sB != 3)
     for k in (1, 2):
-        out[SIDE_STATES[k]] = float(((sB >= k) & (sA < k) & oks).sum() * ca)
+        reached = (sB >= k) & (sA < k) & oks
+        out[SIDE_STATES[k]] = float(reached.sum() * ca)
+        if masks is not None:
+            masks["reached_" + SIDE_STATES[k]] = reached.astype(np.uint8)
     return out
 
 
-def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid, cfg) -> tuple[list, dict]:
+def volume_uncertainty(support: np.ndarray, grid: Grid, calibration: dict) -> float:
+    """Propagate a local height error per occupied block plus a common height error."""
+    k = grid.cells(calibration["block_size_m"])
+    r, c = np.nonzero(support)
+    columns = (support.shape[1] + k - 1) // k
+    block_id = (r // k) * columns + c // k
+    areas = np.bincount(block_id) * grid.cell_area
+    return float(np.hypot(calibration["block_sigma_m"] * np.linalg.norm(areas),
+                          calibration["common_sigma_m"] * areas.sum()))
+
+
+def finished_sensitivity(zA, zB, model, bridge, grid, tolerances):
+    """Apply each allowable shortfall to both dates with the upper bound from classify."""
+    road = model.road & ~bridge & np.isfinite(zA) & np.isfinite(zB)
+    a, b, top = zA[road], zB[road], model.okd[road]
+    results = []
+    for tol in sorted(set(tolerances) | {model.finished_tol}):
+        newly_finished = (a < top - tol) & (b >= top - tol) & (b <= top + model.above_margin)
+        results.append(dict(shortfall_m=tol, newly_finished_m2=float(newly_finished.sum() * grid.cell_area)))
+    return results
+
+
+def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid, cfg, *, export_breakdowns=False) -> tuple[list, dict]:
     ca = grid.cell_area
     sigma = float(cfg["alignment"]["residual_sigma_m"])
     zA = A.z
@@ -47,21 +95,40 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
     zA_v = np.where(valid, zA, np.nan); zB_v = np.where(valid, zB, np.nan)
     cake = layer_cake(zA_v, zB_v, model)
 
+    uncertainty = bias.get("volume_uncertainty")
+    if uncertainty is None:  # support existing callers supplying only a scalar bias
+        uncertainty = dict(block_size_m=cfg["uncertainty"].get("block_size_m", 50.0),
+                           block_sigma_m=cfg["uncertainty"].get("block_sigma_fallback_m", 0.035),
+                           common_sigma_m=sigma, block_fallback=True)
+
+    gone = np.zeros(grid.shape, bool)
+    if A.tall is not None:
+        gone = (model.work_area & ~bridge & A.tall & ~B.rough & np.isfinite(B.z_raw) &
+                (A.z_raw - (B.z_raw - bias["bias_m"]) > cfg["masks"]["tall_object_min_height_m"]))
+    pending_cut = valid & gone & (zB < zA)
+    below = np.where(pending_cut, 0.0, cake["earthworks"])
+    above = np.where(pending_cut, 0.0, cake["excavation_above_subgrade"])
+
     def vol(a, sign):
         sel = np.isfinite(a) & ((a > 0) if sign > 0 else (a < 0))
-        return float(abs(a[sel].sum()) * ca), float(sel.sum() * ca)
+        return float(abs(a[sel].sum()) * ca), sel
 
     items = []
-    fill, a_fill = vol(cake["earthworks"], +1); cut, a_cut = vol(cake["earthworks"], -1)
-    exc, a_exc = vol(cake["excavation_above_subgrade"], +1)
-    items.append(item("Earthworks fill (below design subgrade)", "m3", fill, sigma * a_fill,
+    fill, a_fill = vol(cake["earthworks"], +1); cut, a_cut = vol(below, -1)
+    exc, a_exc = vol(above, +1)
+    items.append(item("Earthworks fill (below design subgrade)", "m3", fill, volume_uncertainty(a_fill, grid, uncertainty),
                       assumptions=["A3", "D3", "L5", "L6", "L8", "M2"]))
-    items.append(item("Earthworks cut – total", "m3", cut + exc, sigma * (a_cut + a_exc),
-                      assumptions=["A3", "L5", "L6", "L8", "M3"], note="= below subgrade + above subgrade (next two lines)"))
-    items.append(item("  of which cut below design subgrade", "m3", cut, sigma * a_cut, billable=False,
+    items.append(item("Earthworks cut – total", "m3", cut + exc, volume_uncertainty(a_cut | a_exc, grid, uncertainty),
+                      assumptions=["A3", "L5", "L6", "L8", "M3", "M7"], note="= below subgrade + above subgrade (next two lines)"))
+    items.append(item("  of which cut below design subgrade", "m3", cut, volume_uncertainty(a_cut, grid, uncertainty), billable=False,
                       note="breakdown of the line above"))
-    items.append(item("  of which excavation above subgrade (soil / old pavement)", "m3", exc, sigma * a_exc, billable=False,
+    items.append(item("  of which excavation above subgrade (soil / old pavement)", "m3", exc, volume_uncertainty(a_exc, grid, uncertainty), billable=False,
                       note="breakdown of the line above – may include breaking up old pavement (separate item?)"))
+    review_depth = np.where(valid, np.where(pending_cut, zA - zB, 0.0), np.nan)
+    items.append(item("Lowering beneath disappeared tall objects", "m3", np.nansum(review_depth) * ca,
+                      billable=False, assumptions=["M1", "M7", "L9"], note="Earlier ground was interpolated. Held out of excavation."))
+    items.append(item("Disappeared tall-object footprint", "m2", gone.sum() * ca, billable=False,
+                      assumptions=["M1", "M7"], note="Review for vegetation clearing or moved equipment."))
     # road layers (+ thickness sensitivity for the fixed layers, L1)
     delta = float(cfg["uncertainty"]["layer_thickness_delta_m"])
     sens = {}
@@ -76,23 +143,32 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
             sens.setdefault(b.name, []).append(vol(ck[b.name], +1)[0])
     for b in model.bands:
         placed, a_pl = vol(cake[b.name], +1)
+        volume_sigma = volume_uncertainty(a_pl, grid, uncertainty)
         fixed = b.name != model.bands[-1].name
-        items.append(item(f"{b.name.replace('_', ' ').capitalize()} placed", "m3", placed, sigma * a_pl,
+        items.append(item(f"{b.name.replace('_', ' ').capitalize()} placed", "m3", placed, volume_sigma,
                           rng=sens.get(b.name), assumptions=["A3", "D1", "L1", "L2", "L4"] if fixed else ["A3", "D1", "L1", "L2"],
                           note=f"range = layer thickness ±{delta*100:.0f} cm"))
         if b.density:
             items.append(item(f"{b.name.replace('_', ' ').capitalize()} placed (mass)", "t", placed * b.density,
-                              sigma * a_pl * b.density, rng=[v * b.density for v in sens.get(b.name, [])],
-                              assumptions=["L1", "L3"], note=f"density {b.density} t/m³"))
+                              volume_sigma * b.density, rng=[v * b.density for v in sens.get(b.name, [])],
+                              assumptions=["A3", "D1", "L1", "L2", "L3", "L4"], note=f"density {b.density} t/m³"))
     tps, a_tp = vol(cake["topsoil"], +1)
-    items.append(item("Topsoil / shoulder material placed (sides)", "m3", tps, sigma * a_tp, assumptions=["M4", "D1"],
+    items.append(item("Topsoil / shoulder material placed (sides)", "m3", tps, volume_uncertainty(a_tp, grid, uncertainty), assumptions=["M4", "D1"],
                       note=f"band EP .. EP+{cfg['sides']['topsoil_thickness']} m outside the paved road"))
     added, _ = vol(cake["above_design"], +1)
     items.append(item("Material placed ABOVE design surface", "m3", added, billable=False, assumptions=["M2"],
                       note="stockpile / preload / overfill – not billable as built work; see above-design zones"))
     # areas completed (+ range from shifting B by ±sigma)
     stA = classify(zA_v, model)
-    areas = _completed_areas(stA, classify(zB_v, model), model, ca)
+    stB = classify(zB_v, model)
+    breakdowns = {} if export_breakdowns else None
+    areas = _completed_areas(stA, stB, model, ca, breakdowns)
+    finished = road_state_names(model).index("finished")
+    stable_road = (stA == finished) & (stB == finished) & ~A.filled & ~B.filled
+    residual = zB[stable_road] - zA[stable_road]
+    road_check = dict(area_m2=float(residual.size * ca),
+                      median_cm=100 * float(np.median(residual)) if residual.size else None,
+                      nmad_cm=100 * nmad(residual) if residual.size else None)
     lo = _completed_areas(stA, classify(zB_v - sigma, model), model, ca)
     hi = _completed_areas(stA, classify(zB_v + sigma, model), model, ca)
     label = {"subgrade_reached": "Road area brought to subgrade (Planum)", "finished": "Road area finished to design surface",
@@ -101,7 +177,22 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
         name = label.get(k, f"Road area with {k.replace('_complete', '').replace('_', ' ')} completed")
         items.append(item(name, "m2", v, rng=[lo[k], hi[k]], assumptions=["A3", "D1", "L1", "L4"] if "finished" in k else ["A3", "D1", "L1"]))
     rasters = {f"change_{k}": v.astype(np.float32) for k, v in cake.items()}
-    info = dict(valid_area_m2=float(valid.sum() * ca), bridge_masked_m2=float((bridge & model.work_area).sum() * ca),
+    rasters["newly_finished_road"] = np.where(valid & model.road, (stB == finished) & (stA < finished), 255).astype(np.uint8)
+    rasters["cut_billable_depth"] = (np.maximum(-below, 0) + np.nan_to_num(above)).astype(np.float32)
+    if export_breakdowns:
+        breakdowns.pop("reached_finished", None)  # already exported as newly_finished_road
+        rasters.update(breakdowns)
+        rasters["cut_below_ep"] = np.maximum(-below, 0).astype(np.float32)
+        rasters["cut_above_ep"] = above.astype(np.float32)
+    rasters["cut_pending_review"] = review_depth.astype(np.float32)
+    comparable = model.work_area & ~bridge & np.isfinite(A.z_raw) & np.isfinite(B.z_raw) & ~B.rough
+    rasters["disappeared_tall_objects"] = np.where(comparable, gone, 255).astype(np.uint8)
+    for line in items:
+        if line["uncertainty"] is not None:
+            line["assumptions"].append("U1")
+    scenarios = finished_sensitivity(zA_v, zB_v, model, bridge, grid,
+                                     cfg["uncertainty"].get("finished_tolerances_m", [0.03, 0.05, 0.08]))
+    info = dict(finished_sensitivity=scenarios, finished_road_check=road_check, valid_area_m2=float(valid.sum() * ca), bridge_masked_m2=float((bridge & model.work_area).sum() * ca),
                 filled_vehicle_cells_m2=float((valid & (A.filled | B.filled)).sum() * ca), bias=bias)
     return items, dict(rasters=rasters, info=info)
 

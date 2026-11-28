@@ -23,3 +23,9 @@ outputs/
 # Exploration figures are rendered from confidential imagery/point clouds (regenerate with scripts/explore_*.py)
 explore/figs/
 explore/logs/
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# Local screenshots may show survey imagery
+Screenshot*.png

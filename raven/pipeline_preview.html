@@ -1,0 +1,1397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>Raven · Survey review</title>
+<style>
+:root {
+  --paper: #f7f8f3;
+  --panel: #fff;
+  --ink: #182c26;
+  --muted: #50625a;
+  --line: #d8dfd5;
+  --green: #285544;
+  --acid: #d2ed8e;
+  --dark: #182f28;
+  --mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 18px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+
+h1,h2,h3,p,ol,ul,figure,dl,dd {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+button,select {
+  font: inherit;
+  color: inherit;
+}
+
+button,select,summary {
+  cursor: pointer;
+}
+
+a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible {
+  outline: 3px solid #488475;
+  outline-offset: 3px;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+section + section {
+  margin-top: 44px;
+}
+
+section {
+  scroll-margin-top: 14px;
+}
+
+.shell {
+  max-width: 1256px;
+  margin: auto;
+  padding: 0 40px;
+}
+
+.top {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+  gap: 28px;
+}
+
+.brand {
+  font-size: 21px;
+  letter-spacing: -1.1px;
+  font-weight: 760;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mark {
+  width: 29px;
+  height: 26px;
+  position: relative;
+  display: inline-block;
+}
+
+.mark:before,.mark:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--green);
+  clip-path: polygon(0 16%,37% 16%,54% 40%,83% 0,100% 0,60% 67%,40% 67%);
+}
+
+.mark:after {
+  inset: 10px 0 -10px;
+  opacity: .55;
+}
+
+.product {
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.bar nav {
+  margin-left: auto;
+  display: flex;
+  gap: 23px;
+}
+
+.bar nav a {
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.bar nav a:hover,.file:hover strong {
+  text-decoration: underline;
+}
+
+.private {
+  font: 11px var(--mono);
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+}
+
+.private:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: #63864c;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+
+.hero {
+  padding: 38px 0 26px;
+}
+
+.eyebrow,.unitline {
+  font: 600 11px/1.5 var(--mono);
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h1 {
+  font-size: clamp(38px,5.15vw,64px);
+  line-height: 1.04;
+  letter-spacing: -.066em;
+  font-weight: 650;
+  margin: 9px 0 10px;
+}
+
+.hero p,.sub {
+  color: var(--muted);
+  max-width: 77ch;
+}
+
+.hero p {
+  font-size: 17px;
+}
+
+.sectionhead {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 15px;
+}
+
+h2 {
+  font-size: clamp(23px,2.5vw,31px);
+  line-height: 1.16;
+  letter-spacing: -.045em;
+  font-weight: 650;
+}
+
+h3 {
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  font-weight: 680;
+}
+
+.sub {
+  font-size: 14px;
+  margin-top: 5px;
+}
+
+.tag {
+  font: 11px var(--mono);
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.flow {
+  display: grid;
+  grid-template-columns: repeat(5,1fr);
+  padding: 0;
+  list-style: none;
+  border-top: 2px solid var(--green);
+  border-bottom: 1px solid var(--line);
+}
+
+.flow li {
+  padding: 15px 18px 17px 0;
+  position: relative;
+}
+
+.flow li+li {
+  padding-left: 17px;
+}
+
+.flow li+li:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 17px;
+  width: 1px;
+  background: var(--line);
+}
+
+.flow strong {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.flow strong span {
+  color: #688567;
+  font-weight: 400;
+}
+
+.flow p {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-top: 5px;
+}
+
+.totals {
+  margin: 0 0 22px;
+  display: grid;
+  grid-template-columns: 1.45fr .85fr .85fr;
+  align-items: start;
+  gap: 0;
+  padding: 20px 25px;
+  background: var(--dark);
+  color: #f6f9ef;
+  border-radius: 12px;
+}
+
+.totals dl {
+  padding: 1px 20px;
+  border-left: 1px solid #52665a;
+}
+
+.totals dl:first-child {
+  border: 0;
+  padding-left: 0;
+}
+
+.totals dt {
+  font-size: 13px;
+  color: #e1eadf;
+}
+
+.totals dd {
+  font-size: clamp(25px,3vw,41px);
+  line-height: 1.2;
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+  margin-top: 4px;
+}
+
+.totals dl:first-child dd {
+  color: var(--acid);
+}
+
+.totals dd small,.kpi dd small {
+  font-size: .49em;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.totals p {
+  grid-column: 1/-1;
+  font-size: 12px;
+  color: #c2cfc5;
+  margin-top: 13px;
+}
+
+.phasebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 13px;
+}
+
+.compare {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compare button,.filters button {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 13px;
+  border-radius: 6px;
+}
+
+.compare button[aria-pressed=true],.filters button[aria-pressed=true] {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.phase-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0,1.55fr) minmax(300px,1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.maptools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+}
+
+.maptools label,.square-picker {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--muted);
+}
+
+select {
+  max-width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.maptools select {
+  display: block;
+  margin-top: 2px;
+}
+
+.mapframe {
+  position: relative;
+  background-color: #172a25;
+  background-image: linear-gradient(#2a3d35 1px,transparent 1px),linear-gradient(90deg,#2a3d35 1px,transparent 1px);
+  background-size: 32px 32px;
+}
+
+.mapframe svg {
+  display: block;
+  width: 100%;
+  height: clamp(310px,34vw,445px);
+  cursor: crosshair;
+}
+
+.north,.crs,.legend {
+  position: absolute;
+  pointer-events: none;
+  background: #172a25ef;
+  color: #edf3e7;
+  border: 1px solid #53645a;
+  border-radius: 4px;
+}
+
+.north {
+  right: 10px;
+  top: 10px;
+  font: 600 11px var(--mono);
+  padding: 5px 7px;
+}
+
+.crs {
+  top: 10px;
+  left: 10px;
+  font: 10px var(--mono);
+  padding: 5px 7px;
+}
+
+.legend {
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 12px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+
+.squarebox {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.square-picker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.mapnote {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.stats {
+  padding: 20px;
+}
+
+.stats h3 {
+  margin: 5px 0 15px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 9px;
+}
+
+.kpi dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kpi dd {
+  font-size: clamp(23px,2.2vw,30px);
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -.047em;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  margin-top: 16px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.status h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.progressrow {
+  display: grid;
+  grid-template-columns: 100px 1fr 44px;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.progressrow .track {
+  height: 7px;
+  background: #e9ede6;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.progressrow .track span {
+  background: #719374;
+  display: block;
+  height: 100%;
+}
+
+.progressrow.current .track span {
+  background: var(--green);
+}
+
+.progressrow b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+.statement {
+  margin-top: 16px;
+}
+
+.statement summary {
+  padding: 15px 19px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 12px;
+}
+
+.tableclip {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+th,td {
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+th {
+  background: #f1f4ec;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+th.num,td.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+td small {
+  font-size: 11px;
+  color: var(--muted);
+  display: block;
+  max-width: 65ch;
+}
+
+td:first-child {
+  min-width: 205px;
+}
+
+.footnote {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.reviewgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.reviewcard {
+  padding: 19px;
+}
+
+.reviewcard p,.step p {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.reviewcard strong {
+  color: var(--ink);
+}
+
+.reviewcard p+p {
+  margin-top: 12px;
+}
+
+.samples {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.sampleimage {
+  position: relative;
+}
+
+.sampleimage:after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  width: 24%;
+  aspect-ratio: 1;
+  border: 1px dashed #e6fa9d;
+  box-shadow: 0 0 0 1px #0003;
+}
+
+.samples img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3/2;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.samples figcaption {
+  font-size: 11px;
+  line-height: 1.3;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.steps {
+  display: grid;
+  gap: 0;
+  border-top: 2px solid var(--green);
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  gap: 14px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.step h3 {
+  font-size: 16px;
+}
+
+.stage {
+  color: var(--green);
+  font: 600 11px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.step p {
+  margin-top: 3px;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.file span {
+  font: 10px var(--mono);
+  color: var(--muted);
+}
+
+footer {
+  margin-top: 33px;
+  padding: 19px 0 30px;
+  border-top: 1px solid var(--line);
+  font: 11px/1.7 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.skip {
+  position: absolute;
+  top: -60px;
+}
+
+.skip:focus {
+  top: 0;
+  background: #fff;
+  z-index: 5;
+  padding: 8px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width:850px) {
+  .shell {
+    padding: 0 24px;
+  }
+  .workspace {
+    grid-template-columns: minmax(0,1.13fr) minmax(260px,.87fr);
+  }
+  .flow {
+    grid-template-columns: repeat(3,1fr);
+  }
+  .flow li:nth-child(4) {
+    padding-left: 0;
+  }
+  .flow li:nth-child(4):before {
+    display: none;
+  }
+  .private {
+    display: none;
+  }
+  .reviewgrid {
+    grid-template-columns: 1fr;
+  }
+  .maptools {
+    padding: 10px;
+  }
+  .stats {
+    padding: 15px;
+  }
+}
+
+@media (max-width:650px) {
+  .shell {
+    padding: 0 16px;
+  }
+  .bar {
+    min-height: 54px;
+    gap: 10px;
+  }
+  .product {
+    display: none;
+  }
+  .bar nav {
+    gap: 12px;
+  }
+  .bar nav a {
+    font-size: 12px;
+  }
+  .hero {
+    padding: 26px 0 20px;
+  }
+  .hero p {
+    font-size: 15px;
+  }
+  .flow {
+    grid-template-columns: 1fr;
+  }
+  .flow li,.flow li+li {
+    padding: 8px 0;
+    display: grid;
+    grid-template-columns: minmax(96px,.8fr) 1.65fr;
+    gap: 12px;
+  }
+  .flow li+li {
+    border-top: 1px solid var(--line);
+  }
+  .flow li+li:before,.flow strong span {
+    display: none;
+  }
+  .flow p {
+    margin: 0;
+  }
+  .flow strong {
+    font-size: 13px;
+  }
+  .totals {
+    padding: 13px;
+    gap: 7px;
+    grid-template-columns: 1.15fr 1fr 1fr;
+  }
+  .totals dl {
+    padding: 0 0 0 7px;
+  }
+  .totals dt {
+    font-size: 11px;
+  }
+  .totals dd {
+    font-size: clamp(19px,4.7vw,27px);
+  }
+  .totals p {
+    margin-top: 5px;
+    font-size: 11px;
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+  .mapframe svg {
+    height: 350px;
+  }
+  .sectionhead {
+    align-items: start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  section+section {
+    margin-top: 30px;
+  }
+  .compare {
+    width: 100%;
+  }
+  .compare button {
+    flex: 1;
+  }
+  .step {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .reviewcard {
+    padding: 15px;
+  }
+  .progressrow {
+    grid-template-columns: 105px 1fr 48px;
+  }
+  .squarebox {
+    padding: 10px;
+  }
+  .statement summary {
+    font-size: 15px;
+  }
+}
+
+@media (max-width:420px) {
+  .bar {
+    flex-wrap: wrap;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    gap: 5px 14px;
+  }
+  .bar nav {
+    gap: 10px;
+  }
+  .totals {
+    grid-template-columns: 1fr 1fr;
+    gap: 9px 0;
+  }
+  .totals dl:first-child {
+    grid-column: 1/-1;
+    border-bottom: 1px solid #52665a;
+    padding-bottom: 7px;
+  }
+  .totals dl:nth-child(2) {
+    padding-left: 0;
+    border: 0;
+  }
+  .totals dd {
+    font-size: 26px;
+  }
+}
+
+
+.result-links, .scope-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.result-links { margin: 8px 0 14px; }
+.result-links a { color: var(--green); font-weight: 650; }
+.scope-controls { padding: 12px 16px; }
+.scope-controls select, #case-select { max-width: 100%; }
+.case-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 12px; }
+.case-controls label { min-width: 0; }
+.case-controls select { display: block; }
+.case-question { margin: 4px 0; }
+.case-crops { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+.case-frame { position: relative; background: var(--dark); aspect-ratio: 1; display: grid; place-items: center; color: white; }
+.case-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.case-overlay { position: absolute; inset: 0; pointer-events: none; }
+.case-crops figcaption { margin-top: 4px; color: var(--muted); font-size: 13px; }
+#cases .tableclip { margin-top: 8px; }
+#case-impact summary { cursor: pointer; font-weight: 600; }
+@media(max-width:650px) {
+  .bar nav { flex-wrap: wrap; }
+  .case-crops { grid-template-columns: repeat(auto-fit,minmax(min(175px,100%),1fr)); }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+</style></head>
+<body>
+<a class="skip" href="#pipeline">Skip to pipeline</a>
+<header class="top"><div class="shell bar">
+<a class="brand" href="#main"><span class="mark" aria-hidden="true"></span>Raven</a><span class="product">Field review</span>
+<nav aria-label="Report sections"><a href="#pipeline">Pipeline</a><a href="#surveys">Surveys</a><a href="#results" id="results-nav" hidden>Results</a><a href="#native" id="native-nav" hidden>Surfaces</a><a href="#segmentation" id="seg-nav" hidden>Pavement</a><a href="#integration">Integration</a></nav><span class="private">Local report</span>
+</div></header>
+<main id="main" class="shell">
+<header class="hero"><div class="eyebrow" id="project"></div><h1>From surveys to quantities</h1><p>Follow the road from the first scan to the latest survey. Inspect the measured work, its evidence, and the steps still needed for a priced statement.</p></header>
+<noscript>This offline report uses local JavaScript to display its embedded surveys. Enable JavaScript to use the comparison.</noscript>
+<section id="pipeline" aria-labelledby="pipeline-title">
+<div class="sectionhead"><h2 id="pipeline-title">Current pipeline</h2><span class="tag" id="engine"></span></div>
+<ol class="flow">
+<li><strong>Grid the inputs <span aria-hidden="true">→</span></strong><p id="grid-desc"></p></li>
+<li><strong>Align the surveys <span aria-hidden="true">→</span></strong><p>Filter tall objects and rough cells, mask bridges, and estimate vertical bias on stable ground outside the works.</p></li>
+<li><strong>Compare surfaces <span aria-hidden="true">→</span></strong><p>Compare consecutive flights against the design subgrade and finished road surface.</p></li>
+<li><strong>Measure work <span aria-hidden="true">→</span></strong><p>Calculate fill, cut, road area and layer quantities. Hold ambiguous changes for review.</p></li>
+<li><strong>Export evidence</strong><p>Write a quantity workbook, site PDF, uncertainty checks and maps per survey interval.</p></li>
+</ol></section>
+
+<section id="surveys" aria-labelledby="survey-title">
+<div class="sectionhead"><div><h2 id="survey-title">Earthworks across the site</h2><p class="sub" id="period"></p></div></div>
+<div class="totals"><dl><dt>Gross earthwork activity</dt><dd id="gross"></dd></dl><dl><dt>Fill placed</dt><dd id="fill"></dd></dl><dl><dt>Excavated</dt><dd id="cut"></dd></dl><p>In-place volumes. Reused material can appear in both cut and fill. Work reversed between flights can go unseen.</p></div>
+<div class="phasebar"><div class="compare" id="phase-buttons" role="group" aria-label="Select survey interval"></div><span class="phase-label" id="phase-dates" aria-live="polite"></span></div>
+<div class="workspace">
+<div class="card">
+<div class="maptools"><label>Survey image<select id="basemap"></select></label><label>Map overlay<select id="overlay"><option value="earth">Earthworks</option><option value="road">Newly finished road</option><option value="none">Image only</option></select></label></div>
+<div class="mapframe"><svg id="map" role="img" aria-labelledby="map-title" xmlns="http://www.w3.org/2000/svg"><title id="map-title">Survey map</title><image id="base-image" preserveAspectRatio="none"></image><image id="change-image" preserveAspectRatio="none"></image><g id="object-marks" visibility="hidden"></g><rect id="square-outline" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" visibility="hidden"></rect></svg>
+<span class="crs" id="map-crs"></span><span class="north" aria-label="North is up">N ↑</span><div class="legend" id="legend"></div></div>
+<div class="squarebox"><label class="square-picker">Inspect a 100 m square <select id="square" aria-label="Inspect a 100 metre survey square"></select></label><p id="square-details" class="mapnote" aria-live="polite"></p></div>
+</div>
+<aside class="card stats"><div class="eyebrow">Selected interval</div><h3 id="phase-heading"></h3>
+<div class="kpis"><dl class="kpi"><dt>Fill placed</dt><dd id="phase-fill"></dd></dl><dl class="kpi"><dt>Excavated</dt><dd id="phase-cut"></dd></dl><dl class="kpi"><dt>Newly finished road</dt><dd id="phase-road"></dd></dl><dl class="kpi"><dt>Asphalt placed</dt><dd id="phase-asphalt"></dd></dl></div>
+<p class="caption" id="cut-split"></p>
+<div class="status"><h3>Road at design finish</h3><div id="progress"></div><p class="caption" id="road-desc"></p></div>
+</aside></div>
+<details class="card statement"><summary>Quantity statement for this interval</summary>
+<div class="filters" role="group" aria-label="Quantity lines"><button type="button" id="measured">Measured work</button><button type="button" id="review">Review &amp; breakdowns</button></div>
+<div class="tableclip"><table aria-label="Quantity statement for selected interval"><thead><tr><th scope="col">Line item</th><th scope="col" class="num">Quantity</th><th scope="col" class="num">Vertical ±</th><th scope="col" class="num">Scenario range</th></tr></thead><tbody id="line-items"></tbody></table></div>
+<p class="footnote">Vertical uncertainty and scenario ranges use the unit of each row. Related rows can describe the same work in different units. Prices require contract items and rates.</p>
+</details></section>
+
+<section id="results" hidden aria-labelledby="results-title">
+<div class="sectionhead"><div><h2 id="results-title">Measurement statement</h2><p class="sub" id="revision-info"></p></div></div>
+<div class="result-links"><a href="#cases">Inspect review cases</a><a id="result-pdf">Open report &amp; cross-sections</a><a id="result-xlsx">Download workbook</a></div>
+<p class="sub" id="endpoint-summary"></p>
+<details class="card statement" open><summary>Quantities across both periods</summary>
+<div class="tableclip"><table aria-label="Backend quantity statement"><thead><tr><th>Line item</th><th>Unit</th><th class="num">Design target</th><th class="num">Period 1</th><th class="num">Period 2</th><th class="num">Cumulative actual</th><th class="num">Complete</th><th class="num">Remaining</th></tr></thead><tbody id="lv-rows"></tbody></table></div>
+<p class="footnote">Placed material accumulates across periods. For stage areas, cumulative actual is the area at that stage on the final survey. Asset counts and line lengths cover reviewed samples. A dash means a quantity is unavailable or inapplicable.</p></details>
+<details class="card statement" id="allocation-detail"><summary>Station and component breakdown</summary>
+<div class="scope-controls"><label>Group by <select id="breakdown-type"><option value="stations">Station</option><option value="components">Final component</option></select></label><label>Location or component <select id="breakdown-key"></select></label></div>
+<div class="tableclip"><table aria-label="Selected allocation"><thead><tr><th>Line item</th><th>Unit</th><th class="num">Period 1</th><th class="num">Period 2</th></tr></thead><tbody id="allocation-rows"></tbody></table></div>
+<p class="footnote">Stationing starts at zero on each provisional branch. Junction and unassigned cells are listed separately. Component allocations describe the final-survey footprint.</p></details>
+</section>
+<section id="cases" hidden aria-labelledby="cases-title">
+<div class="sectionhead"><div><h2 id="cases-title">Review cases</h2><p class="sub" id="case-count"></p></div></div>
+<article class="card reviewcard" id="case-card">
+<div class="case-controls"><label>Case <select id="case-select"></select></label><label><input type="checkbox" id="case-overlay-toggle" checked> Show final-survey overlay</label></div>
+<h3 class="case-question" id="case-question"></h3><p id="case-reason"></p><p id="case-location"></p>
+<div class="case-crops" id="case-crops"></div><a id="case-native" hidden>Open original-resolution November crop</a><p class="caption" id="overlay-key"></p>
+<details id="case-impact"><summary>Affected quantities</summary>
+<div class="tableclip"><table aria-label="Quantities inside the selected case footprint"><thead><tr><th>Line item</th><th>Period</th><th class="num">Quantity</th></tr></thead><tbody id="case-amounts"></tbody></table></div></details>
+</article></section>
+
+<section id="native" hidden aria-labelledby="native-title">
+<div class="sectionhead"><div><h2 id="native-title">Native-resolution surfaces</h2><p class="sub" id="native-status"></p></div></div>
+<div class="card reviewcard"><p id="native-quality"></p><div class="result-links"><button type="button" id="show-native">Show native classes on map</button><a id="blind-pack">Open blind review crops</a></div></div>
+</section>
+<section id="segmentation" hidden aria-labelledby="seg-title">
+<div class="sectionhead"><div><h2 id="seg-title">Visible pavement and drainage</h2><p class="sub" id="seg-date"></p></div></div>
+<div class="reviewgrid"><article class="card reviewcard"><h3>Visible pavement</h3><p id="seg-score"></p>
+<p>Gold shows predicted paved road and paths visible on this flight. Lookalikes can include gravel and roofs. Survey-to-survey progress uses the separate height layer.</p>
+<button type="button" id="show-pavement">Show pavement on map</button> · <a id="seg-review">Inspect held-out sections</a></article>
+<article class="card reviewcard"><h3>Drainage evidence</h3><p id="seg-objects"></p><p id="seg-object-scores"></p>
+<label>Review location <select id="object-location"></select></label><div class="samples" id="object-images"></div>
+<p class="caption">The same six-metre window on each survey. Earlier cloud colours use 0.5 m cells. Installation interval is unknown.</p>
+<button type="button" id="show-objects">Show locations on map</button></article></div></section>
+<section id="checks" aria-labelledby="checks-title"><div class="sectionhead"><h2 id="checks-title">What the evidence supports</h2></div>
+<div class="reviewgrid"><article class="card reviewcard"><div class="unitline">Geometry</div><h3>Road height and material</h3><p id="sensitivity"></p><p id="qa-detail"></p><p id="assumptions"></p></article>
+<article class="card reviewcard"><div class="unitline">Visual review</div><h3>Visible drainage objects</h3><p id="object-summary"></p><div class="samples" id="samples"></div><p class="caption" id="object-note"></p></article></div>
+</section>
+
+<section id="integration" aria-labelledby="integration-title"><div class="sectionhead"><div><h2 id="integration-title">What still needs integration</h2><p class="sub">The remaining steps connect surveyed quantities to site records, contract items and the application.</p></div></div>
+<div class="steps">
+<article class="step"><div class="stage">Visual validation</div><div><h3>Extend pavement and object coverage</h3><p>Review more junctions, trackways and structures. Add independent labels for rare drainage assets and distinguish carriageways from paved paths.</p></div></article>
+<article class="step"><div class="stage">Change tracking</div><div><h3>Match evidence between flights</h3><p>Register dated masks and object locations. Resolve duplicates, occlusion and incomplete installations before counting new assets. Earlier orthophotos or field records would strengthen comparisons based on point-cloud colour.</p></div></article>
+<article class="step"><div class="stage">Product integration</div><div><h3>Connect scan intake to review and export</h3><p>Connect private scan intake, design selection and the processing queue to the backend. Use the revision manifest and review decisions API for the application’s review screen.</p></div></article>
+<article class="step"><div class="stage">Billing integration</div><div><h3>Turn measured lines into a priced statement</h3><p>Map approved quantities to contract item codes, units, rates and road stationing. Obtain the agreed layer build-up, tolerances, independent survey control and reference quantities for sign-off.</p></div></article>
+</div></section>
+
+<section id="files" aria-labelledby="files-title"><div class="sectionhead"><div><h2 id="files-title">Run files</h2><p class="sub">These links open the underlying files when the HTML is kept beside its run folders.</p></div></div><div class="files" id="resources"></div></section>
+<footer id="provenance"></footer>
+</main>
+<script type="application/json" id="run-data"><!--RUN_DATA--></script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("run-data").textContent);
+const el = id => document.getElementById(id);
+const fmt = (value, digits=0) => Number(value).toLocaleString("en-GB",{maximumFractionDigits:digits});
+const date = iso => new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(iso+"T00:00:00Z"));
+const unit = code => ({m3:"m³",m2:"m²",t:"t",Stueck:"pcs"})[code] || code;
+const [west,south,east,north] = D.bounds;
+const mapWidth = east-west, mapHeight = north-south;
+const dates = Object.keys(D.flights).sort();
+let phaseIndex = D.phases.length-1;
+let measured = true;
+
+function node(tag, text) {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function amount(id, value, units) {
+  const target = el(id);
+  if (value == null) { target.textContent = "—"; return; }
+  target.replaceChildren(document.createTextNode(fmt(value)+" "), node("small",units));
+}
+function phaseName(i) {
+  if (D.phases.length === 2) return ["Start → middle", "Middle → latest"][i];
+  return "Interval "+(i+1);
+}
+function current() { return D.phases[phaseIndex]; }
+function quantity(label) { return current().items.find(row => row.item.trim() === label)?.value; }
+function renderObjectImages() {
+  const marks = D.segmentation.objects.reviewed_locations, mark = marks[Number(el("object-location").value)];
+  const wrap = el("object-images"); wrap.replaceChildren();
+  if (!mark) return;
+  for (const [day,src] of Object.entries(mark.images)) {
+    const fig = node("figure"), wrapImage = node("div"), img = node("img"); wrapImage.className = "sampleimage";
+    img.src = src; img.alt = "Survey crop of selected location on "+date(day);
+    wrapImage.append(img); fig.append(wrapImage,node("figcaption",date(day)+(D.photos[day].ortho ? " · ortho" : " · cloud RGB"))); wrap.append(fig);
+  }
+}
+function setupSegmentation() {
+  const seg = D.segmentation;
+  if (!seg) return;
+  el("segmentation").hidden = false;
+  el("seg-date").textContent = date(seg.date)+" orthophoto · single-survey visual estimates";
+  const stats = seg.pavement.pooled;
+  const percent = v => v == null ? "unavailable" : fmt(100*v,1)+"%";
+  el("seg-score").textContent = seg.pavement.sections.length+" held-out sections · "+percent(stats.iou)+
+    " area overlap with visual outlines · "+fmt(stats.missed_m2,1)+" m² missed · "+fmt(stats.extra_m2,1)+" m² extra.";
+  el("seg-review").href = seg.review;
+  const o = seg.objects, marks = o.reviewed_locations;
+  el("seg-objects").textContent = fmt(o.proposals)+" candidate boxes. The map shows "+marks.length+
+    " previously reviewed gullies, grates and manhole risers.";
+  const t = o.test, c = o.object_challenge;
+  el("seg-object-scores").textContent = "Geographic holdouts: "+t.tp+" matched, "+t.fp+" extra, "+t.fn+
+    " missed. Additional windows selected around known candidates: "+c.tp+" matched, "+c.fp+" extra, "+c.fn+" missed.";
+  marks.forEach((mark,i) => {
+    el("object-location").add(new Option(mark.label.replaceAll("_"," ")+" · #"+mark.id,String(i)));
+    const circle = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    circle.setAttribute("cx",mark.e-west); circle.setAttribute("cy",north-mark.n);
+    circle.setAttribute("r","6"); circle.setAttribute("fill","#ff8bc5"); circle.setAttribute("stroke","#251326");
+    const title = document.createElementNS(circle.namespaceURI,"title"); title.textContent = mark.label.replaceAll("_"," ")+" · #"+mark.id;
+    circle.append(title); el("object-marks").append(circle);
+    circle.addEventListener("click", e => { e.stopPropagation(); el("object-location").value=String(i); renderObjectImages(); el("segmentation").scrollIntoView(); });
+  });
+  el("object-location").addEventListener("change",renderObjectImages); renderObjectImages();
+  for (const [id,layer] of [["show-pavement","pavement"],["show-objects","objects"]]) {
+    el(id).addEventListener("click",() => {
+      phaseIndex = D.phases.findIndex(p => p.end === seg.date || p.start === seg.date);
+      renderPhase(); el("basemap").value = seg.date+"|ortho"; renderMap();
+      el("overlay").value=layer; renderMap(); el("surveys").scrollIntoView();
+    });
+  }
+}
+function displayQuantity(value, digits=1) {
+  return value == null || value === "" ? "—" : fmt(value,digits);
+}
+function quantityCell(row, value, suffix="") {
+  const cell = node("td",displayQuantity(value)+(value != null && value !== "" ? suffix : ""));
+  cell.className = "num";
+  row.append(cell);
+}
+function itemLabel(row) {
+  return row.bezeichnung.replaceAll("_"," ");
+}
+function renderAllocations(reset) {
+  const group = el("breakdown-type").value;
+  const rows = D.backend[group];
+  const key = group === "stations" ? "station_id" : "component_id";
+  const picker = el("breakdown-key");
+  if (reset) {
+    const keys = [...new Set(rows.map(row => row[key]))];
+    picker.replaceChildren(...keys.map(value => new Option(value.replaceAll("_"," "),value)));
+    if (group === "stations") picker.value = keys.find(value => value.includes(":")) ?? keys[0] ?? "";
+  }
+  const subset = rows.filter(row => row[key] === picker.value);
+  const body = el("allocation-rows"); body.replaceChildren();
+  for (const line of D.backend.statement) {
+    const parts = subset.filter(row => row.item_id === line.item_id);
+    if (!parts.length) continue;
+    const tr = node("tr");
+    tr.append(node("td",itemLabel(line)),node("td",unit(line.einheit)));
+    for (const interval of D.backend.intervals) quantityCell(tr,parts.find(row => row.period_id === interval.id)?.amount);
+    body.append(tr);
+  }
+}
+function reviewName(label) {
+  const names = {ongoing_construction:"Ongoing construction",patchwork:"Surface patchwork",
+                 segmentation_review:"Segmentation outline needs correction"};
+  return names[label] || label.replaceAll("_"," ");
+}
+function caseResult(c) {
+  const decision = c.decision || {};
+  if (decision.action === "segmentation_review") return reviewName(decision.action);
+  if (decision.action === "split") return "Reviewed component boundaries";
+  const label = decision.label || decision.observations?.[c.component_survey];
+  return label ? reviewName(label) : "";
+}
+function renderCase() {
+  const selected = D.backend.cases.find(c => c.case_id === el("case-select").value);
+  if (!selected) return;
+  const original = D.native?.crops[selected.case_id];
+  el("case-native").hidden = !original;
+  if (original) el("case-native").href = original;
+  const b = selected.bounds;
+  el("case-question").textContent = caseResult(selected) || selected.question;
+  el("case-reason").textContent = [date(selected.component_survey),selected.status.replaceAll("_"," "),
+    selected.decision?.reason || (selected.decision?.observations?.[selected.component_survey] === "patchwork"
+      ? "Excluded from drainage counts" : selected.reason)].join(" · ");
+  el("case-location").textContent = selected.station_ids.join(" / ")+" · E "+fmt((b[0]+b[2])/2,2)+" · N "+fmt((b[1]+b[3])/2,2)+" · "+selected.crs;
+  const wrap = el("case-crops"); wrap.replaceChildren();
+  for (const day of dates) {
+    const survey = selected.surveys[day];
+    const figure = node("figure"), frame = node("div"); frame.className = "case-frame";
+    if (survey?.image) {
+      const img = node("img"); img.src = survey.image; img.alt = selected.case_id+" on "+date(day); frame.append(img);
+      if (day === selected.component_survey) {
+        const overlay = node("img"); overlay.className = "case-overlay"; overlay.alt = "";
+        overlay.src = selected.review_overlay || selected.overlay; overlay.hidden = !el("case-overlay-toggle").checked; frame.append(overlay);
+      }
+    } else frame.textContent = "Image unavailable";
+    const source = {orthophoto:"orthophoto",cloud_rgb:"point-cloud colour"}[survey?.source];
+    const observation = selected.decision?.observations?.[day];
+    figure.append(frame,node("figcaption",[date(day),source,observation && reviewName(observation)].filter(Boolean).join(" · "))); wrap.append(figure);
+  }
+  el("overlay-key").textContent = selected.kind === "component"
+    ? "Red outlines the footprint. Gold shows the original paved-surface prediction on the final survey."
+    : "The red box marks the detector proposal on the final survey. Installation date needs separate evidence.";
+  if (selected.review_overlay) {
+    el("overlay-key").textContent = selected.decision.action === "segmentation_review"
+      ? "Purple outlines the window to redraw. The corrected boundary and surface class are open."
+      : "The overlay shows the reviewed footprint on "+date(selected.component_survey)+".";
+  }
+  const body = el("case-amounts"); body.replaceChildren();
+  for (const [id,value] of Object.entries(selected.amounts)) {
+    const [period,key] = id.split("/");
+    const line = D.backend.statement.find(row => row.item_id === key);
+    const tr = node("tr"); tr.append(node("td",line ? itemLabel(line) : key),node("td",period));
+    quantityCell(tr,value,line ? " "+unit(line.einheit) : ""); body.append(tr);
+  }
+  el("case-impact").hidden = !body.children.length;
+}
+function setupResults() {
+  const results = D.backend;
+  if (!results) return;
+  for (const id of ["results","results-nav","cases"]) el(id).hidden = false;
+  const periods = results.intervals.map(p => p.id+" · "+date(p.start)+" – "+date(p.end));
+  el("revision-info").textContent = ["Revision "+results.revision,...periods].join("   /   ");
+  for (const [id,key] of [["result-pdf","reportHref"],["result-xlsx","workbookHref"]]) el(id).href = results[key];
+  const end = results.endpoint;
+  const comparison = end.items.filter(row => ["Earthworks fill (below design subgrade)","Earthworks cut – total"].includes(row.item));
+  if (comparison.length === 2) {
+    el("endpoint-summary").textContent = "Comparing the first and last scans directly gives "+
+      comparison.map(row => fmt(row.value)+" "+unit(row.unit)+(row.item.includes("fill") ? " fill" : " cut")).join(" and ")+
+      ". The period columns also capture work visible in the middle scan.";
+  }
+  for (const line of results.statement) {
+    const tr = node("tr"), name = node("td",itemLabel(line));
+    name.append(node("small",line.status.replaceAll("_"," ")));
+    tr.append(name,node("td",unit(line.einheit)));
+    for (const key of ["soll","periode_1","periode_2","ist_kumuliert","fertig_pct","rest"])
+      quantityCell(tr,line[key],key === "fertig_pct" ? "%" : "");
+    el("lv-rows").append(tr);
+  }
+  renderAllocations(true);
+  el("breakdown-type").addEventListener("change",() => renderAllocations(true));
+  el("breakdown-key").addEventListener("change",() => renderAllocations(false));
+  const cases = results.cases;
+  el("case-count").textContent = cases.length+" cases · "+cases.filter(c => c.status === "pending").length+" pending · Revision "+results.revision;
+  el("case-card").hidden = !cases.length;
+  for (const c of cases) el("case-select").add(new Option(c.case_id+" · "+(caseResult(c) || c.reason),c.case_id));
+  el("case-select").addEventListener("change",renderCase);
+  el("case-overlay-toggle").addEventListener("change",() => {
+    const overlay = el("case-crops").querySelector(".case-overlay");
+    if (overlay) overlay.hidden = !el("case-overlay-toggle").checked;
+  });
+  renderCase();
+}
+function setStaticContent() {
+  setupResults();
+  setupSegmentation();
+  if (D.native) {
+    const n = D.native;
+    el("native").hidden = el("native-nav").hidden = false;
+    el("native-status").textContent = date(n.date)+" · Original orthophoto pixels · Selected model: "+n.selected;
+    const a=n.evaluation.candidate, b=n.evaluation.baseline;
+    el("native-quality").textContent = "Six held-out sections. Candidate pavement overlap "+fmt(100*a.iou,1)+
+      "%, baseline "+fmt(100*b.iou,1)+"%. Mean boundary error "+fmt(a.mean_boundary_error_m,2)+" m and "+
+      fmt(b.mean_boundary_error_m,2)+" m respectively.";
+    el("blind-pack").href = n.pack;
+    el("show-native").addEventListener("click",() => {
+      phaseIndex=D.phases.findIndex(p=>p.end===n.date);
+      renderPhase(); el("basemap").value=n.date+"|ortho"; renderMap();
+      el("overlay").value="native"; renderMap(); el("surveys").scrollIntoView();
+    });
+  }
+  el("seg-nav").hidden = !D.segmentation;
+  document.title = "Raven · "+D.project+" · Survey review";
+  el("project").textContent = D.project;
+  el("engine").textContent = "Raven v"+D.version+" · completed run";
+  el("grid-desc").textContent = "Grid "+dates.length+" RGB point clouds and the two LandXML design surfaces at "+D.resolution+" m in a common coordinate system.";
+  el("period").textContent = date(dates[0])+" – "+date(dates.at(-1))+" · "+D.phases.length+" consecutive intervals";
+  amount("gross",D.totals.gross_activity_m3,"m³");
+  amount("fill",D.totals.fill_m3,"m³");
+  amount("cut",D.totals.cut_m3,"m³");
+  el("map-crs").textContent = D.crs;
+  for (const id of ["base-image","change-image"]) {
+    el(id).setAttribute("width",mapWidth);
+    el(id).setAttribute("height",mapHeight);
+  }
+  D.phases.forEach((p,i) => {
+    const b = node("button",phaseName(i));
+    b.type = "button";
+    b.setAttribute("aria-label",phaseName(i)+", "+date(p.start)+" to "+date(p.end));
+    b.addEventListener("click",() => { phaseIndex = i; renderPhase(); });
+    el("phase-buttons").append(b);
+  });
+  const q = D.inspection;
+  if (q) {
+    el("qa-detail").textContent = "Same-flight inspection on a "+q.grid+" m grid for "+date(q.date)+". Two point splits agree that "+fmt(q.within)+" m² lies within ±"+q.band+" cm of design. "+fmt(q.insufficient)+" m² has insufficient point support.";
+  } else {
+    el("qa-detail").textContent = "No separate fine-grid inspection is available for this survey series.";
+  }
+  const asphalt = D.asphalt;
+  let material = "";
+  if (typeof asphalt.thickness === "number" && asphalt.density_t_m3 != null)
+    material = "Asphalt uses an assumed "+fmt(asphalt.thickness*100)+" cm package and "+asphalt.density_t_m3+" t/m³ density. ";
+  const check = D.phases.at(-1).road_change;
+  if (check?.median_cm != null) material += "On road classified as finished in both of the last two surveys, the median height change is "+fmt(check.median_cm,1)+" cm. Independent checkpoints are needed to distinguish flight error from settlement.";
+  el("assumptions").textContent = material;
+  if (D.objects) {
+    const o = D.objects;
+    el("object-summary").textContent = date(o.date)+" orthophoto. "+fmt(o.reviewed)+" of "+fmt(o.total)+" candidate detections were reviewed, including "+fmt(o.falsePositives)+" false positives.";
+    o.samples.forEach(s => {
+      const figure = node("figure"), wrap = node("div"), img = node("img");
+      wrap.className = "sampleimage"; img.src = s.image; img.alt = "Six-metre survey crop centred on a reviewed "+s.label.toLowerCase();
+      wrap.append(img); figure.append(wrap,node("figcaption",s.label)); el("samples").append(figure);
+    });
+    el("object-note").textContent = "Each crop spans 6 m. These examples establish visibility on one date. Installation dates and complete object counts still need verification.";
+  } else el("object-summary").textContent = "No reviewed object examples are linked to this survey series.";
+  D.files.forEach(f => {
+    const a = node("a"); a.className = "file"; a.href = f.href;
+    a.append(node("strong",f.title),node("span",f.kind)); el("resources").append(a);
+  });
+  el("provenance").textContent = "Run recorded "+D.created.replace("T"," ")+" · "+D.run+" · Engine "+D.version+" · "+D.crs+" · Survey previews and displayed quantities are embedded for local review.";
+}
+function renderPhase() {
+  const p = current(), span = date(p.start)+" – "+date(p.end);
+  [...el("phase-buttons").children].forEach((b,i) => b.setAttribute("aria-pressed",String(i === phaseIndex)));
+  el("phase-dates").textContent = fmt(p.valid_area_m2)+" m² compared inside the work area";
+  el("phase-heading").textContent = span;
+  amount("phase-fill",p.fill_m3,"m³"); amount("phase-cut",p.cut_m3,"m³");
+  amount("phase-road",quantity("Road area finished to design surface"),"m²");
+  amount("phase-asphalt",quantity("Asphalt placed"),"m³");
+  el("cut-split").textContent = "Excavation includes "+fmt(p.cut_below_subgrade_m3)+" m³ below subgrade and "+fmt(p.cut_above_subgrade_m3)+" m³ above it. The latter may include old pavement.";
+  el("progress").replaceChildren();
+  dates.forEach(d => {
+    const row = node("div"), bar = node("div"), value = node("span"), pct = D.flights[d].pct;
+    row.className = "progressrow"+(d === p.end ? " current" : "");
+    bar.className = "track"; value.style.width = (pct ?? 0)+"%"; bar.append(value);
+    row.append(node("span",date(d)),bar,node("b",pct == null ? "—" : fmt(pct,1)+"%")); el("progress").append(row);
+  });
+  el("road-desc").textContent = "Share of "+fmt(D.flights[p.end].area)+" m² of design road classified as finished by height, with a "+D.tolerance+" cm allowable shortfall. Material type and acceptance need site evidence.";
+  el("sensitivity").textContent = "For "+span+", the newly finished road area changes with allowable shortfall. "+p.sensitivity.map(s => fmt(s.newly_finished_m2)+" m² at "+fmt(s.shortfall_m*100)+" cm").join(" · ")+".";
+  const base = el("basemap"); base.replaceChildren();
+  for (const d of [p.start,p.end]) {
+    base.add(new Option(date(d)+" · cloud RGB",d+"|cloud"));
+    if (D.photos[d].ortho) base.add(new Option(date(d)+" · orthophoto",d+"|ortho"));
+  }
+  base.value = p.end+"|"+(D.photos[p.end].ortho ? "ortho" : "cloud");
+  const squares = el("square"); squares.replaceChildren(new Option("Whole corridor",""));
+  p.squares.forEach((s,i) => squares.add(new Option("E "+s.east_m+" / N "+s.north_m,String(i))));
+  renderMap(); renderSquare(); renderTable();
+}
+function renderMap() {
+  const p = current(), [d,kind] = el("basemap").value.split("|"), menu = el("overlay");
+  const dated = D.segmentation?.date === d;
+  const layers = [["pavement","Visible pavement"],["objects","Reviewed drainage locations"]];
+  if (D.native) layers.push(["native","Native surface classes"]);
+  for (const [value,title] of layers) {
+    const opt = [...menu.options].find(o => o.value === value);
+    if (dated && !opt) menu.add(new Option(title,value));
+    if (!dated && opt) { if (menu.value === value) menu.value = "none"; opt.remove(); }
+  }
+  const layer = menu.value;
+  el("object-marks").setAttribute("visibility",layer === "objects" ? "visible" : "hidden");
+  el("base-image").setAttribute("href",D.photos[d][kind]);
+  const overlay = el("change-image");
+  if (layer === "none" || layer === "objects") overlay.removeAttribute("href");
+  else if (layer === "native") overlay.setAttribute("href",D.native.preview);
+  else if (layer === "pavement") overlay.setAttribute("href",D.segmentation.mask);
+  else overlay.setAttribute("href",p.overlays[layer]);
+  const legends = layer === "earth" ? [["#cdef74","Fill > 5 cm"],["#fe916a","Cut > 5 cm"]]
+                : layer === "pavement" ? [["#fbbf3a","Predicted pavement · "+date(d)],
+                    ...(D.segmentation.reviewLegend || []).map(([colour,label]) => [colour,reviewName(label)])]
+                : layer === "native" ? D.native.legend.map(([colour,label])=>[colour,reviewName(label)])
+                : layer === "objects" ? [["#ff8bc5","Reviewed drainage · "+date(d)]]
+                : layer === "road" ? [["#72e2ed","Newly finished road"]] : [];
+  const legend = el("legend"); legend.replaceChildren(); legend.hidden = legends.length === 0;
+  legends.forEach(([colour,text]) => {
+    const label = node("span"), key = node("i"); key.style.background = colour;
+    label.append(key,document.createTextNode(text)); legend.append(label);
+  });
+  el("map-title").textContent = date(d)+" "+(kind === "ortho" ? "orthophoto" : "point-cloud colour")+
+    (layer === "none" ? "" : ", "+menu.selectedOptions[0].text+ (["earth","road"].includes(layer) ? " between "+date(p.start)+" and "+date(p.end) : ""));
+}
+function renderSquare() {
+  const svg = el("map"), outline = el("square-outline"), value = el("square").value;
+  if (value === "") {
+    svg.setAttribute("viewBox",[0,0,mapWidth,mapHeight].join(" "));
+    outline.setAttribute("visibility","hidden");
+    el("square-details").textContent = "Select a square in the list or on the map to inspect local quantities. Overlays sample measured cells for display.";
+    return;
+  }
+  const s = current().squares[Number(value)], x = s.east_m-west, y = north-s.north_m-100;
+  svg.setAttribute("viewBox",[x-150,y-150,400,400].join(" "));
+  for (const [attr,val] of Object.entries({x,y,width:100,height:100,visibility:"visible"})) outline.setAttribute(attr,val);
+  el("square-details").textContent = "Selected square · "+fmt(s.fill_m3,1)+" m³ fill · "+fmt(s.cut_m3,1)+" m³ cut · "+
+    fmt(s.finished_m2,1)+" m² newly finished road · "+fmt(s.cut_review_m3,1)+" m³ cut held for review.";
+}
+el("map").addEventListener("click",event => {
+  const svg = el("map"), point = svg.createSVGPoint();
+  point.x = event.clientX; point.y = event.clientY;
+  const local = point.matrixTransform(svg.getScreenCTM().inverse());
+  const e = 100*Math.floor((west+local.x)/100), n = 100*Math.floor((north-local.y)/100);
+  const i = current().squares.findIndex(s => s.east_m === e && s.north_m === n);
+  if (i >= 0) { el("square").value = String(i); renderSquare(); }
+});
+function renderTable() {
+  el("measured").setAttribute("aria-pressed",String(measured)); el("review").setAttribute("aria-pressed",String(!measured));
+  const body = el("line-items"); body.replaceChildren();
+  current().items.filter(it => it.billable === measured).forEach(it => {
+    const tr = node("tr"), name = node("td",it.item.trim()), units = unit(it.unit);
+    const info = [it.note,...(it.assumptions.length ? ["Assumptions "+it.assumptions.join(", ")] : [])].filter(Boolean);
+    if (info.length) name.append(node("small",info.join(" · ")));
+    tr.append(name);
+    for (const value of [fmt(it.value,1)+" "+units,it.uncertainty == null ? "—" : fmt(it.uncertainty,1),
+                         it.range == null ? "—" : it.range.map(v => fmt(v,1)).join(" – ")]) {
+      const td = node("td",value); td.className = "num"; tr.append(td);
+    }
+    body.append(tr);
+  });
+}
+el("basemap").addEventListener("change",renderMap); el("overlay").addEventListener("change",renderMap);
+el("square").addEventListener("change",renderSquare);
+el("measured").addEventListener("click",() => { measured = true; renderTable(); });
+el("review").addEventListener("click",() => { measured = false; renderTable(); });
+setStaticContent(); renderPhase();
+</script></body></html>

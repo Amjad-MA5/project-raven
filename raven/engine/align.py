@@ -31,9 +31,24 @@ def vertical_bias(A: Surface, B: Surface, stable: np.ndarray, grid: Grid, cfg) -
     for r in range(0, H, blk):
         for c in range(0, W, blk):
             s = hard[r:r + blk, c:c + blk]
-            if s.sum() > 2000:
+            if s.sum() * grid.cell_area > 500:
                 meds.append(float(np.median(dz[r:r + blk, c:c + blk][s])))
-    return dict(bias_m=float(np.median(d)) if d.size else 0.0, nmad_m=nmad(d), n_cells=int(d.size),
+    u = cfg["uncertainty"]
+    k = grid.cells(u.get("block_size_m", 50.0))
+    means = []
+    for r in range(0, H, k):
+        for c in range(0, W, k):
+            sample = hard[r:r+k, c:c+k]
+            if sample.sum() >= 0.5 * k * k:
+                means.append(float(dz[r:r+k, c:c+k][sample].mean(dtype=np.float64)))
+    iqr = float(np.subtract(*np.percentile(meds, [75, 25]))) if len(meds) >= 4 else None
+    floor = float(a["residual_sigma_m"])
+    block_sigma = nmad(means) if len(means) >= 4 else u.get("block_sigma_fallback_m", 0.035)
+    uncertainty = dict(block_size_m=k * grid.res, n_reference_blocks=len(means),
+                       block_sigma_m=block_sigma, block_fallback=len(means) < 4,
+                       common_sigma_m=max(floor, iqr / 1.349) if iqr is not None else floor,
+                       common_floor_m=floor, common_iqr_available=iqr is not None)
+    return dict(volume_uncertainty=uncertainty, bias_m=float(np.median(d)) if d.size else 0.0, nmad_m=nmad(d), n_cells=int(d.size),
                 area_m2=float(d.size * grid.cell_area), n_blocks=len(meds),
                 block_median_spread_m=float(np.ptp(meds)) if meds else None,
-                block_median_iqr_m=float(np.subtract(*np.percentile(meds, [75, 25]))) if len(meds) > 3 else None)
+                block_median_iqr_m=iqr)

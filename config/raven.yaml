@@ -48,6 +48,7 @@ masks:
   fill_max_distance_m: 5.0             # do not fill masked cells further than this from real data
   tall_object_min_height_m: 2.5        # trees, posts, trucks: higher than this above the local ground ...
   tall_object_max_width_m: 10.0        # ... and narrower than this (wider = embankment / stockpile, kept)
+  mound_max_grade: 0.9                 # M6: maximum supported mound slope (m/m)
   bridge_design_jump_m: 3.0            # design height jump in 3 m window marks a bridge (D4)
   bridge_asbuilt_above_m: 4.0          # last flight > this above the road design = deck over the road (D4)
   bridge_buffer_m: 3.0
@@ -57,7 +58,7 @@ alignment:                             # A3
   hard_roughness_max: 0.08
   hard_slope_max: 0.05
   max_abs_dz: 0.3
-  residual_sigma_m: 0.01               # systematic uncertainty kept after bias correction
+  residual_sigma_m: 0.01               # U1 common-error floor and legacy area sensitivity shift
 
 flags:
   outside_design:                      # D3
@@ -68,5 +69,27 @@ flags:
     margin_m: 0.30                     # material higher than design finished surface + margin
     min_zone_m2: 50
 
+precision:                              # U2: opt-in inspection, independent of billing
+  inspection_band_m: 0.02               # symmetric as-built minus design band
+  shortfalls_m: [0.01, 0.02, 0.03, 0.05]
+  min_points_per_half: 2
+  holdout_block_m: 100
+  min_block_area_m2: 4
+  height_scale_m: 0.04                  # local similarity of design residuals
+  rgb_scale: 0.12                       # RMS difference of RGB channels scaled to [0, 1]
+  adoption_gain_cm: 0.02                # minimum gain on development blocks, in cm
+  injection_size_m: 4
+  injection_min_coverage: 0.5
+  injection_steps_cm: [-3, -2, -1, 0, 1, 2, 3]
+  seed: 314159
+  repeat_seed: 271828                   # repeated partition of the same observations
+
 uncertainty:
+  block_size_m: 50                     # U1: correlation scale for volume footprints
+  block_sigma_fallback_m: 0.035         # when fewer than four half-covered reference blocks exist
+  finished_tolerances_m: [0.03, 0.05, 0.08]  # L4: shortfall below OKD, applied to both flights
   layer_thickness_delta_m: 0.03        # report asphalt volume at thickness ± this (L1 sensitivity)
+
+backend:
+  native_surfaces: true               # build an evaluated native candidate when dated training data exists
+  reference: data/labels/backend/reference.gpkg  # optional visually reviewed routes and samples
