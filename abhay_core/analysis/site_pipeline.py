@@ -1,10 +1,10 @@
 """Any road site: LandXML design surfaces + 2-3 drone flights (LAS/LAZ) -> a Raven site bundle with the bill.
 Grid, design rasters, machine masks, centre line and bill as export_site_bundle.py does for K158, but every input comes
 from the files. Usage: site_pipeline.py <out_dir> <design.xml>... -- <flight.laz>=<YYYY-MM-DD>...   site_pipeline.py --selftest"""
-import re, sys, xml.etree.ElementTree as ET
+import base64, re, sys, time, warnings, xml.etree.ElementTree as ET
 from pathlib import Path
 import numpy as np
-from export_site_bundle import MINPTS, axis_from_okd, write_bundle
+from export_site_bundle import MINPTS, SECTION_M, axis_from_okd, fmt_station, machine_mask, outlines, write_bundle
 
 MARGIN_M, MAX_CELLS = 150.0, 25_000_000
 TOP = {"okd", "oberkante", "top", "final", "fb", "finish", "deck", "asphalt", "fahrbahn"}
@@ -121,8 +121,47 @@ def site_grid(flight_files, design_bounds, cell=1.0):
         cell *= 2
 
 
-def grid_flight(path, X0, Y0, NX, NY, cell, progress=lambda f: None):
-    """Mean z per cell (NaN under MINPTS points), row 0 = south; every point is read."""
+class Preview:
+    """Live picture of the site for the processing screen: a coarse grid (<= PREVIEW_PX cells a side, row 0 = north)
+    of what is known so far, plus design lines, machines, change and sections as they are found."""
+    PREVIEW_PX, EVERY_S = 400, 1.0
+
+    def __init__(self, X0, Y0, NX, NY, cell, publish):
+        self.k = max(1, int(np.ceil(max(NX, NY) / self.PREVIEW_PX)))
+        self.NX, self.NY = NX, NY
+        self.w, self.h = -(-NX // self.k), -(-NY // self.k)
+        self.state = {"grid": {"x0": X0, "y0": Y0 + NY * cell, "cell": cell * self.k, "w": self.w, "h": self.h},
+                      "z": None, "zRange": None, "dz": None, "outline": None, "axis": None, "ticks": None,
+                      "machines": None, "flight": None}
+        self.publish, self.last = publish, 0.0
+
+    def due(self):
+        return time.monotonic() - self.last >= self.EVERY_S
+
+    def coarse(self, a):
+        """(NY, NX) south-first -> (h, w) north-first, mean of the finite cells."""
+        k = self.k
+        b = np.full((self.h * k, self.w * k), np.nan, np.float32); b[:self.NY, :self.NX] = a
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.ascontiguousarray(np.flipud(np.nanmean(b.reshape(self.h, k, self.w, k), axis=(1, 3)))).astype("<f4")
+
+    def update(self, **kv):
+        self.state.update(kv); self.last = time.monotonic()
+        self.publish(dict(self.state))
+
+    def heights(self, z, flight):
+        c = self.coarse(z); f = c[np.isfinite(c)]
+        self.update(z=base64.b64encode(c.tobytes()).decode(), flight=flight,
+                    zRange=[float(v) for v in np.percentile(f, [2, 98])] if f.size else None)
+
+    def change(self, dz):
+        self.update(dz=base64.b64encode(self.coarse(dz).tobytes()).decode())
+
+
+def grid_flight(path, X0, Y0, NX, NY, cell, progress=lambda f: None, snapshot=None, due=lambda: False):
+    """Mean z per cell (NaN under MINPTS points), row 0 = south; every point is read. When due() says so, snapshot
+    gets the mean heights so far (any number of points)."""
     import laspy
     cnt = np.zeros(NX * NY, np.int64); sumz = np.zeros(NX * NY)
     with laspy.open(path, laz_backend=laspy.LazBackend.LazrsParallel) as r:
@@ -134,11 +173,14 @@ def grid_flight(path, X0, Y0, NX, NY, cell, progress=lambda f: None):
             i = iy[ok] * NX + ix[ok]
             cnt += np.bincount(i, minlength=NX * NY); sumz += np.bincount(i, z[ok], minlength=NX * NY)
             done += len(x); progress(min(done / total, 1.0))
+            if snapshot is not None and due():
+                snapshot(np.where(cnt > 0, sumz / np.maximum(cnt, 1), np.nan).reshape(NY, NX))
     return np.where(cnt >= MINPTS, sumz / np.maximum(cnt, 1), np.nan).astype(np.float32).reshape(NY, NX)
 
 
-def build(dest, design_files, flights, project=None, progress=lambda stage, frac: None):
-    """flights = [(path, 'YYYY-MM-DD')], 2 or 3 of them. Writes the bundle to dest; returns the bill rows."""
+def build(dest, design_files, flights, project=None, progress=lambda stage, frac: None, preview=None):
+    """flights = [(path, 'YYYY-MM-DD')], 2 or 3 of them. Writes the bundle to dest; returns the bill rows.
+    `preview`, if given, receives the live site picture (Preview.state) as it builds up."""
     if not 2 <= len(flights) <= 3:
         raise SiteError("Raven needs 2 or 3 flights")
     if len({d for _, d in flights}) != len(flights):
@@ -149,9 +191,12 @@ def build(dest, design_files, flights, project=None, progress=lambda stage, frac
         raise SiteError("no TIN surface found in the design files")
     allp = np.concatenate([xyz for _, xyz, _ in surfs])
     X0, Y0, NX, NY, cell = site_grid([p for p, _ in flights], (*allp[:, :2].min(0), *allp[:, :2].max(0)))
+    pv = Preview(X0, Y0, NX, NY, cell, preview or (lambda st: None))
     dems = {}
-    for k, (path, date) in enumerate(flights):
-        dems[date] = grid_flight(path, X0, Y0, NX, NY, cell, lambda f, k=k: progress(0, (k + f) / len(flights)))
+    for k, (path, date) in enumerate(sorted(flights, key=lambda f: f[1])):
+        dems[date] = grid_flight(path, X0, Y0, NX, NY, cell, lambda f, k=k: progress(0, (k + f) / len(flights)),
+                                 lambda z, date=date: pv.heights(z, date), pv.due)
+        pv.heights(dems[date], date)
     progress(1, 0.0)
     progress(2, 0.0)
     okd, ep = design_rasters(None, X0, Y0, NX, NY, cell, surfs)
@@ -159,8 +204,30 @@ def build(dest, design_files, flights, project=None, progress=lambda stage, frac
     for date, dem in dems.items():
         if not (foot & np.isfinite(dem)).any():
             raise SiteError(f"the flight of {date} does not cover the design area")
+    axis = design_axis(surfs, allp)
+    pv.update(outline=outlines(foot, X0, Y0, cell, every=6), axis=[[round(x, 1), round(y, 1)] for x, y, _ in axis[::10]])
+    first, cur = min(dems), max(dems)
+
+    def step(s):
+        progress(s, 0.0)
+        if s == 3:
+            from scipy import ndimage
+            lab, n = ndimage.label(machine_mask(dems[cur], okd, ep, dems[first]))
+            big = [i + 1 for i, a in enumerate(ndimage.sum(lab > 0, lab, range(1, n + 1))) if a * cell * cell >= 10] if n else []
+            cm = ndimage.center_of_mass(lab > 0, lab, big) if big else []  # specks under 10 m2 are noise, not machines
+            pv.update(machines=[[round(X0 + (i + 0.5) * cell, 1), round(Y0 + (j + 0.5) * cell, 1)] for j, i in cm])
+        elif s == 4:
+            pv.change(np.where(foot, dems[cur] - dems[first], np.nan))
+        elif s == 5:
+            st = np.arange(0.0, axis[-1, 2] + 1e-9, SECTION_M)
+            tx, ty = np.interp(st, axis[:, 2], axis[:, 0]), np.interp(st, axis[:, 2], axis[:, 1])
+            i, j = ((tx - X0) // cell).astype(int), ((ty - Y0) // cell).astype(int)
+            ok = (i >= 0) & (i < NX) & (j >= 0) & (j < NY)
+            ok[ok] = np.isfinite(dems[cur][j[ok], i[ok]])  # only where the flights see the road
+            pv.update(ticks=[[round(float(x), 1), round(float(y), 1), fmt_station(v)] for x, y, v, k in zip(tx, ty, st, ok) if k])
+
     rows = write_bundle(Path(dest), okd, ep, X0, Y0, cell, dems, project or {"name": "Road site", "number": "-"},
-                        "", None, lambda s: progress(s, 0.0), design_axis(surfs, allp))
+                        "", None, step, axis)
     progress(6, 0.0)
     progress(7, 0.0)
     return rows
@@ -202,8 +269,18 @@ def selftest():
         cloud(t / "a.laz", 99.0); cloud(t / "b.laz", 100.0); cloud(t / "c.laz", 100.5)
         okd, ep = design_rasters([t / "top.xml", t / "sub.xml"], 0.0, 50.0, 20, 6, 1.0)
         assert np.isfinite(okd).all() and np.allclose(okd, 100.5) and np.allclose(ep, 100.0), (okd, ep)
+        seen = []
         rows = build(t / "site", [t / "top.xml", t / "sub.xml"], [(t / "c.laz", "2026-03-01"), (t / "a.laz", "2025-01-01"),
-                                                                    (t / "b.laz", "2025-06-01")])
+                                                                    (t / "b.laz", "2025-06-01")], preview=seen.append)
+        import base64 as b64
+        last = seen[-1]; g = last["grid"]
+        z = np.frombuffer(b64.b64decode(last["z"]), "<f4").reshape(g["h"], g["w"])
+        dz = np.frombuffer(b64.b64decode(last["dz"]), "<f4").reshape(g["h"], g["w"])
+        assert last["flight"] == "2026-03-01" and np.nanmax(z) == np.float32(100.5) and np.nanmin(z) == 99.0, last["flight"]
+        assert np.nanmax(dz) == np.float32(1.5) and last["outline"] and last["axis"] and last["ticks"][0][2] == "0+000"
+        assert [s["flight"] for s in seen if s["z"]][0] == "2025-01-01", "flights must be read oldest first"
+        assert g["y0"] == 66.0 and g["x0"] == -40.0, g  # grid north-west corner (flights cover x -40..60, y 10..66)
+        assert z[0, 0] == 99.0 and np.isnan(dz[0, 0]), (z[0, 0], dz[0, 0])  # row 0 = north: plain ground, outside design
         tot = lambda oz, k: sum(r[k] for r in rows if r["oz"] == oz)
         # 120 m2 of road: 1.5 m of fill when finished; built so far = all of it (the latest flight is at road top)
         assert abs(tot("01.0030", "qty_final") - 180) < 1 and abs(tot("01.0030", "qty_cumulative") - 180) < 1, rows

@@ -24,6 +24,11 @@ stage-safe.
     stage indices are the frontend's STAGES (read, align, ground, detect, design, measure, match, check)
   - `GET /api/jobs/<id>/site/<file>` → the site bundle (same format as `public/local-site/`), so the frontend loads it
     with `loadBundleFromUrl`.
+  - Live preview: the status also carries `preview_seq` (0 = none yet); `GET /api/jobs/<id>/preview` → the newest
+    `{seq, grid: {x0, y0 (north edge), cell, w, h}, z, zRange, dz, outline, axis, ticks, machines, flight}`, z and dz as
+    base64 little-endian float32 rows north-first (NaN = no data), at most 400 cells a side, sent at most once a second.
+    Heights grow while each flight is read (oldest first); outline + centre line follow the design, then machines
+    (blobs of 10 m² or more), cut/fill and the station ticks on surveyed road. The processing screen draws it live.
 - Grid: 1 m, the clouds' header bounds intersected with the design's bounds + 150 m (cell size grows if > 25 M cells).
 - Design: every TIN `Surface` in the LandXML files. Road top (OKD) / subgrade (EP) picked by name (OKD, Oberkante,
   FB, top, final → road top; EP, Planum, subgrade → subgrade); one surface only → it is the subgrade.

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Format } from '../format.ts';
 import { RavenMark } from '../brand.tsx';
 import { useI18n } from '../i18n.ts';
+import type { SitePreview } from '../lib/backend.ts';
 import { COMPLETE, simulateProcessing, STAGES, type Progress, type StageResults } from '../lib/pipeline.ts';
+import { LivePreview } from './LivePreview.tsx';
 import { PipelineVisual } from './PipelineVisual.tsx';
 
 interface Props {
@@ -16,11 +18,13 @@ interface Props {
   fellBack?: boolean;
   /** `run` processes on Raven's local server rather than in the browser. */
   server?: boolean;
+  /** The server's latest live view of the site; shown in place of the illustration. */
+  preview?: SitePreview;
 }
 
 const START: Progress = { stage: 0, fraction: 0, overall: 0, done: false };
 
-export function ProcessingView({ results, fmt, onShowBill, run, fellBack, server }: Props) {
+export function ProcessingView({ results, fmt, onShowBill, run, fellBack, server, preview }: Props) {
   const { t } = useI18n();
   const [progress, setProgress] = useState<Progress>(START);
   const stop = useRef<() => void>(() => {});
@@ -113,10 +117,25 @@ export function ProcessingView({ results, fmt, onShowBill, run, fellBack, server
         </ol>
 
         <div className="card visual">
-          <PipelineVisual stage={progress.done ? STAGES.length : progress.stage} fraction={progress.fraction} />
-          <p className="caption">
-            <strong>{t('whatYouSee')}:</strong> {t(`stage_${STAGES[visualStage]}_see` as 'stage_read_see')}
-          </p>
+          {preview ? (
+            <>
+              <LivePreview preview={preview} stage={progress.done ? STAGES.length : progress.stage} fraction={progress.fraction} />
+              <p className="caption">
+                <strong>
+                  {t('liveSource')}
+                  {preview.flight && <> · {t('liveFlight', { date: preview.flight })}</>}:
+                </strong>{' '}
+                {t('liveSee')}
+              </p>
+            </>
+          ) : (
+            <>
+              <PipelineVisual stage={progress.done ? STAGES.length : progress.stage} fraction={progress.fraction} />
+              <p className="caption">
+                <strong>{t('whatYouSee')}:</strong> {t(`stage_${STAGES[visualStage]}_see` as 'stage_read_see')}
+              </p>
+            </>
+          )}
         </div>
       </div>
 

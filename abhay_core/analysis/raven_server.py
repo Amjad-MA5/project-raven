@@ -8,7 +8,7 @@ from urllib.parse import unquote
 from site_pipeline import SiteError, build
 
 WORK = Path(tempfile.gettempdir()) / "raven-jobs"
-JOBS = {}  # id -> {"dir", "state", "stage", "fraction", "error"}
+JOBS = {}  # id -> {"dir", "state", "stage", "fraction", "error", "preview_seq", "preview"}
 RUN_LOCK = threading.Lock()  # ponytail: one job at a time; every job already uses all cores to decode
 
 
@@ -19,6 +19,12 @@ def safe_name(name):
     return n
 
 
+def publish(job, state):
+    """Keep the newest live picture; the status says its number so the page fetches only new ones."""
+    seq = job["preview_seq"] + 1
+    job["preview"] = json.dumps({"seq": seq, **state}).encode(); job["preview_seq"] = seq
+
+
 def run(job_id, body):
     job = JOBS[job_id]; d = job["dir"]
     job.update(state="running", stage=0, fraction=0.0)
@@ -27,7 +33,7 @@ def run(job_id, body):
             flights = [(d / "files" / safe_name(f["name"]), f["date"]) for f in body["flights"]]
             design = [d / "files" / safe_name(n) for n in body["design"]]
             build(d / "site", design, flights, body.get("project"),
-                  lambda s, f: job.update(stage=s, fraction=round(f, 3)))
+                  lambda s, f: job.update(stage=s, fraction=round(f, 3)), lambda st: publish(job, st))
         job.update(state="done", stage=8, fraction=1.0)
     except SiteError as e:
         job.update(state="error", error=str(e))
@@ -54,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "jobs"]:
             jid = uuid.uuid4().hex[:12]
             d = WORK / jid; (d / "files").mkdir(parents=True)
-            JOBS[jid] = {"dir": d, "state": "queued", "stage": 0, "fraction": 0.0}
+            JOBS[jid] = {"dir": d, "state": "queued", "stage": 0, "fraction": 0.0, "preview_seq": 0}
             return self._send(200, {"id": jid})
         if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "run" and (job := self._job(parts)):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -90,7 +96,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = self.path.split("?")[0].strip("/").split("/")
         if len(parts) == 3 and parts[:2] == ["api", "jobs"] and (job := self._job(parts)):
-            return self._send(200, {k: v for k, v in job.items() if k != "dir"})
+            return self._send(200, {k: v for k, v in job.items() if k not in ("dir", "preview")})
+        if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "preview" and (job := self._job(parts)):
+            return self._send(200, raw=job["preview"]) if job.get("preview") else self._send(404, {"error": "no preview yet"})
         if len(parts) == 5 and parts[:2] == ["api", "jobs"] and parts[3] == "site" and (job := self._job(parts)):
             try:
                 p = job["dir"] / "site" / safe_name(unquote(parts[4]))
@@ -99,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             if not p.is_file():
                 return self._send(404, {"error": "not found"})
             return self._send(200, raw=p.read_bytes(), ctype=mimetypes.guess_type(p.name)[0] or "application/octet-stream")
-        if len(parts) not in (3, 5):
+        if len(parts) not in (3, 4, 5):
             self._send(404, {"error": "not found"})
 
     def log_message(self, fmt, *args):  # quiet: polling would flood the console

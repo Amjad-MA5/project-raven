@@ -14,7 +14,7 @@ import { I18nContext, translator, type Lang } from './i18n.ts';
 import { summarize, type Overrides } from './lib/billing.ts';
 import { BoQReadError, flattenItems, readBoQ } from './lib/gaeb/readBoQ.ts';
 import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.ts';
-import { runBackend } from './lib/backend.ts';
+import { runBackend, type SitePreview } from './lib/backend.ts';
 import type { FlightFile } from './lib/lasHeader.ts';
 import { lineTotalCents } from './lib/numbers.ts';
 import { COMPLETE, simulateProcessing, stageResults, type Progress } from './lib/pipeline.ts';
@@ -77,6 +77,7 @@ export function App() {
   // The bundle as loaded; imported clouds are always measured against this, not against an earlier import.
   const baseBundle = useRef<SiteBundle | null>(null);
   const [fellBack, setFellBack] = useState(false);
+  const [preview, setPreview] = useState<SitePreview | undefined>();
   const [focusRange, setFocusRange] = useState<{ from: number; to: number; key: number } | undefined>();
   const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
 
@@ -264,6 +265,7 @@ export function App() {
           const ctl = new AbortController();
           let stopSim = () => {};
           const picked = [flights.baseline, prev, cur].filter((f): f is FlightFile => Boolean(f?.file));
+          setPreview(undefined);
           runBackend(
             {
               design,
@@ -272,6 +274,10 @@ export function App() {
             },
             onProgress,
             ctl.signal,
+            undefined,
+            (p) => {
+              if (!ctl.signal.aborted) setPreview(p);
+            },
           )
             .then(({ siteUrl }) => loadBundleFromUrl(siteUrl))
             .then((b) => {
@@ -284,6 +290,7 @@ export function App() {
             .catch((e) => {
               if (ctl.signal.aborted) return;
               setFellBack(true);
+              setPreview(undefined);
               setMessage({ kind: 'error', text: i18n.t('backendErrorNote', { error: e instanceof Error ? e.message : String(e) }) });
               stopSim = simulateProcessing(onProgress);
             });
@@ -380,7 +387,7 @@ export function App() {
             onBack={() => setView('start')}
           />
         )}
-        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={backendRun ?? realRun} fellBack={fellBack} server={Boolean(backendRun)} />}
+        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={backendRun ?? realRun} fellBack={fellBack} server={Boolean(backendRun)} preview={backendRun ? preview : undefined} />}
         {view === 'results' && isExample && (
           <div className="banner banner-example">
             <p>{t('exampleBanner')}</p>
