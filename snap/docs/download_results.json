@@ -1,0 +1,62 @@
+{
+ "fresh download creates the folder, installs the file, leaves no .part": {
+  "ok": true,
+  "detail": "50,001,000 bytes"
+ },
+ "a verified file already at --out is not downloaded again": {
+  "ok": true,
+  "detail": ""
+ },
+ "a file with another hash is refused without --force, left untouched, nothing fetched": {
+  "ok": true,
+  "detail": "/tmp/tmp9ocq_c1c/other.pth exists with SHA-256 90e2a4c705dc... (expected b2774dbb6718...)."
+ },
+ "--force replaces the other file with the verified download": {
+  "ok": true,
+  "detail": ""
+ },
+ "--force with a wrong-hash download keeps the old file and removes the .part": {
+  "ok": true,
+  "detail": "SHA-256 mismatch: got 98da9fc5d9265d8739b9c37965fb3df3aaf1634458cf628e0b1d7d64dcc62986, ex"
+ },
+ "wrong hash: error names --accept-any-hash, nothing installed, no .part": {
+  "ok": true,
+  "detail": "SHA-256 mismatch: got 90e2a4c705dc8707e50f2096ede4502004d295e4d528306d473715ef765c11b7, ex"
+ },
+ "--accept-any-hash installs a download with a different hash": {
+  "ok": true,
+  "detail": ""
+ },
+ "a tiny download (an HTML error page) is rejected and removed": {
+  "ok": true,
+  "detail": "the downloaded file is only 27 bytes (expected about 199 MB): probably Drive's error page "
+ },
+ "a failed download removes the partial file and tells you to download by hand": {
+  "ok": true,
+  "detail": "download failed: RuntimeError: Too many users have viewed or downloaded this file recently"
+ },
+ "a downloader that writes nothing is reported, not installed": {
+  "ok": true,
+  "detail": ""
+ },
+ "a download that fails the weights_only check is not installed": {
+  "ok": true,
+  "detail": "the file does not load as plain weights (ValueError: pickle references os.system). Nothing"
+ },
+ "an existing file with the right hash that fails the check is reported": {
+  "ok": true,
+  "detail": ""
+ },
+ "a stale .part file from an interrupted run does not matter": {
+  "ok": true,
+  "detail": ""
+ },
+ "command line: refusal exits with status 2 and prints ERROR on stderr": {
+  "ok": true,
+  "detail": "ERROR: /tmp/tmp9ocq_c1c/other.pth exists with SHA-256 b2774dbb6718... "
+ },
+ "pinned constants look right (Drive id of the SNAP README, 64-hex SHA-256)": {
+  "ok": true,
+  "detail": ""
+ }
+}

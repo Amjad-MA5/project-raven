@@ -39,8 +39,12 @@ args = [{ arg = "snap", default = "/root/SNAP" }]
 cmd = "python tests/test_engine_plumbing.py --snap {{ snap }} --out docs/engine_results.json"
 description = "SnapEngine tensor plumbing with a stand-in model"
 
+[tasks.test-download]
+cmd = "python tests/test_download_checkpoint.py --out docs/download_results.json"
+description = "download_checkpoint.py with a fake downloader (offline): hash, size floor, overwrite protection, atomic install"
+
 [tasks.test]
-depends-on = [{ task = "test-bridge" }, { task = "test-backend" }, { task = "test-engine" }]
+depends-on = [{ task = "test-bridge" }, { task = "test-backend" }, { task = "test-engine" }, { task = "test-download" }]
 description = "all python suites"
 
 [tasks.ui-deps]
@@ -86,3 +90,7 @@ huggingface_hub = "*"       # `hf download` for the K158 point clouds
 
 [environments]
 engine = { features = ["engine"], no-default-feature = true }
+
+[feature.engine.tasks.download-checkpoint]
+cmd = "python download_checkpoint.py"
+description = "download and verify SNAP_Aerial.pth from Google Drive (pass --out PATH, --force, --accept-any-hash)"
