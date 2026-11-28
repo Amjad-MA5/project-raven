@@ -1,20 +1,21 @@
 # Project Raven: the one Python environment for everything in this repository
-# (viz/ ingestion tool, direct-laz/, dataset download, tests, headless-browser checks).
+# (viz/ ingestion tool, laz-loader/, dataset download, tests, headless-browser checks).
 #   pixi install               create / update the environment (.pixi/, git-ignored; pixi.lock pins every package)
 #   pixi run test              all tests (synthetic files only)
-#   pixi run dl plan ...       python -m directlaz ...   (runs inside direct-laz/)
+#   pixi run ll plan ...       python -m laz_loader ...   (works from any directory)
+#   pixi run -e torch ...      the same inside the `torch` environment (PyTorch for the T4; only needed for laz_loader.torch)
 #   pixi run viz add ...       python -m viz.ingest ...
 #   pixi run hf download ...   the Hugging Face command line
 #   pixi run browsers          fetch Playwright's Chromium once (cached in ~/.cache/ms-playwright)
 [workspace]
 name = "project-raven"
 channels = ["conda-forge"]
-platforms = ["linux-64"]
+platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # the torch environment needs a CUDA 12 driver
 version = "0.1.0"
 
-# viz/ and direct-laz/ are packages inside the repository: put them on the import path, so the tasks work from any directory
+# viz/ and laz-loader/ are packages inside the repository: put them on the import path, so the tasks work from any directory
 [activation.env]
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/direct-laz"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader"
 
 [dependencies]
 python = "3.13.*"
@@ -27,23 +28,32 @@ huggingface_hub = ">=1.0"   # `hf` command line for the dataset
 pytest = ">=8"
 playwright-python = ">=1.50"  # headless Chromium checks (the Python bindings)
 pillow = ">=11"
+pdal = ">=2.10.2,<3"            # PDAL: filters, COPC, independent oracle in the tests
+python-pdal = ">=3.5"           # PDAL from Python (batches go through pipelines in memory)
+
+# PyTorch lives in its own environment so the core library and its tests never need it (CUDA 12.x build for the T4)
+[feature.torch.dependencies]
+pytorch-gpu = ">=2.8"
+
+[environments]
+torch = { features = ["torch"], solve-group = "torch" }
 
 [tasks.test-viz]
 cmd = "python -m pytest tests -q -p no:cacheprovider"
 cwd = "."
 description = "viz/ tests (synthetic .laz; needs network once for the converter)"
 
-[tasks.test-dl]
-cmd = "python -m pytest direct-laz/tests -q -p no:cacheprovider"
-description = "direct-laz tests (synthetic .laz, no network)"
+[tasks.test-ll]
+cmd = "python -m pytest laz-loader/tests -q -p no:cacheprovider"
+description = "laz-loader tests (synthetic .laz, no network)"
 
 [tasks.test]
-depends-on = ["test-viz", "test-dl"]
+depends-on = ["test-viz", "test-ll"]
 description = "all tests"
 
-[tasks.dl]
-cmd = "python -m directlaz"
-description = "direct-laz command line (pixi run dl plan <src.laz>)"
+[tasks.ll]
+cmd = "python -m laz_loader"
+description = "laz-loader command line (pixi run ll plan <src.laz>)"
 
 [tasks.viz]
 cmd = "python -m viz.ingest"

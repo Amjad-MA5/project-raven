@@ -166,7 +166,7 @@ Unpacked, this file would be a ~3.9 GB LAS (36 bytes per point), so stream it in
 
 ```bash
 pixi run test-viz                                         # 39 tests, ~22 s, synthetic .laz files, needs network once for the converter
-pixi run test                                             # these plus the direct-laz tests (397, ~25 s)
+pixi run test                                             # these plus the laz-loader tests (397, ~25 s)
 ```
 
 Covers: id rules, header scan and normalisation, why normalisation exists (the unnormalised converter output is measurably off), add + verify on
