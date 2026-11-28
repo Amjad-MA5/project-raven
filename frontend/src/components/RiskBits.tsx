@@ -38,6 +38,7 @@ export function riskParams(risk: Risk, fmt: Format): Record<string, string> {
     if (typeof value !== 'number') out[key] = value;
     else if (key === 'from' || key === 'to') out[key] = fmt.station(value);
     else if (key === 'pct' || key.endsWith('Cm')) out[key] = fmt.num(value, 1);
+    else if (key === 'value') out[key] = fmt.num(value, 3); // a count with a fraction, shown as it came
     else out[key] = fmt.qty(value, unit);
   }
   return out;

@@ -69,6 +69,14 @@ describe('report model', () => {
     expect(model.overview.reduce((sum, l) => sum + l.sections.length, 0)).toBe(set.measurements.length);
     expect(model.methods.reduce((sum, m) => sum + m.sections, 0)).toBe(model.rowsBilled);
   });
+
+  it('names the ATV of every billed item, as stated in the example', () => {
+    const model = buildReport(boq, set, summary, risks, 'cumulative');
+    const byOz = Object.fromEntries(model.items.map((i) => [i.item.oz, i.atv]));
+    expect(byOz).toMatchObject({ '01.0010': '18300', '02.0010': '18315', '02.0030': '18317', '03.0020': '18306', '04.0010': '18318' });
+    expect(model.standards.map((st) => st.code)).toEqual(['18300', '18306', '18315', '18317', '18318']);
+    expect(model.standards.flatMap((st) => st.items).length).toBe(model.items.length);
+  });
 });
 
 describe('evidence references', () => {
@@ -96,7 +104,14 @@ describe('PDF documentation', () => {
       expect(pages).toBeGreaterThanOrEqual(6);
       // Every billed item and every evidence sheet appears in the document.
       for (const item of model.items) expect(raw).toContain(`(${item.item.oz})`);
-      expect(raw).toContain(lang === 'de' ? 'Zusammenstellung' : 'Summary by item');
+      // German terms in both languages; in English with the explanation in brackets.
+      expect(raw).toContain('(Zusammenstellung)');
+      expect(raw).toContain('(Regelwerk und Abrechnungsregeln)');
+      // PDF strings escape brackets: the explanation "(summary by item)" is written as "(\(summary by item\))".
+      if (lang === 'en') expect(raw).toContain('(\\(summary by item\\))');
+      else expect(raw).not.toContain('summary by item');
+      // The standard of every billed item is named.
+      for (const st of model.standards) expect(raw).toContain(`(DIN ${st.code})`);
     });
   }
 });

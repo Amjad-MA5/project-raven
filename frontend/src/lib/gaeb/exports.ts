@@ -13,6 +13,7 @@
  */
 import type { BillingSummary, ItemSummary } from '../billing.ts';
 import { periodQty } from '../billing.ts';
+import { atvOf } from '../norms.ts';
 import {
   centsXml, fixedFromScaled, formatStation, lineTotalCents, qtyXml, roundHalfAway, toMilli, unitPriceXml,
 } from '../numbers.ts';
@@ -257,8 +258,8 @@ const deNumber = (scaled: number, decimals: number) => fixedFromScaled(scaled, d
 /** Every row with its billing decision, for Excel: semicolons, decimal commas, UTF-8 with BOM. */
 export function writeCsv(summary: BillingSummary): string {
   const header = [
-    'OZ', 'Kurztext', 'Einheit', 'Station von', 'Station bis', 'Seite', 'Menge vorher', 'Menge kumuliert',
-    'Menge Zeitraum', 'Unsicherheit ±', 'Methode', 'Nachweis', 'Status Auswertung', 'In Abrechnung', 'EP', 'Betrag Zeitraum',
+    'OZ', 'Kurztext', 'Einheit', 'Station von', 'Station bis', 'Seite', 'Vormenge', 'Gesamtmenge',
+    'Menge Zeitraum', 'Messunsicherheit ±', 'Messverfahren', 'ATV', 'Nachweis', 'Status Auswertung', 'In Abrechnung', 'EP', 'GP Zeitraum',
   ];
   const lines = [header.join(';')];
   const all = [...summary.items, ...summary.unmatched];
@@ -270,7 +271,7 @@ export function writeCsv(summary: BillingSummary): string {
       lines.push([
         m.oz, s.item?.shortText ?? '', m.unit, formatStation(m.stationFrom), formatStation(m.stationTo), m.side,
         deNumber(toMilli(m.qtyPrevious), 3), deNumber(toMilli(m.qtyCumulative), 3), deNumber(toMilli(periodQty(m)), 3),
-        deNumber(toMilli(m.uncertainty), 3), m.method, m.evidenceRef ?? '', m.status, billed ? 'ja' : 'nein',
+        deNumber(toMilli(m.uncertainty), 3), m.method, s.item || m.atv ? `DIN ${atvOf(s)}` : '', m.evidenceRef ?? '', m.status, billed ? 'ja' : 'nein',
         price !== undefined ? deNumber(toMilli(price), 3) : '', deNumber(periodCents, 2),
       ].map((v) => csvCell(String(v))).join(';'));
     }

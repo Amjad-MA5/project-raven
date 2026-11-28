@@ -3,6 +3,7 @@ import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
 import type { ContractItem, Risk, Severity } from '../lib/types.ts';
 import { riskEffect, riskParams, SeverityIcon } from './RiskBits.tsx';
+import { Term } from './Term.tsx';
 
 interface Props {
   risks: Risk[];
@@ -47,7 +48,7 @@ export function RiskList({ risks, items, fmt, onShow }: Props) {
                     <span className={`pill pill-${risk.severity}`}>
                       <SeverityIcon severity={risk.severity} size={12} /> {i18n.severity(risk.severity)}
                     </span>
-                    <span className="risk-title">{text.title}</span>
+                    <span className="risk-title"><Term text={text.title} /></span>
                     {risk.oz && (
                       <span className="muted">
                         <span className="mono">{risk.oz}</span>

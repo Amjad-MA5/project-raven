@@ -5,6 +5,7 @@ import { RavenMark } from '../brand.tsx';
 import { useI18n } from '../i18n.ts';
 import { COMPLETE, simulateProcessing, STAGES, type Progress, type StageResults } from '../lib/pipeline.ts';
 import { PipelineVisual } from './PipelineVisual.tsx';
+import { Term } from './Term.tsx';
 
 interface Props {
   results: StageResults;
@@ -80,6 +81,11 @@ export function ProcessingView({ results, fmt, onShowBill }: Props) {
                 </span>
                 <div className="step-body">
                   <span className="step-title">{t(`stage_${id}` as 'stage_read')}</span>
+                  {state !== 'waiting' && (
+                    <span className="step-norm">
+                      <Term text={t('normLabel')} />: {t(`stage_${id}_norm` as 'stage_read_norm')}
+                    </span>
+                  )}
                   {state === 'running' && (
                     <>
                       <span className="step-desc">{t(`stage_${id}_desc` as 'stage_read_desc')}</span>

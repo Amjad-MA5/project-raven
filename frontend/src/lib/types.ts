@@ -76,6 +76,11 @@ export interface Measurement {
   /** Measurement uncertainty, plus or minus, in the same unit. */
   uncertainty: number;
   method: string;
+  /**
+   * The ATV (VOB/C trade standard) whose section 5 the processing measured this row by, as its
+   * five-digit DIN number, e.g. "18317". Checked against the ATV of the contract item.
+   */
+  atv?: string;
   /** Reference to the map sheet or image that shows this quantity. */
   evidenceRef?: string;
   status: MeasureStatus;
@@ -103,6 +108,8 @@ export type RiskCode =
   | 'not_in_contract'
   | 'unit_mismatch'
   | 'invalid_values'
+  | 'fractional_count'
+  | 'atv_mismatch'
   | 'over_contract'
   | 'near_contract_limit'
   | 'high_uncertainty'

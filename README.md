@@ -45,9 +45,15 @@ service's measurement file in the format below.
 
 ## What it does
 
-- **Quantities**: per contract item, the contract quantity, the quantity at the previous flight,
+Billing labels use the German terms of VOB, GAEB and REB (Fachbegriffe such as *Aufmaß*, *LV-Menge*,
+*Vormenge*, *EP*, *GP*, *Abschlagsrechnung*). In English the explanation follows in brackets, e.g.
+"LV-Menge (contract qty)"; in German the terms stand alone. This holds on screen, in the PDF and in
+the CSV.
+
+- **Aufmaß (quantities)**: per contract item, the contract quantity, the quantity at the previous flight,
   this period, total to date, share of the contract, uncertainty and the amount for the period.
-  Each item opens into its road sections, where every section can be taken in or out of the bill.
+  Each item opens into its road sections, where every section can be taken in or out of the bill,
+  and names the ATV (VOB/C trade standard) it is billed by.
 - **Risks**: checks run on every load. Critical ones keep a section out of the bill by default.
 
   | Check | Severity |
@@ -55,6 +61,8 @@ service's measurement file in the format below.
   | Item number not in the contract (needs a change order) | critical |
   | Unit differs from the contract item | critical |
   | Negative quantities or station ranges that end before they start | critical |
+  | A counted item (Stk) with a fraction of a piece (Abrechnung nach Anzahl) | critical, cannot be billed |
+  | Processing measured by another ATV than the item falls under | warning |
   | Processing asked for a check on site | warning, left out of the bill until ticked |
   | Uncertainty above 5 % of the quantity | warning |
   | Less than at the previous flight | warning |
@@ -66,6 +74,8 @@ service's measurement file in the format below.
   | Flights misaligned (offset > 2 cm or spread > 3 cm) | warning |
   | Coverage of the design area below 95 % | warning |
 
+- **Regelwerk (standards)**: the ATV of every item with its billing rule from section 5, whether the
+  processing measured by it, the standard each step follows, and what Raven cannot settle (below).
 - **Export** of the sections in the bill:
 
   | Format | Use |
@@ -97,12 +107,44 @@ language chosen in the header, and has:
    reviewer's decision).
 6. **Method and accuracy**: flights, alignment, coverage, uncertainty, measuring methods, the result
    of every check, the evidence sheets to attach, and the source files.
-7. **Signatures** for the contractor and the client, with "accepted as stated / with changes".
+7. **Regelwerk und Abrechnungsregeln**: the ATV of every billed item with its billing rule, and the
+   standard each step follows.
+8. **Feststellung und Unterschriften** for the contractor and the client, with "accepted as stated /
+   with changes" (joint findings, VOB/B §14(2)).
 
 The writer ([`frontend/src/lib/pdf/reportPdf.ts`](frontend/src/lib/pdf/reportPdf.ts), using jsPDF)
 loads only when the PDF format is chosen. What goes into the document is worked out separately in
 [`frontend/src/lib/report.ts`](frontend/src/lib/report.ts) and tested against the X31 and X89 output.
 Set `EXPORT_DIR` when running the tests to keep the generated PDFs.
+
+### Regelwerk: the standards each step follows
+
+| Step | Standard | What Raven does |
+| --- | --- | --- |
+| Contract bill (Vertrags-LV) | GAEB DA XML 3.2 and 3.3 (X83, X84, X86) | Takes item numbers, texts, units, quantities and unit prices as agreed |
+| Flights and alignment | DIN 18710 Ingenieurvermessung; accuracy to agree in the contract | Checks offset (2 cm), spread (3 cm) and coverage (95 %); these limits are Raven's |
+| Quantity calculation (Mengenermittlung) | VOB/C: ATV DIN 18299 and the trade's ATV, section 5 "Abrechnung"; REB-VB 22.013 for volumes from terrain models | Gives each item its ATV and shows its rule; checks the ATV the processing states, and whole counts |
+| Match to the contract | VOB/B §2(2), §2(6) | Bills only contract items in their unit; anything else needs a change order (Nachtrag) |
+| Checks before billing | VOB/B §2(3), §14(1) | 15 checks; critical findings keep a section out of the bill |
+| Interim invoice (Abschlagsrechnung) | VOB/B §16(1) | Cumulative: total quantity × EP, less the value at the previous invoice; each line rounded once |
+| Output | GAEB X31 (REB-VB 23.003), X89; VOB/B §14(1), (2) | Takeoff and invoice files, and the PDF with fields for the joint findings |
+
+The ATV of an item is derived from its short text and its section in the bill
+([`frontend/src/lib/norms.ts`](frontend/src/lib/norms.ts)): Erdarbeiten DIN 18300,
+Entwässerungskanalarbeiten DIN 18306, unbound layers DIN 18315, hydraulically bound layers DIN 18316,
+asphalt DIN 18317, paving and kerbs DIN 18318, otherwise DIN 18299.
+
+Limits, also shown in the app:
+
+- The ATV texts are sold by DIN Media; the rules shown are summarised from public commentary. The
+  edition the contract names is what counts.
+- The bill's preliminary notes (Vorbemerkungen), the ZTV (e.g. ZTV E-StB, ZTV Asphalt-StB) and special
+  contract terms can set other billing rules, and they take precedence.
+- Agree the drone takeoff with the client and make the findings jointly where possible (VOB/B §14(2)).
+- Public clients usually require the invoice as an e-invoice (XRechnung); X31, X89 and the PDF then go
+  with it as supporting documents.
+- The point-cloud processing is simulated here; the rules have to be built into that service, which
+  states the ATV it measured each row by (`atv`, below).
 
 ### How the GAEB exports were checked
 
@@ -136,6 +178,7 @@ One row per **contract item** and **road section**. JSON:
       "qty_period": 982.4,
       "uncertainty": 216.3,
       "method": "DGM-Differenz 0,5 m",
+      "atv": "DIN 18300",
       "evidence_ref": "K-01",
       "status": "ok",
       "note": ""
@@ -155,6 +198,7 @@ One row per **contract item** and **road section**. JSON:
 | `side` | no | `L`, `R` or `B` (full width, default) |
 | `uncertainty` | no | ± in the same unit |
 | `method` | no | How the quantity was measured |
+| `atv` | no | ATV (VOB/C trade standard) whose section 5 the row was measured by, e.g. `DIN 18317`; checked against the item's ATV |
 | `evidence_ref` | no | Map sheet or image that shows the quantity |
 | `status` | no | `ok` (default) or `check` to ask for a check on site before billing |
 | `note` | no | Shown with the row |

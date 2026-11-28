@@ -7,18 +7,23 @@
  *   3       quantity takeoff per item: every billed section with method, uncertainty and evidence
  *   4       sections not in this bill, with the reason
  *   5       method and accuracy: flights, alignment, coverage, methods, checks, evidence, data
- *   6       signatures of contractor and client
+ *   6       standards: the ATV (VOB/C) of each item with its billing rule, and the rules per step
+ *   7       joint findings: signatures of contractor and client
+ *
+ * Labels are the German terms of VOB, GAEB and REB; in English their explanation follows in
+ * brackets, set lighter (in table heads on a line of its own).
  *
  * Text is set in Helvetica, which every PDF reader has; its WinAnsi encoding covers German, €, ±,
  * ² and ³. Characters outside it are replaced, so text from any contract file prints.
  */
 import { jsPDF } from 'jspdf';
-import { autoTable, type CellDef, type CellInput, type RowInput, type Styles, type UserOptions } from 'jspdf-autotable';
+import { autoTable, type Cell, type CellDef, type CellInput, type RowInput, type Styles, type UserOptions } from 'jspdf-autotable';
 import { RAVEN_PATH } from '../../brand.tsx';
 import type { Format } from '../../format.ts';
-import type { Translator } from '../../i18n.ts';
+import { splitGloss, type Key, type Translator } from '../../i18n.ts';
+import { isAtv, LAYERS } from '../norms.ts';
 import { displayDecimals, toMilli } from '../numbers.ts';
-import { compressRefs, type ReportModel } from '../report.ts';
+import { CHECKS, compressRefs, type ReportModel } from '../report.ts';
 import { CONTRACT_TOLERANCE } from '../risks.ts';
 import type { ContractBoQ, Measurement, MeasurementSet, Party, Severity, Side } from '../types.ts';
 
@@ -99,7 +104,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     subject: printable(`${project} ${projectNo}`.trim()),
     author: printable(boq.contractor?.name ?? ''),
     creator: 'Project Raven',
-    keywords: 'Aufmass, Mengenermittlung, GAEB, VOB/B',
+    keywords: 'Aufmass, Mengenermittlung, GAEB, VOB/B, VOB/C, ATV',
   });
   doc.setLanguage(i18n.lang === 'de' ? 'de-DE' : 'en-GB');
 
@@ -156,22 +161,37 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     }
     y += after;
   };
+  /**
+   * A label at `at` (top): the term, and in English its explanation smaller and lighter right after
+   * it, on the same baseline. Returns the width drawn.
+   */
+  const glossed = (text: string, x: number, at: number, size: number, style: 'normal' | 'bold', color: RGB, glossSize = size) => {
+    const { term, gloss } = splitGloss(text, i18n.lang);
+    font(size, style, color);
+    write(term, x, at);
+    const termW = doc.getTextWidth(printable(term));
+    if (!gloss) return termW;
+    // The space belongs to the term's size, so a small explanation does not crowd a large term.
+    const gap = doc.getTextWidth(' ');
+    const rest = `(${gloss})`;
+    font(glossSize, 'normal', INK_3);
+    write(rest, x + termW + gap, at + 0.85 * 0.3528 * (size - glossSize));
+    return termW + gap + doc.getTextWidth(printable(rest));
+  };
   const subheading = (text: string, x = MARGIN) => {
     ensure(14);
-    font(10.5, 'bold', INK);
-    write(text, x, y);
+    glossed(text, x, y, 10.5, 'bold', INK, 8.5);
     y += 6.5;
   };
 
   const sectionPages: number[] = [];
-  const SECTIONS = [t('pdf_s1'), t('pdf_s2'), t('pdf_s3'), t('pdf_s4'), t('pdf_s5'), t('pdf_s6')];
+  const SECTIONS = [t('pdf_s1'), t('pdf_s2'), t('pdf_s3'), t('pdf_s4'), t('pdf_s5'), t('pdf_s6'), t('pdf_s7')];
   const section = (index: number, fresh = true) => {
     if (fresh) newPage();
     sectionPages[index] = doc.getNumberOfPages();
     font(8, 'bold', ACCENT);
     write(String(index + 1).padStart(2, '0'), MARGIN, y, { charSpace: 0.4 });
-    font(16, 'bold', INK);
-    write(SECTIONS[index], MARGIN, y + 4.2);
+    glossed(SECTIONS[index], MARGIN, y + 4.2, 16, 'bold', INK, 11);
     y += 14;
   };
 
@@ -187,6 +207,13 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
 
   // ---------- Tables ----------
   const right = (content: string, styles: Partial<Styles> = {}): CellDef => ({ content, styles: { halign: 'right', ...styles } });
+  /** A column head: the term, and in English its explanation on the next line (drawn lighter by table()). */
+  const head = (key: Key): string => {
+    const { term, gloss } = i18n.term(key);
+    return printable(gloss ? `${term}\n(${gloss})` : term);
+  };
+  // Head cells whose explanation is drawn by hand, so it can be set in the normal weight.
+  const glossLines = new WeakMap<Cell, { lines: string[]; at: number }>();
   const table = (opts: UserOptions) => {
     autoTable(doc, {
       theme: 'plain',
@@ -207,6 +234,31 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
       headStyles: { fontStyle: 'bold', fontSize: 7, textColor: INK_3, lineWidth: { bottom: 0.35 }, lineColor: INK_3, valign: 'bottom' },
       bodyStyles: { lineWidth: { bottom: 0.1 } },
       footStyles: { fontStyle: 'bold', lineWidth: { top: 0.35 }, lineColor: INK },
+      willDrawCell: ({ cell, section }) => {
+        if (section !== 'head' || glossLines.has(cell)) return;
+        const at = cell.text.findIndex((line) => line.startsWith('('));
+        if (at <= 0) return;
+        glossLines.set(cell, { lines: cell.text, at });
+        cell.text = [''];
+      },
+      didDrawCell: ({ cell }) => {
+        const g = glossLines.get(cell);
+        if (!g) return;
+        // Placed as jspdf-autotable places cell text, at the document's line height.
+        const size = cell.styles.fontSize / doc.internal.scaleFactor;
+        const lh = size * doc.getLineHeightFactor();
+        const pos = cell.getTextPos();
+        let ly = pos.y + size * (2 - 1.15);
+        if (cell.styles.valign === 'bottom') ly -= g.lines.length * lh;
+        else if (cell.styles.valign === 'middle') ly -= (g.lines.length / 2) * lh;
+        g.lines.forEach((line, i) => {
+          doc.setFont('helvetica', i < g.at ? 'bold' : 'normal');
+          const w = doc.getStringUnitWidth(line) * size;
+          const x = cell.styles.halign === 'right' ? pos.x - w : cell.styles.halign === 'center' ? pos.x - w / 2 : pos.x;
+          doc.text(line, x, ly);
+          ly += lh;
+        });
+      },
       ...opts,
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
@@ -236,20 +288,32 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   const boxW = 84;
   const boxX = PAGE_W - MARGIN - boxW;
   let by = MARGIN;
-  const boxH = model.basis === 'cumulative' ? 52 : 41;
+  // In English the two "of which" lines carry their explanation on a line below.
+  const stackedGloss = i18n.lang === 'en';
+  const boxH = model.basis === 'cumulative' ? (stackedGloss ? 58.5 : 52) : 41;
   fillColor(ACCENT_SUBTLE);
   doc.roundedRect(boxX, by, boxW, boxH, 2, 2, 'F');
   by += 6;
   font(7.5, 'bold', ACCENT);
-  write(t('pdf_amount').toUpperCase(), boxX + 6, by, { charSpace: 0.3 });
+  write(fit(t('pdf_amount').toUpperCase(), boxW - 16), boxX + 6, by, { charSpace: 0.3 });
   by += 4.5;
   font(7.5, 'normal', INK_3);
   write(t(model.basis === 'cumulative' ? 'basisCumulative' : 'basisPeriod'), boxX + 6, by);
   by += 7;
-  const boxRow = (label: string, value: string, size: number, style: 'normal' | 'bold', color: RGB) => {
+  const boxRow = (label: string, value: string, size: number, style: 'normal' | 'bold', color: RGB, stacked = false) => {
+    const { term, gloss } = splitGloss(label, i18n.lang);
+    const top = by;
+    if (stacked && gloss) {
+      font(size, style, color);
+      write(term, boxX + 6, by);
+      font(6.5, 'normal', INK_3);
+      write(`(${gloss})`, boxX + 6, by + 3.2);
+      by += 3.2;
+    } else {
+      glossed(label, boxX + 6, by, size, style, color, Math.max(6.5, size * 0.72));
+    }
     font(size, style, color);
-    write(label, boxX + 6, by);
-    write(value, boxX + boxW - 6, by, { align: 'right' });
+    write(value, boxX + boxW - 6, top, { align: 'right' });
   };
   boxRow(t('net'), money(model.netCents), 9.5, 'normal', INK);
   by += 5.5;
@@ -261,9 +325,9 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   boxRow(t('gross'), money(model.netCents + model.vatCents), 14, 'bold', INK);
   by += 9;
   if (model.basis === 'cumulative') {
-    boxRow(t('pdf_ofWhichPrevious'), money(model.previousCents), 7.5, 'normal', INK_2);
+    boxRow(t('pdf_ofWhichPrevious'), money(model.previousCents), 7.5, 'normal', INK_2, stackedGloss);
     by += 4.5;
-    boxRow(t('pdf_ofWhichPeriod'), money(model.cumulativeCents - model.previousCents), 7.5, 'bold', INK_2);
+    boxRow(t('pdf_ofWhichPeriod'), money(model.cumulativeCents - model.previousCents), 7.5, 'bold', INK_2, stackedGloss);
   }
 
   // Parties, period and basis in four columns.
@@ -277,8 +341,11 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     const x = MARGIN + col * (colW + colGap);
     for (const [label, lines] of blocks) {
       font(7, 'bold', INK_3);
-      write(label.toUpperCase(), x, iy, { charSpace: 0.3 });
-      iy += 4.2;
+      for (const line of wrap(label.toUpperCase(), colW * 0.8)) {
+        write(line, x, iy, { charSpace: 0.3 });
+        iy += 3.3;
+      }
+      iy += 0.9;
       font(9, 'normal', INK);
       for (const line of lines.flatMap((l) => wrap(l, colW))) {
         doc.text(line, x, iy, { baseline: 'top' });
@@ -319,7 +386,9 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   }
   if (q.coveragePct !== undefined) tiles.push([`${fmt.num(q.coveragePct, 1)} %`, t('pdf_tileCoverage'), INK]);
   const tileW = (WIDTH - (tiles.length - 1) * 6) / tiles.length;
-  const tileH = 21;
+  font(7.5, 'normal', INK_2);
+  const tileLines = Math.min(3, Math.max(2, ...tiles.map(([, label]) => wrap(label, tileW - 8).length)));
+  const tileH = 14.2 + tileLines * 3.4;
   tiles.forEach(([value, label, color], i) => {
     const x = MARGIN + i * (tileW + 6);
     drawColor(RULE);
@@ -329,8 +398,9 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     write(value, x + 4, y + 3.5);
     font(7.5, 'normal', INK_2);
     const lines = wrap(label, tileW - 8);
-    lines.slice(0, 2).forEach((line, k) => {
-      doc.text(k === 1 && lines.length > 2 ? fit(`${line} ${lines.slice(2).join(' ')}`, tileW - 8) : line, x + 4, y + 11.6 + k * 3.4, { baseline: 'top' });
+    lines.slice(0, tileLines).forEach((line, k) => {
+      const last = k === tileLines - 1 && lines.length > tileLines;
+      doc.text(last ? fit(`${line} ${lines.slice(tileLines).join(' ')}`, tileW - 8) : line, x + 4, y + 11.6 + k * 3.4, { baseline: 'top' });
     });
   });
   y += tileH + 9;
@@ -338,7 +408,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
 
   // ---------- 1 Summary by item ----------
   section(0);
-  const amountHead = model.basis === 'cumulative' ? t('pdf_colAmountTotal') : t('colAmount');
+  const amountHead = head(model.basis === 'cumulative' ? 'pdf_colAmountTotal' : 'colAmount');
   const summaryBody: RowInput[] = [];
   const showGroups = model.groups.length > 1 || model.groups.some((g) => g.number || g.label);
   for (const g of model.groups) {
@@ -365,21 +435,21 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     if (model.groups.length > 1) {
       const subtotal = g.items.reduce((sum, r) => sum + r.amountCents, 0);
       summaryBody.push([
-        { content: printable(`${t('pdf_sum')} ${g.number} ${g.label}`.trim()), colSpan: 10, styles: { halign: 'right', textColor: INK_2 } },
+        { content: printable(t('pdf_subtotal', { group: `${g.number} ${g.label}`.trim() })), colSpan: 10, styles: { halign: 'right', textColor: INK_2 } },
         right(amount(subtotal), { fontStyle: 'bold' }),
       ]);
     }
   }
   table({
     head: [[
-      t('colOz'), t('colText'), t('colUnit'), right(t('pdf_colUnitPrice')), right(t('colContract')), right(t('colPrevious')),
-      right(t('colPeriod')), right(t('colTotal')), right('±'), right(t('colShare')), right(amountHead),
+      head('colOz'), head('colText'), head('colUnit'), right(head('pdf_colUnitPrice')), right(head('colContract')), right(head('colPrevious')),
+      right(head('colPeriod')), right(head('colTotal')), right('±'), right(head('colShare')), right(amountHead),
     ]],
     body: summaryBody,
-    foot: [[{ content: t('pdf_sum'), colSpan: 10, styles: { halign: 'right' } }, right(amount(model.netCents))]],
+    foot: [[{ content: printable(t('pdf_sum')), colSpan: 10, styles: { halign: 'right' } }, right(amount(model.netCents))]],
     columnStyles: {
       0: { cellWidth: 17 }, 2: { cellWidth: 13 }, 3: { cellWidth: 17 }, 4: { cellWidth: 23 }, 5: { cellWidth: 23 },
-      6: { cellWidth: 23 }, 7: { cellWidth: 24 }, 8: { cellWidth: 18 }, 9: { cellWidth: 16 }, 10: { cellWidth: 25 },
+      6: { cellWidth: 23 }, 7: { cellWidth: 24 }, 8: { cellWidth: 18 }, 9: { cellWidth: 20 }, 10: { cellWidth: 25 },
     },
   });
   paragraph(t('pdf_s1Note', { cur: boq.currency }), { size: 7.8, color: INK_3 });
@@ -397,9 +467,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
       doc.setLineWidth(0.25);
       doc.rect(x, y + 0.4, 6, 3, 'FD');
     }
-    font(7.8, 'normal', INK_2);
-    write(label, x + 8, y);
-    return x + 8 + doc.getTextWidth(printable(label)) + 8;
+    return x + 8 + glossed(label, x + 8, y, 7.8, 'normal', INK_2, 7) + 8;
   };
   legend(legend(MARGIN, t('pdf_legendBilled'), true), t('pdf_legendNotBilled'), false);
   y += 9;
@@ -466,7 +534,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     const methods = [...new Set(r.rows.map((m) => m.method.trim()))];
     const oneMethod = methods.length === 1;
     const meta = [
-      t('pdf_itemMeta', { unit: r.item.unit, price: `${price(r.item.unitPrice)} ${boq.currency}`, qty: qty(r.item.qty, r.item.unit) }),
+      t('pdf_itemMeta', { unit: r.item.unit, price: `${price(r.item.unitPrice)} ${boq.currency}`, qty: qty(r.item.qty, r.item.unit), atv: r.atv }),
       oneMethod && methods[0] ? `${t('colMethod')}: ${methods[0]}` : '',
     ].filter(Boolean).join(' · ');
     placeTable(10.5 + (r.rows.length + 2) * ROW_H + 4);
@@ -479,21 +547,21 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
     write(fit(meta, WIDTH - 20), MARGIN + 20, y);
     y += 5.3;
     const cols: { head: CellInput; cell: (m: Measurement, k: number) => CellInput; foot: CellInput; width?: number }[] = [
-      { head: right(t('pdf_colNo')), cell: (_m, k) => right(String(k + 1), { textColor: INK_3 }), foot: '', width: 10 },
-      { head: t('colStation'), cell: (m) => stations(m.stationFrom, m.stationTo), foot: t('pdf_sum'), width: 30 },
-      { head: t('colSide'), cell: (m) => sideText[m.side], foot: '', width: 22 },
-      { head: right(t('colPrevious')), cell: (m) => right(qty(m.qtyPrevious, s.unit)), foot: right(qty(s.previous, s.unit)), width: 27 },
-      { head: right(t('colTotal')), cell: (m) => right(qty(m.qtyCumulative, s.unit), { fontStyle: 'bold' }), foot: right(qty(s.cumulative, s.unit)), width: 27 },
-      { head: right(t('colPeriod')), cell: (m) => right(qty(m.qtyCumulative - m.qtyPrevious, s.unit)), foot: right(qty(s.period, s.unit)), width: 27 },
+      { head: right(head('pdf_colNo')), cell: (_m, k) => right(String(k + 1), { textColor: INK_3 }), foot: '', width: 10 },
+      { head: head('colStation'), cell: (m) => stations(m.stationFrom, m.stationTo), foot: printable(t('pdf_itemSum')), width: 30 },
+      { head: head('colSide'), cell: (m) => sideText[m.side], foot: '', width: 22 },
+      { head: right(head('colPrevious')), cell: (m) => right(qty(m.qtyPrevious, s.unit)), foot: right(qty(s.previous, s.unit)), width: 27 },
+      { head: right(head('colTotal')), cell: (m) => right(qty(m.qtyCumulative, s.unit), { fontStyle: 'bold' }), foot: right(qty(s.cumulative, s.unit)), width: 27 },
+      { head: right(head('colPeriod')), cell: (m) => right(qty(m.qtyCumulative - m.qtyPrevious, s.unit)), foot: right(qty(s.period, s.unit)), width: 27 },
       { head: right('±'), cell: (m) => right(qty(m.uncertainty, s.unit), { textColor: INK_3 }), foot: right(qty(s.uncertainty, s.unit)), width: 21 },
-      ...(oneMethod ? [] : [{ head: t('colMethod'), cell: (m: Measurement) => printable(m.method || '–'), foot: '' }]),
+      ...(oneMethod ? [] : [{ head: head('colMethod'), cell: (m: Measurement) => printable(m.method || '–'), foot: '' }]),
       {
-        head: t('colEvidence'),
+        head: head('colEvidence'),
         cell: (m) => (m.evidenceRef ? printable(m.evidenceRef) : { content: '–', styles: { textColor: WARNING } }),
         foot: '',
         width: 22,
       },
-      { head: t('pdf_colNote'), cell: (m) => printable(m.note ?? ''), foot: '' },
+      { head: head('pdf_colNote'), cell: (m) => printable(m.note ?? ''), foot: '' },
     ];
     table({
       head: [cols.map((c) => c.head)],
@@ -511,7 +579,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   } else {
     paragraph(t('pdf_s4Lead'), { size: 8.5, after: 4 });
     table({
-      head: [[t('colOz'), t('colText'), t('colStation'), t('colSide'), right(t('colTotal')), t('colUnit'), t('pdf_colReason'), t('pdf_colNote')]],
+      head: [[head('colOz'), head('colText'), head('colStation'), head('colSide'), right(head('colTotal')), head('colUnit'), head('pdf_colReason'), head('pdf_colNote')]],
       body: model.leftOut.map(({ measurement: m, item, reasons }) => [
         { content: m.oz, styles: { fontStyle: 'bold' } },
         printable(item?.shortText ?? t('pdf_notInContractShort')),
@@ -524,7 +592,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
               content: printable(reasons.map((r) => i18n.risk(r.code).title).join('; ')),
               styles: { textColor: SEVERITY_COLOR[reasons.some((r) => r.severity === 'critical') ? 'critical' : 'warning'] },
             }
-          : { content: t('pdf_reasonManual'), styles: { textColor: INK_2 } },
+          : { content: printable(t('pdf_reasonManual')), styles: { textColor: INK_2 } },
         printable(m.note ?? ''),
       ]),
       columnStyles: { 0: { cellWidth: 17 }, 2: { cellWidth: 30 }, 3: { cellWidth: 20 }, 4: { cellWidth: 25 }, 5: { cellWidth: 14 }, 6: { cellWidth: 52 }, 7: { cellWidth: 52 } },
@@ -553,7 +621,7 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   subheading(t('pdf_methodsTitle'), sideX);
   table({
     margin: { left: sideX, right: PAGE_W - sideX - sideW, top: TOP, bottom: BOTTOM },
-    head: [[t('colMethod'), right(t('pdf_colItems')), right(t('pdf_colSections'))]],
+    head: [[head('colMethod'), right(head('pdf_colItems')), right(head('pdf_colSections'))]],
     body: model.methods.map((m) => [printable(m.method || '–'), right(String(m.items)), right(String(m.sections))]),
     columnStyles: { 1: { cellWidth: 20 }, 2: { cellWidth: 22 } },
   });
@@ -579,46 +647,84 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
           printable(i18n.risk(c.code).title),
           c.count
             ? { content: t('pdf_checkFound', { n: c.count, severity: i18n.severity(c.severity) }), styles: { textColor: SEVERITY_COLOR[c.severity], fontStyle: 'bold' } }
-            : { content: t('pdf_checkPassed'), styles: { textColor: OK } },
+            : { content: printable(t('pdf_checkPassed')), styles: { textColor: OK } },
         ];
   const gap: CellDef = { content: '', styles: { lineWidth: 0 } };
   table({
-    head: [[t('pdf_colCheck'), t('pdf_colResult'), gap, t('pdf_colCheck'), t('pdf_colResult')]],
+    head: [[head('pdf_colCheck'), head('pdf_colResult'), gap, head('pdf_colCheck'), head('pdf_colResult')]],
     body: model.checks.slice(0, half).map((c, i) => [...checkCells(c), gap, ...checkCells(model.checks[half + i])]),
-    columnStyles: { 1: { cellWidth: 34 }, 2: { cellWidth: 10 }, 4: { cellWidth: 34 } },
+    columnStyles: { 1: { cellWidth: 40 }, 2: { cellWidth: 10 }, 4: { cellWidth: 40 } },
   });
   y += 3;
 
+  // ---------- 6 Standards and billing rules ----------
+  // ATV DIN 18299 for all work, then the trade standard of each billed item with its section-5 rule.
+  section(5);
+  paragraph(t('pdf_s6Lead'), { width: 200, size: 8.5, after: 4 });
+  const general = model.standards.find((st) => st.code === '18299');
+  const atvRows: RowInput[] = [
+    [
+      { content: 'DIN 18299', styles: { fontStyle: 'bold' } },
+      printable(t('atv_18299')),
+      printable([t('std_general'), ...(general?.items.map((s) => s.oz) ?? [])].join(', ')),
+      printable(t('atv_18299_rule')),
+    ],
+    ...model.standards
+      .filter((st) => st.code !== '18299')
+      .map((st): RowInput => [
+        { content: `DIN ${st.code}`, styles: { fontStyle: 'bold' } },
+        printable(isAtv(st.code) ? t(`atv_${st.code}` as Key) : '–'),
+        printable(st.items.map((s) => s.oz).join(', ')),
+        printable(st.known ? t(`atv_${st.code}_rule` as Key) : t('std_ruleUnknown')),
+      ]),
+  ];
+  table({
+    head: [[{ content: head('pdf_colAtv'), colSpan: 2 }, head('pdf_colItems'), head('pdf_colRule')]],
+    body: atvRows,
+    columnStyles: { 0: { cellWidth: 21 }, 1: { cellWidth: 62 }, 2: { cellWidth: 40 } },
+  });
+  y += 2;
+  const layerRows: RowInput[] = LAYERS.map((id) => [
+    { content: printable(t(`layer_${id}` as Key)), styles: { fontStyle: 'bold' } },
+    printable(t(`layer_${id}_norm` as Key)),
+    printable(t(`layer_${id}_does` as Key, { n: CHECKS.length })),
+  ]);
+  keepTogether(14 + 10 + layerRows.length * 2 * ROW_H, 50);
+  subheading(t('layers_title'));
+  table({
+    head: [[head('pdf_colStep'), head('pdf_colStandard'), head('pdf_colDoes')]],
+    body: layerRows,
+    columnStyles: { 0: { cellWidth: 58 }, 1: { cellWidth: 92 } },
+  });
+  paragraph(t('pdf_s6Note'), { width: 200, size: 7.8, color: INK_3 });
+
   // ---------- 6 Signatures ----------
-  const signH = 52;
+  const signH = 48;
   if (y + 4 + 14 + 10 + signH > PAGE_H - BOTTOM) newPage();
   else y += 4;
-  section(5, false);
-  paragraph(t('pdf_s6Lead'), { size: 8.5, after: 5 });
+  section(6, false);
+  paragraph(t('pdf_s7Lead'), { size: 8.5, after: 5 });
   const signW = (WIDTH - 10) / 2;
   const signBox = (x: number, title: string, withChecks: boolean) => {
     drawColor(RULE);
     doc.setLineWidth(0.25);
     doc.roundedRect(x, y, signW, signH, 1.5, 1.5, 'S');
-    font(9, 'bold', INK);
-    write(title, x + 6, y + 5);
+    glossed(title, x + 6, y + 5, 9, 'bold', INK, 8);
     if (withChecks) {
       [t('pdf_acceptedAsIs'), t('pdf_acceptedWithChanges')].forEach((label, k) => {
         const cy = y + 12 + k * 5.5;
         drawColor(INK_3);
         doc.setLineWidth(0.25);
         doc.rect(x + 6, cy, 3, 3, 'S');
-        font(8, 'normal', INK_2);
-        write(label, x + 11.5, cy - 0.1);
+        glossed(label, x + 11.5, cy - 0.1, 8, 'normal', INK_2, 7.5);
       });
     }
-    const lines: [number, string][] = [[y + 33, t('pdf_signPlaceDate')], [y + 46, t('pdf_signName')]];
+    const lines: [number, string][] = [[y + 30, t('pdf_signPlaceDate')], [y + 42, t('pdf_signName')]];
     for (const [ly, label] of lines) {
       drawColor(INK_3);
       doc.setLineWidth(0.2);
       doc.line(x + 6, ly, x + signW - 6, ly);
-      font(7, 'normal', INK_3);
-      write(label, x + 6, ly + 1.2);
+      glossed(label, x + 6, ly + 1.2, 7, 'normal', INK_3, 6.5);
     }
   };
   signBox(MARGIN, t('pdf_signContractor'), false);
@@ -635,11 +741,11 @@ export function writeReportPdf(input: ReportInput): ArrayBuffer {
   SECTIONS.forEach((title, i) => {
     font(9, 'bold', ACCENT);
     write(String(i + 1).padStart(2, '0'), MARGIN, y);
-    font(9, 'normal', INK);
-    write(title, MARGIN + 9, y);
+    const titleW = glossed(title, MARGIN + 9, y, 9, 'normal', INK, 8);
     const page = String(sectionPages[i] ?? '');
+    font(9, 'normal', INK);
     write(page, MARGIN + contentsW, y, { align: 'right' });
-    const from = MARGIN + 11 + doc.getTextWidth(printable(title));
+    const from = MARGIN + 11 + titleW;
     const to = MARGIN + contentsW - doc.getTextWidth(page) - 2;
     drawColor(RULE);
     doc.setLineWidth(0.2);

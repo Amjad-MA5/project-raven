@@ -38,6 +38,24 @@ describe('risk checks on the example data', () => {
     expect(flight[0].measurementIds).toHaveLength(volumeRows);
   });
 
+  it('bills counted items in whole pieces only', () => {
+    const row = set.measurements.find((m) => m.oz === '03.0020')!;
+    const broken = { ...set, measurements: set.measurements.map((m) => (m === row ? { ...m, qtyCumulative: 2.5 } : m)) };
+    const found = findRisks(boq, broken).filter((r) => r.code === 'fractional_count');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'critical', measurementIds: [row.id], params: { value: 2.5 } });
+    expect(canBill(risksByMeasurement(findRisks(boq, broken)).get(row.id))).toBe(false);
+  });
+
+  it('warns when the processing measured a row by another ATV than its item falls under', () => {
+    expect(codes()).not.toContain('atv_mismatch'); // the example states the right standard for every row
+    const row = set.measurements.find((m) => m.oz === '02.0030')!;
+    const other = { ...set, measurements: set.measurements.map((m) => (m === row ? { ...m, atv: '18315' } : m)) };
+    const found = findRisks(boq, other).filter((r) => r.code === 'atv_mismatch');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', params: { declared: '18315', expected: '18317' } });
+  });
+
   it('sorts critical risks first', () => {
     const order = risks.map((r) => r.severity);
     expect(order.indexOf('warning')).toBeGreaterThan(order.lastIndexOf('critical'));

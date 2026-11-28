@@ -3,6 +3,7 @@
  * The file format (snake_case, one row per contract item and road section) is described in the
  * README. A file with structural errors is refused as a whole, with the rows at fault.
  */
+import { normalizeAtv } from './norms.ts';
 import type { Measurement, MeasurementSet, MeasureStatus, Side } from './types.ts';
 
 export class MeasurementReadError extends Error {
@@ -83,6 +84,7 @@ function readRow(raw: Raw, index: number, decimalComma: boolean, problems: strin
     qtyPeriod: period,
     uncertainty: uncertainty!,
     method: str(raw.method),
+    atv: normalizeAtv(str(raw.atv)),
     evidenceRef: str(raw.evidence_ref) || undefined,
     status: status!,
     note: str(raw.note) || undefined,

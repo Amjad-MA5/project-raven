@@ -41,6 +41,15 @@ describe('measurements', () => {
     expect(set.measurements[0]).toMatchObject({ qtyCumulative: 1234.5, qtyPrevious: 1000.25, side: 'L', status: 'check' });
   });
 
+  it('reads the ATV the processing measured by, in any common spelling', () => {
+    const set = parseMeasurementCsv(
+      'oz,unit,station_from,station_to,qty_cumulative,atv\n02.0020,m2,0,200,10,ATV DIN 18317\n02.0020,m2,200,400,10,18317\n02.0020,m2,400,600,10,\n',
+      'a.csv',
+    );
+    expect(set.measurements.map((m) => m.atv)).toEqual(['18317', '18317', undefined]);
+    expect(exampleMeasurements().measurements.every((m) => m.atv)).toBe(true);
+  });
+
   it('works out the previous quantity from the period when only that is given', () => {
     const set = parseMeasurementCsv('oz,unit,station_from,station_to,qty_cumulative,qty_period\n01.0030,m3,0,200,500,120\n', 'a.csv');
     expect(set.measurements[0].qtyPrevious).toBe(380);

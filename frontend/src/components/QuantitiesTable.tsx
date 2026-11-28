@@ -3,8 +3,10 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
 import { canBill, periodQty, type BillingSummary, type ItemSummary } from '../lib/billing.ts';
+import { atvOf, isAtv } from '../lib/norms.ts';
 import type { Measurement, Risk } from '../lib/types.ts';
 import { RiskCounts } from './RiskBits.tsx';
+import { Term } from './Term.tsx';
 
 export interface Focus {
   oz: string;
@@ -47,6 +49,7 @@ function groupLabel(s: ItemSummary): string {
 export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props) {
   const i18n = useI18n();
   const { t } = i18n;
+  const h = (k: Parameters<typeof t>[0]) => <Term text={t(k)} />;
   const [open, setOpen] = useState<Set<string>>(new Set());
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
@@ -68,6 +71,17 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
   for (const s of summary.items) groups.set(groupLabel(s), [...(groups.get(groupLabel(s)) ?? []), s]);
   if (summary.unmatched.length) groups.set(`\u0000${t('notInContract')}`, summary.unmatched);
 
+  /** The VOB/C standard the item is billed by; its rule is in the Regelwerk tab. */
+  const atvChip = (s: ItemSummary) => {
+    const code = atvOf(s);
+    const title = isAtv(code) ? `${t('colAtv')}: ${t(`atv_${code}` as Parameters<typeof t>[0])}` : t('colAtv');
+    return (
+      <span className="atv-chip" title={title}>
+        ATV DIN {code}
+      </span>
+    );
+  };
+
   const sideText = (m: Measurement) => t(m.side === 'L' ? 'sideL' : m.side === 'R' ? 'sideR' : 'sideB');
 
   const sections = (s: ItemSummary) => (
@@ -77,17 +91,17 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
           <table>
             <thead>
               <tr>
-                <th>{t('colStation')}</th>
-                <th>{t('colSide')}</th>
-                <th className="num">{t('colPrevious')}</th>
-                <th className="num">{t('colTotal')}</th>
-                <th className="num">{t('colPeriod')}</th>
+                <th>{h('colStation')}</th>
+                <th>{h('colSide')}</th>
+                <th className="num">{h('colPrevious')}</th>
+                <th className="num">{h('colTotal')}</th>
+                <th className="num">{h('colPeriod')}</th>
                 <th className="num">{t('colUncertainty')}</th>
-                <th>{t('colEvidence')}</th>
-                <th>{t('colMethod')}</th>
+                <th>{h('colEvidence')}</th>
+                <th>{h('colMethod')}</th>
                 <th>{t('colStatus')}</th>
                 <th aria-label="Risks" />
-                <th>{t('colBill')}</th>
+                <th>{h('colBill')}</th>
               </tr>
             </thead>
             <tbody>
@@ -142,16 +156,16 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
       <table>
         <thead>
           <tr>
-            <th>{t('colOz')}</th>
-            <th>{t('colText')}</th>
-            <th>{t('colUnit')}</th>
-            <th className="num">{t('colContract')}</th>
-            <th className="num">{t('colPrevious')}</th>
-            <th className="num">{t('colPeriod')}</th>
-            <th className="num">{t('colTotal')}</th>
-            <th className="num">{t('colShare')}</th>
+            <th>{h('colOz')}</th>
+            <th>{h('colText')}</th>
+            <th>{h('colUnit')}</th>
+            <th className="num">{h('colContract')}</th>
+            <th className="num">{h('colPrevious')}</th>
+            <th className="num">{h('colPeriod')}</th>
+            <th className="num">{h('colTotal')}</th>
+            <th className="num">{h('colShare')}</th>
             <th className="num">{t('colUncertainty')}</th>
-            <th className="num">{t('colAmount')}</th>
+            <th className="num">{h('colAmount')}</th>
             <th aria-label="Risks" />
           </tr>
         </thead>
@@ -162,7 +176,7 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
             return (
               <Fragment key={label}>
                 <tr className="group-row">
-                  <td colSpan={COLUMNS - 2}>{unmatched ? label.slice(1) : label}</td>
+                  <td colSpan={COLUMNS - 2}>{unmatched ? <Term text={label.slice(1)} /> : label}</td>
                   <td className="num">{unmatched ? '' : fmt.money(subtotal)}</td>
                   <td />
                 </tr>
@@ -204,7 +218,10 @@ export function QuantitiesTable({ summary, byRow, fmt, focus, onToggle }: Props)
                         </td>
                         <td className="text-cell">
                           <div>{s.item?.shortText ?? note ?? '–'}</div>
-                          <div className="sub">{t('sectionsBilled', { billed: s.included.length, all: s.rows.length })}</div>
+                          <div className="sub">
+                            {t('sectionsBilled', { billed: s.included.length, all: s.rows.length })}
+                            {s.item && atvChip(s)}
+                          </div>
                         </td>
                         <td>{s.unit}</td>
                         <td className="num">{s.item ? fmt.qty(s.item.qty, s.unit) : '–'}</td>

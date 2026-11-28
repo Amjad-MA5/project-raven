@@ -5,6 +5,7 @@ import type { BillingSummary } from '../lib/billing.ts';
 import { ALIGNMENT_NOISE_LIMIT_M, ALIGNMENT_OFFSET_LIMIT_M, COVERAGE_LIMIT_PCT } from '../lib/risks.ts';
 import type { MeasurementSet, Risk } from '../lib/types.ts';
 import { SeverityIcon } from './RiskBits.tsx';
+import { Term } from './Term.tsx';
 
 interface Props {
   summary: BillingSummary;
@@ -29,17 +30,17 @@ export function Summary({ summary, set, risks, contractValueCents, fmt }: Props)
     <>
       <section className="kpis stagger" aria-label={t('summary')}>
         <div className="kpi">
-          <div className="kpi-label">{t('kpiPeriod')}</div>
+          <div className="kpi-label"><Term text={t('kpiPeriod')} /></div>
           <div className="kpi-value">{fmt.money(totals.periodCents)}</div>
           <div className="kpi-sub">{t('kpiPeriodSub', { previous: fmt.date(set.flights.previous) })}</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">{t('kpiTotal')}</div>
+          <div className="kpi-label"><Term text={t('kpiTotal')} /></div>
           <div className="kpi-value">{fmt.money(totals.cumulativeCents)}</div>
           <div className="kpi-sub">{t('kpiTotalSub', { share: fmt.percent(share) })}</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">{t('kpiItems')}</div>
+          <div className="kpi-label"><Term text={t('kpiItems')} /></div>
           <div className="kpi-value">
             {totals.itemsBilled} <span className="muted">/ {summary.items.length + summary.unmatched.length}</span>
           </div>

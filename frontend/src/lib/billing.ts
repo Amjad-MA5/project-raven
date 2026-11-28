@@ -7,7 +7,7 @@
  */
 import { flattenItems } from './gaeb/readBoQ.ts';
 import { lineTotalCents } from './numbers.ts';
-import type { ContractBoQ, ContractCategory, ContractItem, Measurement, MeasurementSet, Risk } from './types.ts';
+import type { ContractBoQ, ContractCategory, ContractItem, Measurement, MeasurementSet, Risk, RiskCode } from './types.ts';
 
 export type Overrides = Record<string, boolean>;
 
@@ -17,9 +17,12 @@ export function includedByDefault(m: Measurement, rowRisks: Risk[] | undefined):
   return m.status !== 'check' && !(rowRisks ?? []).some((r) => r.severity === 'critical');
 }
 
-/** Rows that cannot be billed even when a reviewer wants them: no contract item, or the wrong unit. */
+/** Risks no reviewer can override: no contract item, the wrong unit, unusable values, part of a piece. */
+const BLOCKING: ReadonlySet<RiskCode> = new Set(['not_in_contract', 'unit_mismatch', 'invalid_values', 'fractional_count']);
+
+/** Rows that cannot be billed even when a reviewer wants them. */
 export function canBill(rowRisks: Risk[] | undefined): boolean {
-  return !(rowRisks ?? []).some((r) => r.code === 'not_in_contract' || r.code === 'unit_mismatch' || r.code === 'invalid_values');
+  return !(rowRisks ?? []).some((r) => BLOCKING.has(r.code));
 }
 
 export interface ItemSummary {

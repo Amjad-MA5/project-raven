@@ -4,11 +4,12 @@
  *
  * Under VOB/B §14(1) an invoice must be verifiable and come with the quantity calculations and
  * other documents that prove type and extent of the work; this is that statement, for people,
- * next to the X31 and X89 files for software. Plain data, so it can be tested without drawing;
+ * next to the X31 and X89 files for software. Each item names the ATV (VOB/C) it is measured by. Plain data, so it can be tested without drawing;
  * pdf/reportPdf.ts lays it out.
  */
 import type { BillingSummary, ItemSummary } from './billing.ts';
 import { invoiceTotals, itemAmountCents, type QuantityBasis } from './gaeb/exports.ts';
+import { atvOf, standardsInBill, type StandardInBill } from './norms.ts';
 import type { ContractBoQ, ContractItem, Measurement, MeasurementSet, Risk, RiskCode, Severity } from './types.ts';
 
 export interface ReportItem {
@@ -18,6 +19,8 @@ export interface ReportItem {
   rows: Measurement[];
   /** Amount on the chosen basis, as on the X89 invoice. */
   amountCents: number;
+  /** The ATV (VOB/C trade standard) whose section 5 the item is measured by, e.g. "18317". */
+  atv: string;
 }
 
 /** A section of the contract bill (e.g. "01 Earthworks") with its billed items. */
@@ -57,6 +60,8 @@ export interface ReportModel {
   methods: { method: string; items: number; sections: number }[];
   evidence: string[];
   checks: CheckResult[];
+  /** The ATVs of the billed items, with the items each covers. */
+  standards: StandardInBill[];
   stations: { from: number; to: number };
   rowsBilled: number;
   rowsMeasured: number;
@@ -72,6 +77,8 @@ export const CHECKS: [RiskCode, Severity][] = [
   ['not_in_contract', 'critical'],
   ['unit_mismatch', 'critical'],
   ['invalid_values', 'critical'],
+  ['fractional_count', 'critical'],
+  ['atv_mismatch', 'warning'],
   ['pipeline_check', 'warning'],
   ['high_uncertainty', 'warning'],
   ['negative_period', 'warning'],
@@ -103,7 +110,13 @@ export function buildReport(
   const groups: ReportGroup[] = [];
   for (const s of summary.items) {
     if (!s.item || s.included.length === 0) continue;
-    const entry: ReportItem = { summary: s, item: s.item, rows: [...s.included].sort(byStation), amountCents: itemAmountCents(s, basis) };
+    const entry: ReportItem = {
+      summary: s,
+      item: s.item,
+      rows: [...s.included].sort(byStation),
+      amountCents: itemAmountCents(s, basis),
+      atv: atvOf(s),
+    };
     items.push(entry);
     const number = s.categories.map((c) => c.rnoPart).filter(Boolean).join('.');
     const label = s.categories[s.categories.length - 1]?.label ?? '';
@@ -165,6 +178,7 @@ export function buildReport(
     methods,
     evidence,
     checks,
+    standards: standardsInBill(items.map((i) => i.summary)),
     stations,
     rowsBilled: billedRows.length,
     rowsMeasured: measured.length,

@@ -7,8 +7,10 @@ import { ImportView, type FlightSelection } from './components/ImportView.tsx';
 import { ProcessingView } from './components/ProcessingView.tsx';
 import { QuantitiesTable, type Focus } from './components/QuantitiesTable.tsx';
 import { RiskList } from './components/RiskList.tsx';
+import { StandardsPanel } from './components/StandardsPanel.tsx';
 import { StartScreen } from './components/StartScreen.tsx';
 import { Summary } from './components/Summary.tsx';
+import { Term } from './components/Term.tsx';
 import { makeFormat } from './format.ts';
 import { I18nContext, translator, type Lang } from './i18n.ts';
 import { summarize, type Overrides } from './lib/billing.ts';
@@ -19,10 +21,12 @@ import { stageResults } from './lib/pipeline.ts';
 import { findRisks, risksByMeasurement } from './lib/risks.ts';
 import type { ContractBoQ, MeasurementSet, Risk } from './lib/types.ts';
 
-type Tab = 'quantities' | 'risks' | 'export';
+type Tab = 'quantities' | 'risks' | 'standards' | 'export';
 /** Start page, choosing the flights, the (simulated) processing, and the bill. */
 type View = 'start' | 'import' | 'processing' | 'results';
 type Message = { kind: 'ok' | 'error'; text: string } | null;
+
+const TAB_LABEL = { quantities: 'tabQuantities', risks: 'tabRisks', standards: 'tabStandards', export: 'tabExport' } as const;
 
 const EXAMPLE_CONTRACT = 'K158_LV_Beispiel.X86';
 const EXAMPLE_MEASUREMENTS = 'K158_Aufmass_Beispiel.json';
@@ -261,7 +265,7 @@ export function App() {
                   aria-hidden
                 />
               )}
-              {(['quantities', 'risks', 'export'] as Tab[]).map((id) => (
+              {(['quantities', 'risks', 'standards', 'export'] as Tab[]).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -272,7 +276,7 @@ export function App() {
                   className="tab"
                   onClick={() => setTab(id)}
                 >
-                  {t(id === 'quantities' ? 'tabQuantities' : id === 'risks' ? 'tabRisks' : 'tabExport')}
+                  <Term text={t(TAB_LABEL[id])} />
                   {id === 'risks' && openRisks > 0 && <span className="tab-count">{openRisks}</span>}
                 </button>
               ))}
@@ -288,6 +292,7 @@ export function App() {
                 />
               )}
               {tab === 'risks' && <RiskList risks={risks} items={itemsByOz} fmt={fmt} onShow={showRisk} />}
+              {tab === 'standards' && <StandardsPanel summary={summary} />}
               {tab === 'export' && <ExportPanel contract={contract} set={set} summary={summary} risks={risks} fmt={fmt} />}
             </section>
           </div>

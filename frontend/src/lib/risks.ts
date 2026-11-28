@@ -5,9 +5,10 @@
  * Critical risks keep a row out of the bill by default (it cannot be billed as it stands);
  * warnings ask for a look; information needs no action.
  */
+import { flattenItems } from './gaeb/readBoQ.ts';
+import { atvForItem, isCountUnit } from './norms.ts';
 import { sameUnit } from './numbers.ts';
 import type { ContractBoQ, Measurement, MeasurementSet, Risk, RiskCode, Severity } from './types.ts';
-import { flattenItems } from './gaeb/readBoQ.ts';
 
 /** Contract quantity may be exceeded by this share before VOB/B §2(3) lets either side ask for a new price. */
 export const CONTRACT_TOLERANCE = 0.1;
@@ -37,7 +38,9 @@ const valid = (m: Measurement) =>
   m.uncertainty >= 0;
 
 export function findRisks(boq: ContractBoQ, set: MeasurementSet): Risk[] {
-  const items = new Map(flattenItems(boq).map(({ item }) => [item.oz, item]));
+  const flat = flattenItems(boq);
+  const items = new Map(flat.map(({ item }) => [item.oz, item]));
+  const atvs = new Map(flat.map(({ item, categories }) => [item.oz, atvForItem(item, categories)]));
   const risks: Risk[] = [];
   const billable: Measurement[] = [];
   const outside = new Map<string, string[]>();
@@ -56,7 +59,18 @@ export function findRisks(boq: ContractBoQ, set: MeasurementSet): Risk[] {
       risks.push(risk('unit_mismatch', 'critical', [m.id], { measured: m.unit, contract: item.unit }, m.oz));
       continue;
     }
+    // Counted items are billed in whole pieces (Abrechnung nach Anzahl).
+    const fraction = [m.qtyCumulative, m.qtyPrevious].find((q) => Math.abs(q - Math.round(q)) > EPS);
+    if (isCountUnit(item.unit) && fraction !== undefined) {
+      risks.push(risk('fractional_count', 'critical', [m.id], { value: fraction, unit: item.unit }, m.oz));
+      continue;
+    }
     billable.push(m);
+    // Section 5 of the item's ATV says how it is measured; the processing states which one it used.
+    const expected = atvs.get(m.oz)!;
+    if (m.atv && expected !== '18299' && m.atv !== expected) {
+      risks.push(risk('atv_mismatch', 'warning', [m.id], { declared: m.atv, expected }, m.oz));
+    }
     if (m.status === 'check') {
       risks.push(risk('pipeline_check', 'warning', [m.id], { note: m.note ?? '' }, m.oz));
     }

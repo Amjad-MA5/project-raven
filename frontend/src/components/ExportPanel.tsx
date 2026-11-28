@@ -11,6 +11,7 @@ import {
 import { toMilli } from '../lib/numbers.ts';
 import { buildReport } from '../lib/report.ts';
 import type { ContractBoQ, Measurement, MeasurementSet, Risk } from '../lib/types.ts';
+import { Term } from './Term.tsx';
 
 const FORMAT_TEXT = {
   X31: ['fmtX31', 'fmtX31Desc'],
@@ -165,7 +166,7 @@ export function ExportPanel({ contract, set, summary, risks, fmt }: Props) {
             {(['X31', 'X89', 'PDF', 'CSV'] as ExportFormat[]).map((f) => (
               <label key={f} className="format">
                 <input type="radio" name="format" id={`format-${f}`} checked={format === f} onChange={() => setFormat(f)} />
-                <span className="format-name">{t(FORMAT_TEXT[f][0])}</span>
+                <span className="format-name"><Term text={t(FORMAT_TEXT[f][0])} /></span>
                 <span className="format-desc">{t(FORMAT_TEXT[f][1])}</span>
               </label>
             ))}
@@ -181,14 +182,14 @@ export function ExportPanel({ contract, set, summary, risks, fmt }: Props) {
               </select>
             </label>
             <label className="field">
-              <span>{t('basis')}</span>
+              <span><Term text={t('basis')} /></span>
               <select id="basis" value={basis} disabled={format === 'CSV'} onChange={(e) => setBasis(e.target.value as QuantityBasis)}>
                 <option value="cumulative">{t('basisCumulative')}</option>
                 <option value="period">{t('basisPeriod')}</option>
               </select>
             </label>
             <label className="field">
-              <span>{t('number')}</span>
+              <span><Term text={t('number')} /></span>
               <input id="export-number" value={number} maxLength={12} onChange={(e) => setNumber(e.target.value)} />
             </label>
             <label className="field">
@@ -209,11 +210,11 @@ export function ExportPanel({ contract, set, summary, risks, fmt }: Props) {
         </ul>
         {result.net !== null && result.vat !== null && (
           <dl className="totals">
-            <dt>{t('net')}</dt>
+            <dt><Term text={t('net')} /></dt>
             <dd>{fmt.money(result.net)}</dd>
-            <dt>{t('vat', { pct: fmt.num(contract.vatPercent, 0) })}</dt>
+            <dt><Term text={t('vat', { pct: fmt.num(contract.vatPercent, 0) })} /></dt>
             <dd>{fmt.money(result.vat)}</dd>
-            <dt className="grand">{t('gross')}</dt>
+            <dt className="grand"><Term text={t('gross')} /></dt>
             <dd className="grand">{fmt.money(result.net + result.vat)}</dd>
           </dl>
         )}

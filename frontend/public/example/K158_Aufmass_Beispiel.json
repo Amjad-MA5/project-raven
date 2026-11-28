@@ -25,6 +25,7 @@
    "qty_period": 0.0,
    "uncertainty": 33.082,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -41,6 +42,7 @@
    "qty_period": 0.0,
    "uncertainty": 38.479,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -57,6 +59,7 @@
    "qty_period": 0.0,
    "uncertainty": 33.862,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -73,6 +76,7 @@
    "qty_period": 0.0,
    "uncertainty": 17.78,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -89,6 +93,7 @@
    "qty_period": 0.0,
    "uncertainty": 31.104,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -105,6 +110,7 @@
    "qty_period": 0.0,
    "uncertainty": 22.3,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -121,6 +127,7 @@
    "qty_period": 0.0,
    "uncertainty": 30.75,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -137,6 +144,7 @@
    "qty_period": 0.0,
    "uncertainty": 22.098,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -153,6 +161,7 @@
    "qty_period": 0.0,
    "uncertainty": 26.79,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -169,6 +178,7 @@
    "qty_period": 0.0,
    "uncertainty": 30.496,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -185,6 +195,7 @@
    "qty_period": 0.0,
    "uncertainty": 19.282,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -201,6 +212,7 @@
    "qty_period": 0.0,
    "uncertainty": 37.361,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -217,6 +229,7 @@
    "qty_period": 450.44,
    "uncertainty": 18.295,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-13",
    "status": "ok",
    "note": ""
@@ -233,6 +246,7 @@
    "qty_period": 1139.607,
    "uncertainty": 33.23,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-14",
    "status": "ok",
    "note": ""
@@ -249,6 +263,7 @@
    "qty_period": 0.0,
    "uncertainty": 66.942,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -265,6 +280,7 @@
    "qty_period": 0.0,
    "uncertainty": 52.332,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -281,6 +297,7 @@
    "qty_period": 0.0,
    "uncertainty": 80.063,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -297,6 +314,7 @@
    "qty_period": 0.0,
    "uncertainty": 294.122,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": "Bewuchs am Böschungsfuß"
@@ -313,6 +331,7 @@
    "qty_period": 0.0,
    "uncertainty": 81.281,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -329,6 +348,7 @@
    "qty_period": 0.0,
    "uncertainty": 64.403,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -345,6 +365,7 @@
    "qty_period": 0.0,
    "uncertainty": 49.549,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -361,6 +382,7 @@
    "qty_period": 0.0,
    "uncertainty": 67.76,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -377,6 +399,7 @@
    "qty_period": 1968.148,
    "uncertainty": 58.999,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -393,6 +416,7 @@
    "qty_period": 2767.697,
    "uncertainty": 44.761,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -409,6 +433,7 @@
    "qty_period": 2721.332,
    "uncertainty": 58.856,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -425,6 +450,7 @@
    "qty_period": 3104.777,
    "uncertainty": 82.689,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -441,6 +467,7 @@
    "qty_period": -85.4,
    "uncertainty": 56.178,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-13",
    "status": "ok",
    "note": ""
@@ -457,6 +484,7 @@
    "qty_period": 589.426,
    "uncertainty": 9.408,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-14",
    "status": "ok",
    "note": ""
@@ -473,6 +501,7 @@
    "qty_period": 0.0,
    "uncertainty": 216.254,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -489,6 +518,7 @@
    "qty_period": 0.0,
    "uncertainty": 183.691,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -505,6 +535,7 @@
    "qty_period": 0.0,
    "uncertainty": 143.381,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -521,6 +552,7 @@
    "qty_period": 0.0,
    "uncertainty": 138.74,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -537,6 +569,7 @@
    "qty_period": 0.0,
    "uncertainty": 154.785,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -553,6 +586,7 @@
    "qty_period": 0.0,
    "uncertainty": 178.157,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -569,6 +603,7 @@
    "qty_period": 0.0,
    "uncertainty": 167.021,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -585,6 +620,7 @@
    "qty_period": 0.0,
    "uncertainty": 205.198,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-08",
    "status": "check",
    "note": "Haufwerk im Abschnitt, Volumen unsicher"
@@ -601,6 +637,7 @@
    "qty_period": 8009.203,
    "uncertainty": 184.855,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -617,6 +654,7 @@
    "qty_period": 6727.447,
    "uncertainty": 143.52,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -633,6 +671,7 @@
    "qty_period": 6885.45,
    "uncertainty": 152.551,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -649,6 +688,7 @@
    "qty_period": 6780.939,
    "uncertainty": 165.665,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -665,6 +705,7 @@
    "qty_period": 6845.896,
    "uncertainty": 128.917,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-13",
    "status": "ok",
    "note": ""
@@ -681,6 +722,7 @@
    "qty_period": 8667.065,
    "uncertainty": 244.453,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-14",
    "status": "ok",
    "note": ""
@@ -697,6 +739,7 @@
    "qty_period": 0.0,
    "uncertainty": 38.785,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -713,6 +756,7 @@
    "qty_period": 0.0,
    "uncertainty": 31.821,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -729,6 +773,7 @@
    "qty_period": 0.0,
    "uncertainty": 49.522,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -745,6 +790,7 @@
    "qty_period": 0.0,
    "uncertainty": 39.682,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -761,6 +807,7 @@
    "qty_period": 0.0,
    "uncertainty": 26.169,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -777,6 +824,7 @@
    "qty_period": 544.217,
    "uncertainty": 35.836,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -793,6 +841,7 @@
    "qty_period": 5013.257,
    "uncertainty": 21.97,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -809,6 +858,7 @@
    "qty_period": 4723.289,
    "uncertainty": 39.596,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -825,6 +875,7 @@
    "qty_period": 5135.819,
    "uncertainty": 47.972,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -841,6 +892,7 @@
    "qty_period": 6087.299,
    "uncertainty": 36.322,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -857,6 +909,7 @@
    "qty_period": 4635.453,
    "uncertainty": 39.739,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -873,6 +926,7 @@
    "qty_period": 5773.39,
    "uncertainty": 36.895,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -889,6 +943,7 @@
    "qty_period": 3829.352,
    "uncertainty": 34.427,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18300",
    "evidence_ref": "K-13",
    "status": "ok",
    "note": ""
@@ -905,6 +960,7 @@
    "qty_period": 0.0,
    "uncertainty": 31.592,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -921,6 +977,7 @@
    "qty_period": 0.0,
    "uncertainty": 32.162,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -937,6 +994,7 @@
    "qty_period": 0.0,
    "uncertainty": 22.312,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -953,6 +1011,7 @@
    "qty_period": 644.776,
    "uncertainty": 43.838,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -969,6 +1028,7 @@
    "qty_period": 1324.641,
    "uncertainty": 32.463,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -985,6 +1045,7 @@
    "qty_period": 1352.606,
    "uncertainty": 38.658,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1001,6 +1062,7 @@
    "qty_period": 1414.689,
    "uncertainty": 34.54,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1017,6 +1079,7 @@
    "qty_period": 1396.921,
    "uncertainty": 41.149,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1033,6 +1096,7 @@
    "qty_period": 1603.289,
    "uncertainty": 43.5,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1049,6 +1113,7 @@
    "qty_period": 1445.428,
    "uncertainty": 29.82,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -1065,6 +1130,7 @@
    "qty_period": 1713.318,
    "uncertainty": 36.11,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -1081,6 +1147,7 @@
    "qty_period": 351.887,
    "uncertainty": 6.981,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18315",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -1097,6 +1164,7 @@
    "qty_period": 0.0,
    "uncertainty": 22.385,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1113,6 +1181,7 @@
    "qty_period": 0.0,
    "uncertainty": 27.957,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1129,6 +1198,7 @@
    "qty_period": 451.803,
    "uncertainty": 24.51,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1145,6 +1215,7 @@
    "qty_period": 4436.926,
    "uncertainty": 24.784,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1161,6 +1232,7 @@
    "qty_period": 5013.706,
    "uncertainty": 37.644,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -1177,6 +1249,7 @@
    "qty_period": 5642.037,
    "uncertainty": 54.402,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1193,6 +1266,7 @@
    "qty_period": 4458.124,
    "uncertainty": 27.934,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1209,6 +1283,7 @@
    "qty_period": 5987.31,
    "uncertainty": 50.736,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1225,6 +1300,7 @@
    "qty_period": 5310.023,
    "uncertainty": 49.88,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1241,6 +1317,7 @@
    "qty_period": 5895.788,
    "uncertainty": 49.627,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-10",
    "status": "check",
    "note": "Fahrzeuge auf der Fläche, Teilfläche verdeckt"
@@ -1257,6 +1334,7 @@
    "qty_period": 1922.693,
    "uncertainty": 15.826,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -1273,6 +1351,7 @@
    "qty_period": 0.0,
    "uncertainty": 27.8,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1289,6 +1368,7 @@
    "qty_period": 0.0,
    "uncertainty": 30.74,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1305,6 +1385,7 @@
    "qty_period": 2331.995,
    "uncertainty": 53.158,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1321,6 +1402,7 @@
    "qty_period": 5253.598,
    "uncertainty": 41.855,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1337,6 +1419,7 @@
    "qty_period": 5388.2,
    "uncertainty": 51.603,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -1353,6 +1436,7 @@
    "qty_period": 5799.945,
    "uncertainty": 25.763,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1369,6 +1453,7 @@
    "qty_period": 4863.328,
    "uncertainty": 33.482,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1385,6 +1470,7 @@
    "qty_period": 5276.949,
    "uncertainty": 40.257,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1401,6 +1487,7 @@
    "qty_period": 4782.845,
    "uncertainty": 39.188,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1417,6 +1504,7 @@
    "qty_period": 5528.357,
    "uncertainty": 40.094,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -1433,6 +1521,7 @@
    "qty_period": 0.0,
    "uncertainty": 41.183,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1449,6 +1538,7 @@
    "qty_period": 0.0,
    "uncertainty": 22.448,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1465,6 +1555,7 @@
    "qty_period": 3351.138,
    "uncertainty": 20.822,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1481,6 +1572,7 @@
    "qty_period": 4986.896,
    "uncertainty": 28.651,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1497,6 +1589,7 @@
    "qty_period": 4882.725,
    "uncertainty": 39.06,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -1513,6 +1606,7 @@
    "qty_period": 5109.199,
    "uncertainty": 37.066,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1529,6 +1623,7 @@
    "qty_period": 5860.637,
    "uncertainty": 33.943,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1545,6 +1640,7 @@
    "qty_period": 5583.004,
    "uncertainty": 38.462,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1561,6 +1657,7 @@
    "qty_period": 5190.725,
    "uncertainty": 39.33,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1577,6 +1674,7 @@
    "qty_period": 3461.995,
    "uncertainty": 19.336,
    "method": "Fläche nach Schichtstatus (±5 cm)",
+   "atv": "DIN 18317",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -1593,6 +1691,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1609,6 +1708,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1625,6 +1725,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1641,6 +1742,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1657,6 +1759,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1673,6 +1776,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1689,6 +1793,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1705,6 +1810,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1721,6 +1827,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "",
    "status": "ok",
    "note": ""
@@ -1737,6 +1844,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -1753,6 +1861,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1769,6 +1878,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1785,6 +1895,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1801,6 +1912,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1817,6 +1929,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1833,6 +1946,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -1849,6 +1963,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1865,6 +1980,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -1881,6 +1997,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -1897,6 +2014,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -1913,6 +2031,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -1929,6 +2048,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -1945,6 +2065,7 @@
    "qty_period": 0,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -1961,6 +2082,7 @@
    "qty_period": 2,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -1977,6 +2099,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -1993,6 +2116,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -2009,6 +2133,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -2025,6 +2150,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -2041,6 +2167,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-11",
    "status": "ok",
    "note": ""
@@ -2057,6 +2184,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-12",
    "status": "ok",
    "note": ""
@@ -2073,6 +2201,7 @@
    "qty_period": 3,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-13",
    "status": "ok",
    "note": ""
@@ -2089,6 +2218,7 @@
    "qty_period": 1,
    "uncertainty": 0.0,
    "method": "Objekterkennung Orthofoto, geprüft",
+   "atv": "DIN 18306",
    "evidence_ref": "K-14",
    "status": "ok",
    "note": ""
@@ -2105,6 +2235,7 @@
    "qty_period": 0.0,
    "uncertainty": 0.491,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -2121,6 +2252,7 @@
    "qty_period": 0.0,
    "uncertainty": 0.279,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-01",
    "status": "ok",
    "note": ""
@@ -2137,6 +2269,7 @@
    "qty_period": 0.0,
    "uncertainty": 0.495,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -2153,6 +2286,7 @@
    "qty_period": 0.0,
    "uncertainty": 0.404,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-02",
    "status": "ok",
    "note": ""
@@ -2169,6 +2303,7 @@
    "qty_period": 42.038,
    "uncertainty": 0.285,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -2185,6 +2320,7 @@
    "qty_period": 42.038,
    "uncertainty": 0.317,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-03",
    "status": "ok",
    "note": ""
@@ -2201,6 +2337,7 @@
    "qty_period": 85.28,
    "uncertainty": 0.356,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -2217,6 +2354,7 @@
    "qty_period": 85.28,
    "uncertainty": 0.297,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-04",
    "status": "ok",
    "note": ""
@@ -2233,6 +2371,7 @@
    "qty_period": 70.077,
    "uncertainty": 0.4,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -2249,6 +2388,7 @@
    "qty_period": 70.077,
    "uncertainty": 0.359,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -2265,6 +2405,7 @@
    "qty_period": 69.826,
    "uncertainty": 0.247,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -2281,6 +2422,7 @@
    "qty_period": 69.826,
    "uncertainty": 0.354,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": ""
@@ -2297,6 +2439,7 @@
    "qty_period": 74.343,
    "uncertainty": 0.422,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -2313,6 +2456,7 @@
    "qty_period": 74.343,
    "uncertainty": 0.253,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": ""
@@ -2329,6 +2473,7 @@
    "qty_period": 75.248,
    "uncertainty": 0.442,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -2345,6 +2490,7 @@
    "qty_period": 75.248,
    "uncertainty": 0.428,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-08",
    "status": "ok",
    "note": ""
@@ -2361,6 +2507,7 @@
    "qty_period": 80.371,
    "uncertainty": 0.435,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -2377,6 +2524,7 @@
    "qty_period": 80.371,
    "uncertainty": 0.286,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-09",
    "status": "ok",
    "note": ""
@@ -2393,6 +2541,7 @@
    "qty_period": 22.591,
    "uncertainty": 0.078,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -2409,6 +2558,7 @@
    "qty_period": 22.591,
    "uncertainty": 0.122,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-10",
    "status": "ok",
    "note": ""
@@ -2425,6 +2575,7 @@
    "qty_period": 48.6,
    "uncertainty": 0.2,
    "method": "Kantenlänge aus Orthofoto",
+   "atv": "DIN 18318",
    "evidence_ref": "K-05",
    "status": "ok",
    "note": ""
@@ -2441,6 +2592,7 @@
    "qty_period": 2591.858,
    "uncertainty": 60.0,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-06",
    "status": "ok",
    "note": "Bodenaustausch, nicht im LV"
@@ -2457,6 +2609,7 @@
    "qty_period": 2782.319,
    "uncertainty": 60.0,
    "method": "DGM-Differenz 0,5 m, getrennt an EP/OKD",
+   "atv": "DIN 18300",
    "evidence_ref": "K-07",
    "status": "ok",
    "note": "Bodenaustausch, nicht im LV"
