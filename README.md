@@ -1,162 +1,257 @@
 # Project Raven
 
-Drone flights over the K158 road site turned into quantities a site manager can bill
-(CTRL Construction Robotics Hackathon 2026, challenge "Eyes in the Sky").
+**Drone flights over a road site, turned into a bill the client can check.**
 
-This repository holds **Raven**, the billing front end of Project Raven, in [`frontend/`](frontend/). It reads
-the contract bill of quantities and the quantities the processing pipeline measured, shows the
-risks in them, and exports the bill as GAEB files. The processing itself (point clouds, models)
-is built separately and hands over one file, described below.
+Raven takes two drone surveys of a construction site, works out what was built in between, matches
+it to the contract and prepares the interim invoice with the documentation German public clients
+expect. Built for the CTRL Construction Robotics Hackathon 2026 (challenge "Eyes in the Sky") on the
+example of the K158 road relocation.
 
-## Run the front end
+**Try it:** <https://project-raven-v1.vercel.app/> opens with example data; nothing to install.
+
+[Why it matters](#why-it-matters) · [How it works](#how-it-works) · [Status](#status) ·
+[German billing terms](#german-billing-terms) · [Rules it follows](#regelwerk-the-rules-each-step-follows) ·
+[For developers](#for-developers)
+
+## Why it matters
+
+Road works in Germany are paid by measured quantity. For every billing period the contractor has to
+prove what was built (the *Aufmaß*, quantity takeoff) and bills it at the unit prices of the
+contract. Under VOB/B, the standard contract terms for construction, the client only has to pay an
+invoice it can verify (§14, §16): every cubic metre needs a calculation and evidence behind it.
+Today that means survey crews on site, spreadsheets, and rounds of questions with the client's site
+supervision.
+
+Raven measures from the air and keeps the paper trail:
+
+- **The whole site from two flights.** Quantities come from comparing the previous and the current
+  drone survey, road section by road section.
+- **Every euro is traceable.** Each amount leads back to a road section, a measuring method, its
+  uncertainty and an evidence sheet.
+- **Problems are caught before the client sees them.** 15 checks run before anything is billed:
+  items that are not in the contract, wrong units, quantities above 110 % of the contract, sections
+  counted twice, missing evidence, poorly aligned flights, and more.
+- **It fits the software companies already use.** Raven exports the standard GAEB files (X31
+  takeoff, X89 invoice) that German billing software imports, plus a PDF for the client and a CSV
+  for Excel.
+- **It follows the German rules.** Every item is billed by its DIN trade standard (VOB/C), and every
+  step names the rule it follows. See [the rules each step follows](#regelwerk-the-rules-each-step-follows).
+- **Data stays on the computer.** Raven runs in the browser; no file is uploaded.
+
+## How it works
+
+```mermaid
+flowchart LR
+  F["Drone flights<br/>previous + current"] --> P["Processing<br/>align · ground · detect · measure<br/>(separate service, simulated here)"]
+  P -- "measured quantities" --> R["Raven<br/>15 checks · review per section"]
+  C["Contract bill<br/>GAEB X83 / X84 / X86"] --> R
+  R --> X31["X31 takeoff"]
+  R --> X89["X89 invoice"]
+  R --> PDF["PDF documentation"]
+  R --> CSV["CSV for Excel"]
+```
+
+1. **Import the flights.** Choose the point clouds of the previous and the current flight (LAS or
+   LAZ). The contract bill is loaded from the company's GAEB file.
+2. **Measure.** The processing aligns the two flights, keeps only the ground, detects manholes,
+   gullies and kerbs, compares the surface with the design, and measures every contract item per
+   road section.
+3. **Check.** Raven runs its checks. Sections with critical findings stay out of the bill until
+   someone decides; warnings ask for a look.
+4. **Review and bill.** The site manager goes through the items, takes sections in or out, and
+   exports the files.
+
+In the app this is a start page, the import, the processing view, and the bill with four tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| **Aufmaß** (quantities) | Per contract item: contract quantity, previous, this period, total to date, share of the contract, uncertainty, amount. Each item opens into its road sections, each one billable or not. |
+| **Risks** | Every check finding, with what it means and what to do, linked to the sections it affects |
+| **Regelwerk** (standards) | The trade standard of every item with its billing rule, and the rule each step follows |
+| **Export** | X31, X89, PDF or CSV; cumulative or this period only; takeoff number and date |
+
+The screens switch between German and English, and between a light and a dark theme.
+
+### What you get
+
+| Output | For whom | What it is |
+| --- | --- | --- |
+| **X31 Mengenermittlung** (quantity takeoff) | Client's site supervision, billing software | GAEB file with one calculation row (REB 23.003) per road section |
+| **X89 Rechnung** (invoice) | Billing software | GAEB file with the priced interim invoice: quantity × contract unit price, net, VAT, gross |
+| **Aufmaßdokumentation** (takeoff documentation) | The people who check the bill: site supervision, later auditors | PDF, see [below](#the-pdf-documentation) |
+| **CSV** | Your own checks in Excel | Every section with its billing decision |
+
+### The PDF documentation
+
+The GAEB files are for software; the PDF is the same takeoff for people. It is what VOB/B §14(1)
+asks for: the quantity calculations and evidence that prove type and extent of the work. A4
+landscape, in German or English:
+
+1. **Cover**: parties, period, takeoff number and date, the amount (net, VAT, gross; for cumulative
+   billing split into the previous invoice and this period), key figures, contents
+2. **Zusammenstellung** (summary by item), grouped like the contract bill, with subtotals
+3. **Übersicht nach Stationierung** (sections along the road): every measured section, billed or held back
+4. **Mengenermittlung je Position** (takeoff by item): every billed section with quantities, method,
+   uncertainty and evidence
+5. **Nicht abgerechnete Abschnitte** (not in this bill), each with its reason
+6. **Messverfahren und Genauigkeit** (method and accuracy): flights, alignment, coverage, methods,
+   the result of every check, evidence to attach
+7. **Regelwerk und Abrechnungsregeln** (standards and billing rules)
+8. **Feststellung und Unterschriften** (findings and signatures) for contractor and client
+
+Its total equals the X89 invoice to the cent, and its rows are the rows of the X31 file; the tests
+check both.
+
+## Status
+
+| Works today | Not yet |
+| --- | --- |
+| Reading the contract bill (GAEB DA XML 3.2 and 3.3: X83, X84, X86) | The point-cloud processing is a separate service. Here its eight steps are simulated, and the results come from a prepared measurement file. |
+| Reading measured quantities (JSON or CSV), 15 checks, review per section | The invoice as an e-invoice (XRechnung), which public clients usually require; Raven's files go with it as supporting documents |
+| Exports X31, X89, PDF and CSV; screens and PDF in German and English | Evidence images inside the PDF; for now the sheets it names are attached by hand |
+| Billing rules per trade (VOB/C) shown and checked | A first test import of X31 and X89 into the company's billing software |
+
+All example names, prices and quantities are invented.
+
+## German billing terms
+
+Raven uses the German terms of construction billing (*Fachbegriffe*), because those are the words
+the client's site supervision checks the bill in. In English the explanation follows in brackets,
+e.g. "LV-Menge (contract qty)"; in German the terms stand alone.
+
+| Term | Meaning |
+| --- | --- |
+| **Aufmaß** | Quantity takeoff: measuring what was built, the basis of every bill |
+| **Leistungsverzeichnis (LV)** | The contract bill of quantities: items with quantity and unit price |
+| **OZ** (Ordnungszahl) | Item number in the LV, e.g. `01.0030` |
+| **LV-Menge** | Contract quantity of an item |
+| **Vormenge · Menge Zeitraum · Gesamtmenge** | Quantity at the previous takeoff · this period · total to date |
+| **EP · GP** | Einheitspreis (unit price) · Gesamtpreis (line amount) |
+| **Abschlagsrechnung** | Interim invoice. Raven bills cumulatively: total to date, less what the previous invoice covered |
+| **Mehrmenge** | Quantity above the contract; above 110 % either side can ask for a new price (VOB/B §2(3)) |
+| **Nachtrag** | Change order, needed before work that is not in the LV can be billed |
+| **Bauüberwachung** | The client's site supervision, who checks the bill |
+| **Gemeinsame Feststellung** | Quantities agreed jointly by both sides (VOB/B §14(2)) |
+| **VOB/B · VOB/C (ATV)** | Standard contract terms for construction (DIN 1961) · technical terms with one standard per trade (DIN 18299 ff.); section 5 of each says how the work is measured |
+| **GAEB DA XML · REB** | The German exchange format for bills, takeoffs and invoices · the rules for billing calculations |
+
+## Regelwerk: the rules each step follows
+
+| Step | Standard | What Raven does |
+| --- | --- | --- |
+| Contract bill (Vertrags-LV) | GAEB DA XML 3.2 and 3.3 (X83, X84, X86) | Takes item numbers, texts, units, quantities and unit prices as agreed |
+| Flights and alignment | DIN 18710 Ingenieurvermessung (engineering survey); accuracy to agree in the contract | Checks offset (2 cm), spread (3 cm) and coverage (95 %); these limits are Raven's |
+| Quantity calculation (Mengenermittlung) | VOB/C: ATV DIN 18299 and the trade's ATV, section 5 "Abrechnung"; REB-VB 22.013 for volumes from terrain models | Gives each item its ATV and shows its rule; checks the ATV the processing states, and that counts are whole |
+| Match to the contract | VOB/B §2(2), §2(6) | Bills only contract items in their unit; anything else needs a change order (Nachtrag) |
+| Checks before billing | VOB/B §2(3), §14(1) | 15 checks; critical findings keep a section out of the bill |
+| Interim invoice (Abschlagsrechnung) | VOB/B §16(1) | Cumulative: total quantity × EP, less the value at the previous invoice; each line rounded once |
+| Output | GAEB X31 (REB-VB 23.003), X89; VOB/B §14(1), (2) | Takeoff and invoice files, and the PDF with fields for the joint findings |
+
+Trade standards (ATV) Raven knows, assigned from each item's text and its section in the bill:
+
+| ATV | Trade | Billing rule (section 5, summarised) |
+| --- | --- | --- |
+| DIN 18299 | All construction work | Quantities from the drawings where the work matches them; otherwise measured on site |
+| DIN 18300 | Erdarbeiten (earthworks) | Cut measured where the soil was taken, fill as finished where it was placed; small bodies and pipes are not deducted |
+| DIN 18306 | Entwässerungskanalarbeiten (drainage) | Manholes and gullies by count, as the bill states |
+| DIN 18315, 18316 | Unbound and hydraulically bound layers | Dimensions of the layer as built |
+| DIN 18317 | Asphalt layers | Dimensions of the layer as built; openings up to 1 m² (manhole covers, gullies) are not deducted |
+| DIN 18318 | Paving and kerbs | Kerbs by their length along the front face |
+
+**Limits** (also shown in the app):
+
+- The ATV texts are sold by DIN Media; the rules above are summarised from public commentary. The
+  edition the contract names is what counts.
+- The contract's preliminary notes (Vorbemerkungen), the ZTV (e.g. ZTV E-StB, ZTV Asphalt-StB) and
+  special terms can set other billing rules, and they take precedence.
+- Agree the drone takeoff with the client and make the findings jointly where possible (VOB/B §14(2)).
+
+### Checks before billing
+
+| Check | Severity |
+| --- | --- |
+| Item not in the contract (needs a change order) | critical, cannot be billed |
+| Unit differs from the contract item | critical, cannot be billed |
+| Negative quantities, or station ranges that end before they start | critical, cannot be billed |
+| A counted item (Stk) with a fraction of a piece | critical, cannot be billed |
+| Processing measured by another trade standard (ATV) than the item falls under | warning |
+| Processing asked for a check on site | warning, left out of the bill until ticked |
+| Uncertainty above 5 % of the quantity | warning |
+| Less than at the previous flight | warning |
+| Two rows cover the same stretch of road | warning |
+| No evidence reference (VOB/B §14) | warning |
+| Stated period quantity differs from total minus previous | warning |
+| More than 110 % of the contract quantity (VOB/B §2(3)) | warning |
+| Above 100 % but within 110 % | note |
+| Flights misaligned (offset > 2 cm or spread > 3 cm) | warning |
+| Coverage of the design area below 95 % | warning |
+
+---
+
+## For developers
+
+This repository holds **Raven**, the billing front end of Project Raven, in [`frontend/`](frontend/).
+It is a static React app with no backend. The processing of point clouds is built separately and
+hands over one file ([format below](#input-format-for-the-processing-team)).
+
+### Run it
 
 Needs Node.js 20 or later.
 
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173
-npm test         # unit tests
-npm run build    # static site in frontend/dist
+npm run dev        # http://localhost:5173
+npm test           # unit tests
+npm run typecheck
+npm run build      # static site in frontend/dist
 ```
 
 The app opens on a start page with the example contract loaded (`frontend/public/example/`).
 
-- **Import point clouds** walks through a takeoff the way a site manager would do it: choose the
-  previous and the current flight (LAS or LAZ), watch the processing steps, then open the bill.
-  Only the file headers are read (point count, area, software, coordinate system, date from the
-  file name), so 1 GB files open instantly. **Use the K158 example flights** fills in the two
-  hackathon flights without the files.
-- **Load data** opens the **contract bill** (GAEB DA XML 3.x: X86, or X83/X84) or **measured
-  quantities** as JSON or CSV (format below), which go straight to the bill.
+- **Import point clouds** walks through a takeoff: choose the previous and the current flight (LAS or
+  LAZ), watch the processing steps, then open the bill. Only the file headers are read (point
+  count, area, software, coordinate system, date from the file name), so 1 GB files open instantly.
+  **Use the K158 example flights** fills in the two hackathon flights without the files.
+- **Load data** opens a **contract bill** (GAEB DA XML 3.x: X86, or X83/X84) or **measured
+  quantities** as JSON or CSV, which go straight to the bill.
 
-Everything runs in the browser; no file leaves the computer. The header switches between light,
-dark and the system theme, and between German and English; both choices are remembered.
+`dist/` can be served by any static host; the live demo runs on Vercel.
 
-### Processing is simulated for now
+### Stack
 
-The processing (aligning the flights, ground filtering, the detection model, measuring per
-section) is built separately. Until it is connected, the app plays its eight steps with fixed
-durations and labels them as a demo; the results shown come from the loaded measurement file, so
-the numbers during processing match the bill. To connect the real service, replace
-`simulateProcessing` in [`frontend/src/lib/pipeline.ts`](frontend/src/lib/pipeline.ts) with a call
-that uploads the flights, reports each step's progress through the same callback and returns the
-service's measurement file in the format below.
+React 18 and TypeScript 5.6, built with Vite 6 and tested with Vitest. PDFs are drawn with jsPDF
+and jspdf-autotable, which load only when the PDF format is chosen. Quantities are held in
+thousandths and money in cents, as integers, so totals never drift.
 
-## What it does
+### Where things are
 
-Billing labels use the German terms of VOB, GAEB and REB (Fachbegriffe such as *Aufmaß*, *LV-Menge*,
-*Vormenge*, *EP*, *GP*, *Abschlagsrechnung*). In English the explanation follows in brackets, e.g.
-"LV-Menge (contract qty)"; in German the terms stand alone. This holds on screen, in the PDF and in
-the CSV.
+| Path (in `frontend/src/`) | What it does |
+| --- | --- |
+| [`App.tsx`](frontend/src/App.tsx) | Views (start, import, processing, bill) and tabs |
+| [`components/`](frontend/src/components/) | The screens; `Term.tsx` sets a German term with its English explanation |
+| [`lib/gaeb/readBoQ.ts`](frontend/src/lib/gaeb/readBoQ.ts) | Reads the contract bill (GAEB DA XML) |
+| [`lib/lasHeader.ts`](frontend/src/lib/lasHeader.ts) | Reads LAS and LAZ headers |
+| [`lib/measurements.ts`](frontend/src/lib/measurements.ts) | Reads the processing output (JSON or CSV) |
+| [`lib/risks.ts`](frontend/src/lib/risks.ts) | The checks before billing |
+| [`lib/norms.ts`](frontend/src/lib/norms.ts) | The ATV of each item, and the standards per step |
+| [`lib/billing.ts`](frontend/src/lib/billing.ts), [`lib/numbers.ts`](frontend/src/lib/numbers.ts) | What goes into the bill and what it adds up to, in exact integer arithmetic |
+| [`lib/gaeb/exports.ts`](frontend/src/lib/gaeb/exports.ts) | X31, X89 and CSV writers |
+| [`lib/report.ts`](frontend/src/lib/report.ts), [`lib/pdf/reportPdf.ts`](frontend/src/lib/pdf/reportPdf.ts) | What the PDF contains, and its layout |
+| [`lib/pipeline.ts`](frontend/src/lib/pipeline.ts) | The processing steps; simulated for now |
+| [`i18n.ts`](frontend/src/i18n.ts) | All wording, in German and English |
 
-- **Aufmaß (quantities)**: per contract item, the contract quantity, the quantity at the previous flight,
-  this period, total to date, share of the contract, uncertainty and the amount for the period.
-  Each item opens into its road sections, where every section can be taken in or out of the bill,
-  and names the ATV (VOB/C trade standard) it is billed by.
-- **Risks**: checks run on every load. Critical ones keep a section out of the bill by default.
+### Connect the real processing
 
-  | Check | Severity |
-  | --- | --- |
-  | Item number not in the contract (needs a change order) | critical |
-  | Unit differs from the contract item | critical |
-  | Negative quantities or station ranges that end before they start | critical |
-  | A counted item (Stk) with a fraction of a piece (Abrechnung nach Anzahl) | critical, cannot be billed |
-  | Processing measured by another ATV than the item falls under | warning |
-  | Processing asked for a check on site | warning, left out of the bill until ticked |
-  | Uncertainty above 5 % of the quantity | warning |
-  | Less than at the previous flight | warning |
-  | Two rows cover the same stretch of road | warning |
-  | No evidence reference (VOB/B §14) | warning |
-  | Stated period quantity differs from total minus previous | warning |
-  | More than 110 % of the contract quantity (VOB/B §2(3)) | warning |
-  | Above 100 % but within 110 % | note |
-  | Flights misaligned (offset > 2 cm or spread > 3 cm) | warning |
-  | Coverage of the design area below 95 % | warning |
+Until the processing service is connected, the app plays its eight steps with fixed durations and
+labels them as a demo; the results shown come from the loaded measurement file, so the numbers
+during processing match the bill. To connect the service, replace `simulateProcessing` in
+[`lib/pipeline.ts`](frontend/src/lib/pipeline.ts) with a call that uploads the flights, reports each
+step's progress through the same callback and returns the service's measurement file. The service
+has to measure each trade by its ATV rule (see [Regelwerk](#regelwerk-the-rules-each-step-follows))
+and say which one it used in `atv`.
 
-- **Regelwerk (standards)**: the ATV of every item with its billing rule from section 5, whether the
-  processing measured by it, the standard each step follows, and what Raven cannot settle (below).
-- **Export** of the sections in the bill:
-
-  | Format | Use |
-  | --- | --- |
-  | GAEB **X31** Mengenermittlung | Quantity takeoff with one REB 23.003 row per road section |
-  | GAEB **X89** Rechnung | Priced bill for an interim invoice: quantity × contract unit price, net, VAT, gross |
-  | **PDF** documentation | The takeoff as a document for the client's review (see below) |
-  | CSV | Every section with its billing decision, for Excel (semicolons, decimal commas) |
-
-  GAEB versions 3.3 (2021) and 3.2 (2013); quantities either as total to date or for the period only.
-
-### PDF documentation (Aufmaßdokumentation)
-
-VOB/B §14(1) requires an invoice to be verifiable, with the quantity calculations and other
-documents that prove type and extent of the work; for interim invoices §16(1) asks for a verifiable
-statement too. The GAEB files serve the billing software; the PDF is the same takeoff for the
-people who check it (the client's site supervision, later the auditors). It is A4 landscape, in the
-language chosen in the header, and has:
-
-1. **Cover**: parties, period between the flights, takeoff number and date, the amount (net, VAT,
-   gross, and for cumulative billing the part up to the previous flight and this period), key
-   figures and contents.
-2. **Summary by item**, grouped by the sections of the contract bill, with subtotals. The total
-   equals the X89 net amount on the same basis.
-3. **Sections along the road**: every measured section at its station, billed or held back.
-4. **Quantity takeoff by item**: every billed section with station, side, quantities, ±, method,
-   evidence and note, the same rows as the X31 file; each item adds up to its line in the summary.
-5. **Not in this bill**: sections held back, with the reason (the risk that kept them out, or the
-   reviewer's decision).
-6. **Method and accuracy**: flights, alignment, coverage, uncertainty, measuring methods, the result
-   of every check, the evidence sheets to attach, and the source files.
-7. **Regelwerk und Abrechnungsregeln**: the ATV of every billed item with its billing rule, and the
-   standard each step follows.
-8. **Feststellung und Unterschriften** for the contractor and the client, with "accepted as stated /
-   with changes" (joint findings, VOB/B §14(2)).
-
-The writer ([`frontend/src/lib/pdf/reportPdf.ts`](frontend/src/lib/pdf/reportPdf.ts), using jsPDF)
-loads only when the PDF format is chosen. What goes into the document is worked out separately in
-[`frontend/src/lib/report.ts`](frontend/src/lib/report.ts) and tested against the X31 and X89 output.
-Set `EXPORT_DIR` when running the tests to keep the generated PDFs.
-
-### Regelwerk: the standards each step follows
-
-| Step | Standard | What Raven does |
-| --- | --- | --- |
-| Contract bill (Vertrags-LV) | GAEB DA XML 3.2 and 3.3 (X83, X84, X86) | Takes item numbers, texts, units, quantities and unit prices as agreed |
-| Flights and alignment | DIN 18710 Ingenieurvermessung; accuracy to agree in the contract | Checks offset (2 cm), spread (3 cm) and coverage (95 %); these limits are Raven's |
-| Quantity calculation (Mengenermittlung) | VOB/C: ATV DIN 18299 and the trade's ATV, section 5 "Abrechnung"; REB-VB 22.013 for volumes from terrain models | Gives each item its ATV and shows its rule; checks the ATV the processing states, and whole counts |
-| Match to the contract | VOB/B §2(2), §2(6) | Bills only contract items in their unit; anything else needs a change order (Nachtrag) |
-| Checks before billing | VOB/B §2(3), §14(1) | 15 checks; critical findings keep a section out of the bill |
-| Interim invoice (Abschlagsrechnung) | VOB/B §16(1) | Cumulative: total quantity × EP, less the value at the previous invoice; each line rounded once |
-| Output | GAEB X31 (REB-VB 23.003), X89; VOB/B §14(1), (2) | Takeoff and invoice files, and the PDF with fields for the joint findings |
-
-The ATV of an item is derived from its short text and its section in the bill
-([`frontend/src/lib/norms.ts`](frontend/src/lib/norms.ts)): Erdarbeiten DIN 18300,
-Entwässerungskanalarbeiten DIN 18306, unbound layers DIN 18315, hydraulically bound layers DIN 18316,
-asphalt DIN 18317, paving and kerbs DIN 18318, otherwise DIN 18299.
-
-Limits, also shown in the app:
-
-- The ATV texts are sold by DIN Media; the rules shown are summarised from public commentary. The
-  edition the contract names is what counts.
-- The bill's preliminary notes (Vorbemerkungen), the ZTV (e.g. ZTV E-StB, ZTV Asphalt-StB) and special
-  contract terms can set other billing rules, and they take precedence.
-- Agree the drone takeoff with the client and make the findings jointly where possible (VOB/B §14(2)).
-- Public clients usually require the invoice as an e-invoice (XRechnung); X31, X89 and the PDF then go
-  with it as supporting documents.
-- The point-cloud processing is simulated here; the rules have to be built into that service, which
-  states the ATV it measured each row by (`atv`, below).
-
-### How the GAEB exports were checked
-
-- **X89**: the bill structure validates against the official GAEB X86 schemas (3.3 and 3.2) when
-  its namespace and phase are set to X86. The official X89 schema was not available. Every line
-  amount equals quantity × unit price, rounded once.
-- **X31**: follows the layout that [pyGAEB](https://pypi.org/project/pyGAEB/) 1.21 writes and reads;
-  pyGAEB reads every exported file, and the REB rows of each item add up to its quantity. No
-  official X31 schema was available.
-- Before relying on the files, import a first X31 and X89 into the company's billing software.
-
-## Input format for the processing team
+### Input format for the processing team
 
 One row per **contract item** and **road section**. JSON:
 
@@ -198,7 +293,7 @@ One row per **contract item** and **road section**. JSON:
 | `side` | no | `L`, `R` or `B` (full width, default) |
 | `uncertainty` | no | ± in the same unit |
 | `method` | no | How the quantity was measured |
-| `atv` | no | ATV (VOB/C trade standard) whose section 5 the row was measured by, e.g. `DIN 18317`; checked against the item's ATV |
+| `atv` | no | Trade standard (VOB/C ATV) whose section 5 the row was measured by, e.g. `DIN 18317`; checked against the item's ATV |
 | `evidence_ref` | no | Map sheet or image that shows the quantity |
 | `status` | no | `ok` (default) or `check` to ask for a check on site before billing |
 | `note` | no | Shown with the row |
@@ -206,6 +301,18 @@ One row per **contract item** and **road section**. JSON:
 
 `quality` is optional and feeds the alignment and coverage checks. The same columns work as **CSV**
 (comma or semicolon separated; with semicolons, decimal commas are read), plus optional
-`flight_from` and `flight_to` columns. See `frontend/public/example/K158_Aufmass_Beispiel.csv`.
+`flight_from` and `flight_to` columns. See
+[`frontend/public/example/K158_Aufmass_Beispiel.csv`](frontend/public/example/K158_Aufmass_Beispiel.csv).
 
-All example names, prices and quantities are invented.
+### How the exports were checked
+
+- **X89**: the bill structure validates against the official GAEB X86 schemas (3.3 and 3.2) when
+  its namespace and phase are set to X86; the official X89 schema was not available. Every line
+  amount equals quantity × unit price, rounded once.
+- **X31**: follows the layout that [pyGAEB](https://pypi.org/project/pyGAEB/) 1.21 writes and reads;
+  pyGAEB reads every exported file, and the REB rows of each item add up to its quantity. No
+  official X31 schema was available.
+- **PDF**: the tests build it in both languages and check that its totals equal the X89 invoice, that
+  its rows are those of the X31 takeoff, and that every section left out has a reason. Set
+  `EXPORT_DIR` when running the tests to keep the generated files and look at them.
+- Before relying on the files, import a first X31 and X89 into the company's billing software.
