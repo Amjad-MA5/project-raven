@@ -74,7 +74,7 @@ export function App() {
   const [bundleState, setBundleState] = useState<{ loading: boolean; error?: string }>({ loading: true });
   // The bundle as loaded; imported clouds are always measured against this, not against an earlier import.
   const baseBundle = useRef<SiteBundle | null>(null);
-  const [processingNote, setProcessingNote] = useState<string>();
+  const [fellBack, setFellBack] = useState(false);
   const [focusRange, setFocusRange] = useState<{ from: number; to: number; key: number } | undefined>();
   const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
 
@@ -220,7 +220,7 @@ export function App() {
     setOverrides({});
     setFocus(null);
     setMessage(null);
-    setProcessingNote(undefined);
+    setFellBack(false);
     setView('processing');
   };
   // With a site bundle and real files, the points are read and measured here; otherwise the steps are simulated.
@@ -240,9 +240,12 @@ export function App() {
             })
             .catch((e) => {
               if (ctl.signal.aborted) return;
-              setProcessingNote(
-                e instanceof OffSiteError ? i18n.t('offSiteNote', { file: e.message }) : i18n.t('cloudErrorNote', { error: e instanceof Error ? e.message : String(e) }),
-              );
+              // A banner, so the reason stays in view on the bill and the Site tab until dismissed.
+              setFellBack(true);
+              setMessage({
+                kind: 'error',
+                text: e instanceof OffSiteError ? i18n.t('offSiteNote', { file: e.message }) : i18n.t('cloudErrorNote', { error: e instanceof Error ? e.message : String(e) }),
+              });
               stopSim = simulateProcessing(onProgress);
             });
           return () => {
@@ -338,7 +341,7 @@ export function App() {
             onBack={() => setView('start')}
           />
         )}
-        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={realRun} note={processingNote} />}
+        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} run={realRun} fellBack={fellBack} />}
         {view === 'results' && isExample && (
           <div className="banner banner-example">
             <p>{t('exampleBanner')}</p>
