@@ -30,7 +30,7 @@ def register_segmenters() -> dict:
     sam3.description = "Segments the asphalt road surface locally, guided by OpenStreetMap roads."
     return {
         "sam3": sam3,
-        "openai": OpenAIVisionRoad(),
+        "openai": OpenAIVisionRoad(sam3),
     }
 
 

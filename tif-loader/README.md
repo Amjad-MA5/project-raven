@@ -2,12 +2,12 @@
 
 Read large `.tif` / GeoTIFF rasters by window without loading the complete image. `TifSource` opens metadata first, then reads only requested coordinate windows or pixel tiles. The array for a `TifBatch` is band-first (`bands, rows, columns`), and the batch carries its georeferencing, valid-pixel mask and tags.
 
-The data is the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset. Its 2026-11-05 K158 orthophoto is an 8.2 GB BigTIFF with 110,984 × 113,547 pixels (the `…260115…` file is the 2026-01-15 one). Do not read it as a whole array; use windows or tiles. The package uses Rasterio, which is already part of the repository's pixi environment.
+The data is the private [`robotics-action-group/bunte-geotiff`](https://huggingface.co/datasets/robotics-action-group/bunte-geotiff) dataset. Its 2026-11-05 K158 orthophoto is an 8.2 GB BigTIFF with 110,984 × 113,547 pixels (the `…260115…` file is the 2026-01-15 one). Do not read it as a whole array; use windows or tiles. The package uses Rasterio, which is already part of the repository's pixi environment.
 
 ## CLI
 
 ```bash
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff   # once: about 17 GB
+pixi run hf download robotics-action-group/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff   # once: about 17 GB
 T=data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff
 pixi run tif info "$T"
 pixi run tif window "$T" --bounds 390927.5 5882619.5 391027.5 5882719.5

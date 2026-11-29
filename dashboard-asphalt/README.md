@@ -23,7 +23,7 @@ Run every command below from the **repository root**.
 
 - Linux with a CUDA 12+ driver (the Pixi environments require it)
 - [Pixi](https://pixi.sh)
-- a Hugging Face account with access to the [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset and the `facebook/sam3` model
+- a Hugging Face account with access to the [`robotics-action-group/bunte-geotiff`](https://huggingface.co/datasets/robotics-action-group/bunte-geotiff) dataset and the `facebook/sam3` model
 
 **With the helper script:**
 
@@ -39,7 +39,7 @@ The script installs anything missing (Pixi, the Codex CLI, the `sam3` environmen
 ```bash
 pixi install -e sam3
 pixi run hf auth login
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
+pixi run hf download robotics-action-group/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 pixi run dashboard
 ```
 
@@ -112,7 +112,7 @@ You select the section with "cuts", lines drawn across the road.
 
 The edges of the road mask close the sides of the region. The map cannot be moved while cuts exist; **Clear region** releases it.
 
-The selected method then segments both surveys, using the current minimum score and leaving out detected vehicles. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
+The selected method then segments both surveys using the current minimum score. The hybrid method restores asphalt where detected vehicles sit inside enclosed gaps in the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
 
 - road area in each survey,
 - newly detected road and road no longer detected,
@@ -137,11 +137,11 @@ data/roadgraph/k158-261105/road_mask.tif
 | Method | Runs | Output | Setup |
 |---|---|---|---|
 | **SAM 3 with OSM guide** (default) | locally; imagery stays on this machine | pixel mask | Hugging Face access to `facebook/sam3` |
-| **OpenAI Vision · GPT-5.4 mini** | remotely; **image pieces are sent to OpenAI** | approximate asphalt boundaries and tile-level marking condition | set `OPENAI_API_KEY` in the environment or repository `.env` for uncached chips |
+| **SAM 3 + OpenAI Vision · GPT-5.4 mini** | local segmentation and remote review of annotated image chips | selected SAM 3 mask and tile-level marking condition | set `OPENAI_API_KEY` in the environment or repository `.env` for uncached chips |
 
-Select **OpenAI Vision** from **Method**, then hover over the asphalt mask to see the predominant marking condition for that tile: **good**, **faded**, **absent**, or **unassessable**. One request returns both the boundary and the marking condition. The boundary is rasterized for the map and area calculation.
+Select **SAM 3 + OpenAI Vision** from **Method**. A single local SAM 3 pass produces the full asphalt mask and, when it differs substantially, a higher-confidence candidate. GPT reviews their numbered outlines in one image, selects a candidate or rejects them all, and rates the predominant markings as **good**, **faded**, **absent**, or **unassessable**. Hover over the mask to see the rating. The selected SAM 3 pixels drive the area calculation.
 
-Results, including tiles with no asphalt, are cached in `data/asphalt-vision/` by image content and model. Revisiting a tile, restarting the dashboard, or changing the minimum score can reuse those results. Delete that folder to rerun the vision analysis.
+The dashboard skips OpenAI review on tiles where SAM 3 finds no asphalt. Selected masks and marking ratings are cached in `data/asphalt-vision/`, so the map and area calculation can reuse them without rerunning either model. The hybrid method uses a separate cache format from the earlier GPT polygon method.
 
 Both work at a fixed 10 cm per pixel on the K158 imagery, whatever the map zoom. Without a GPU, SAM 3 runs on the CPU and is far slower (not tried).
 
@@ -257,12 +257,12 @@ Interpret it as follows:
 
 - Cycle paths and side tracks may be missed. Vehicles, shadows and trees can hide road surface.
 - Results can step at the edges of the square pieces.
-- OpenAI Vision polygons are only approximate.
+- The hybrid method depends on the available SAM 3 candidates. Review can reject all candidates, leaving the tile with zero detected asphalt.
 - In the road graph, measured on the full K158 run with default settings: bare fields and the railway are detected as road; a narrow verge between road and cycle path gets filled in (`--close-m`, `--hole-m2`), breaking some straight roads into short stretches; the coarse level's veto drops road it cannot see.
 
 **Application**
 
-- Live SAM 3 masks are held in memory. OpenAI Vision caches polygon and marking results on disk. Use the road graph for a georeferenced mask export.
+- Live SAM 3 masks are held in memory. The hybrid method caches SAM 3 masks and marking ratings on disk. Use the road graph for a georeferenced mask export.
 - One viewer at a time: with two tabs open, the latest request steers processing.
 - 8-bit rasters only.
 - The server listens on `127.0.0.1` only and refuses other host names. OpenAI Vision writes its cache under `data/`.

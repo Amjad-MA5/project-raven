@@ -3,7 +3,7 @@
 #   dashboard-detection/scripts/dashboard.sh --download-data   download the entire dataset (about 19 GB), start on port 8097
 #   dashboard-detection/scripts/dashboard.sh --port 8098       use existing data and start on port 8098
 #   SKIP_START=1 dashboard-detection/scripts/dashboard.sh --download-data    install and fetch data without starting
-# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff.
+# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to robotics-action-group/bunte-geotiff.
 # Detections also need model weights in data/detection/weights/<method id>.pt (see ../README.md); without them the
 # dashboard starts and says that they are missing.
 set -euo pipefail
@@ -22,7 +22,7 @@ done
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-REPO="svaichu/bunte-geotiff"
+REPO="robotics-action-group/bunte-geotiff"
 DATA="data/bunte-geotiff"
 FILES=(
   "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"

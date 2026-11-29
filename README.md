@@ -19,12 +19,12 @@ Install [Pixi](https://pixi.sh), then create the repository environment:
 pixi install --locked
 ```
 
-The default K158 imagery is hosted in the private Hugging Face dataset [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff). Sign in with an account that has access, then download the dataset (about 19 GB):
+The default K158 imagery is hosted in the private Hugging Face dataset [`robotics-action-group/bunte-geotiff`](https://huggingface.co/datasets/robotics-action-group/bunte-geotiff). Sign in with an account that has access, then download the dataset (about 19 GB):
 
 ```bash
 pixi run hf auth login
 mkdir -p data/bunte-geotiff
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
+pixi run hf download robotics-action-group/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 ```
 
 Keep the source imagery and derived data local; do not commit or publish them.

@@ -20,9 +20,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
-from .harness import RoadSegmentation, _segmentation, rasterize_polygons
+from .harness import RoadSegmentation, _segmentation
 
 MODEL_ID = "facebook/sam3"
 OPENAI_MODEL_ID = "gpt-5.4-mini"
@@ -60,6 +60,12 @@ class Sam3Road:
         self._inference_lock = threading.Lock()
 
     def load(self) -> str:
+        with self._inference_lock:
+            if not hasattr(self, "_load_message"):
+                self._load_message = self._load()
+            return self._load_message
+
+    def _load(self) -> str:
         try:
             import torch
             from transformers import Sam3Model, Sam3Processor
@@ -137,19 +143,20 @@ class Sam3Road:
 
 
 class OpenAIVisionRoad:
-    """Polygon-based road instance proposal using OpenAI's vision API."""
+    """Select a local SAM 3 mask and classify markings with OpenAI Vision."""
 
-    display_name = "OpenAI Vision · GPT-5.4 mini"
-    description = "Traces asphalt edges. Hover over the mask for the tile’s marking condition."
+    display_name = "SAM 3 + OpenAI Vision · GPT-5.4 mini"
+    description = "Reviews SAM 3 asphalt masks. Hover over the mask for the tile’s marking condition."
     image_handling = "remote"
     osm_area = True
     marking_conditions = ("good", "faded", "absent", "unassessable")
     project_root = Path(__file__).resolve().parents[3]
 
-    def __init__(self, model_id: str = OPENAI_MODEL_ID, api_key: str | None = None,
+    def __init__(self, sam3: Sam3Road, model_id: str = OPENAI_MODEL_ID, api_key: str | None = None,
                  cache_dir: Path | None = None):
         self.model_id = model_id
         self.api_key = api_key
+        self.sam3 = sam3
         self.cache_dir = cache_dir or self.project_root / "data/asphalt-vision"
 
     def _api_key(self) -> str | None:
@@ -177,57 +184,106 @@ class OpenAIVisionRoad:
         return f"OpenAI Vision ({self.model_id}) · sends uncached analysis chips to OpenAI"
 
     def segment(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
-        buffer = BytesIO()
-        Image.fromarray(rgb).save(buffer, format="JPEG", quality=90)
-        jpeg = buffer.getvalue()
-        key = hashlib.sha256(f"v1:{self.model_id}:".encode() + jpeg).hexdigest()
+        # Version the candidate generation and review prompt together with the model IDs.
+        identity = (2, self.model_id, self.sam3.model_id, self.sam3.prompt,
+                    self.sam3.detect_vehicles, rgb.shape, floor)
+        digest = hashlib.sha256(repr(identity).encode())
+        digest.update(np.ascontiguousarray(rgb))
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        cached = self.cache_dir / f"{key}.json"
-        # The view worker and area worker can ask for the same chip concurrently.
+        cached = self.cache_dir / f"{digest.hexdigest()}.npz"
+        # Map and area workers share the selected mask, including when review rejects it.
         with (self.cache_dir / ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if cached.exists():
-                data = json.loads(cached.read_text())
+                with np.load(cached, allow_pickle=False) as data:
+                    occlusions = data["occlusions"]
+                    result = RoadSegmentation(data["confidence"], data["instances"],
+                                              occlusions if occlusions.size else None,
+                                              data["markings"].item())
             else:
-                data = self._request(jpeg, rgb.shape[:2])
+                result = self._review(rgb, floor)
                 temporary = cached.with_suffix(".tmp")
-                temporary.write_text(json.dumps(data, separators=(",", ":")))
+                with temporary.open("wb") as output:
+                    np.savez_compressed(output, confidence=result.confidence, instances=result.instances,
+                                        occlusions=result.occlusions if result.occlusions is not None else
+                                        np.empty(0, dtype=bool), markings=result.markings)
                 temporary.replace(cached)
-        proposals = [(item["polygon"], item["confidence"]) for item in data["segments"]]
-        result = rasterize_polygons(rgb.shape[:2], proposals)
-        result.markings = data["markings"]
+        return self._paint_vehicle_holes(result)
+
+    @staticmethod
+    def _paint_vehicle_holes(result: RoadSegmentation) -> RoadSegmentation:
+        """Restore detected vehicle pixels enclosed by the selected asphalt mask."""
+        vehicles = result.occlusions
+        if vehicles is None or not vehicles.any():
+            return result
+
+        from scipy import ndimage as ndi
+
+        road = (result.confidence > 0) & ~vehicles
+        fill = vehicles & ndi.binary_fill_holes(road)
+        if not fill.any():
+            return result
+
+        nearest = ndi.distance_transform_edt(~road, return_distances=False, return_indices=True)
+        rows, cols = nearest[:, fill]
+        result.confidence[fill] = result.confidence[rows, cols]
+        result.instances[fill] = result.instances[rows, cols]
+        # Both the map and area calculation retain restored pixels.
+        result.occlusions = vehicles & ~fill
         return result
 
-    def _request(self, jpeg: bytes, shape: tuple[int, int]) -> dict:
+    def _review(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
+        self.sam3.load()
+        result = self.sam3.segment(rgb, floor)
+        full = result.confidence > 0
+        if result.occlusions is not None:
+            full &= ~result.occlusions
+        if not full.any():
+            result.markings = "unassessable"
+            return result
+
+        candidates = [full]
+        strong = full & (result.confidence >= 65)
+        if strong.any() and np.count_nonzero(strong) <= 0.9 * np.count_nonzero(full):
+            candidates.append(strong)
+
+        overlay = Image.fromarray(rgb).copy()
+        draw = ImageDraw.Draw(overlay)
+        colors = ("cyan", "yellow")
+        for index, mask in enumerate(candidates):
+            # Draw only outlines so road paint remains visible.
+            interior = np.asarray(Image.fromarray(mask).convert("L").filter(ImageFilter.MinFilter(5))) > 0
+            draw.bitmap((0, 0), Image.fromarray(mask & ~interior), fill=colors[index])
+            x = 12 + index * 90
+            draw.rectangle((x, 12, x + 85, 32), fill="black")
+            draw.text((x + 3, 15), f"{index + 1}: {colors[index]}", fill=colors[index])
+        buffer = BytesIO()
+        overlay.save(buffer, format="JPEG", quality=92)
+        choice, markings = self._request(buffer.getvalue(), len(candidates))
+        selected = candidates[choice - 1] if choice else np.zeros(full.shape, dtype=bool)
+        return RoadSegmentation(np.where(selected, result.confidence, 0),
+                                np.where(selected, result.instances, 0),
+                                result.occlusions, markings)
+
+    def _request(self, jpeg: bytes, count: int) -> tuple[int, str]:
         api_key = self._api_key()
         if not api_key:
             raise RuntimeError("An uncached OpenAI Vision chip needs OPENAI_API_KEY in the server environment or repository .env")
         encoded = base64.b64encode(jpeg).decode("ascii")
-        height, width = shape
         prompt = (
-            "Trace the outer edges of asphalt vehicle carriageways in this aerial orthophoto. "
-            "Exclude concrete, gravel, dirt, paths, sidewalks, parking, driveways and vehicles. "
-            "Follow visible pavement edges, including across shadows where the edge is clear. "
-            "Return polygons in image pixels [x,y], origin top left, "
-            f"x from 0 to {width - 1}, y from 0 to {height - 1}. "
-            "Use only the vertices needed to follow the edges. Return an empty segments array "
-            "if no asphalt carriageway is visible. Each polygon has confidence from 0 to 1. "
-            "Rate the predominant painted road marking condition on asphalt within the central "
-            "75% of the image: good for clear paint, faded for worn or faint paint, absent "
-            "when clearly visible pavement has no paint, or unassessable when the road or "
-            "paint cannot be judged due to coverage, occlusion or image quality."
+            "Review the numbered colored outlines of candidate asphalt carriageway masks in this aerial image. "
+            f"Choose the candidate ID from 1 to {count} that best follows visible asphalt vehicle roads. "
+            "Prefer coverage of the road through the central 75% of the image, excluding gravel, fields, "
+            "cycle paths and other off-road areas. Choose 0 if none is acceptable. Do not draw a boundary. "
+            "Also rate the predominant painted road markings in the central 75%: good for clear paint, "
+            "faded for faint or worn paint, absent for clearly visible pavement without paint, or "
+            "unassessable when road or paint cannot be judged."
         )
         output_schema = {
-            "type": "object", "additionalProperties": False, "required": ["segments", "markings"],
+            "type": "object", "additionalProperties": False, "required": ["choice", "markings"],
             "properties": {
+                "choice": {"type": "integer", "enum": list(range(count + 1))},
                 "markings": {"type": "string", "enum": list(self.marking_conditions)},
-                "segments": {"type": "array", "items": {
-                    "type": "object", "additionalProperties": False,
-                    "required": ["polygon", "confidence"],
-                    "properties": {"polygon": {"type": "array", "items": {
-                        "type": "array", "items": {"type": "number"}}},
-                        "confidence": {"type": "number"}},
-                }},
             },
         }
         body = json.dumps({
@@ -237,9 +293,9 @@ class OpenAIVisionRoad:
                 {"type": "input_text", "text": prompt},
                 {"type": "input_image", "image_url": f"data:image/jpeg;base64,{encoded}", "detail": "high"},
             ]}],
-            "text": {"format": {"type": "json_schema", "name": "road_instances",
+            "text": {"format": {"type": "json_schema", "name": "road_mask_review",
                                   "strict": True, "schema": output_schema}},
-            "max_output_tokens": 5000,
+            "max_output_tokens": 1024,
         }).encode()
         request = Request("https://api.openai.com/v1/responses", data=body, headers={
             "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, method="POST")
@@ -257,12 +313,7 @@ class OpenAIVisionRoad:
         if payload.get("status") != "completed" or not text:
             raise RuntimeError("OpenAI Vision returned incomplete segmentation output")
         data = json.loads(text)
-        if data["markings"] not in self.marking_conditions:
-            raise ValueError("Invalid road marking condition")
-        for item in data["segments"]:
-            polygon = item["polygon"]
-            if (len(polygon) < 3 or not 0 < item["confidence"] <= 1
-                    or any(len(point) != 2 or not (0 <= point[0] < width and 0 <= point[1] < height)
-                           for point in polygon)):
-                raise ValueError("Invalid asphalt polygon")
-        return data
+        choice, markings = data["choice"], data["markings"]
+        if type(choice) is not int or not 0 <= choice <= count or markings not in self.marking_conditions:
+            raise ValueError("Invalid road-mask review")
+        return choice, markings

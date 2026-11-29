@@ -21,7 +21,7 @@ Run every command below from the **repository root**.
 
 - Linux with a CUDA 12+ driver (the Pixi environments require it)
 - [Pixi](https://pixi.sh)
-- a Hugging Face account with access to the [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) dataset
+- a Hugging Face account with access to the [`robotics-action-group/bunte-geotiff`](https://huggingface.co/datasets/robotics-action-group/bunte-geotiff) dataset
 - model weights in `data/detection/weights/` (see [Detection methods](#detection-methods))
 
 **With the helper script:**
@@ -36,7 +36,7 @@ dashboard-detection/scripts/dashboard.sh                    # later runs
 ```bash
 pixi install -e detect
 pixi run hf auth login
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
+pixi run hf download robotics-action-group/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 pixi run dashboard-detection
 ```
 
