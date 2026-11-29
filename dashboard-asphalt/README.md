@@ -112,7 +112,7 @@ You select the section with "cuts", lines drawn across the road.
 
 The edges of the road mask close the sides of the region. The map cannot be moved while cuts exist; **Clear region** releases it.
 
-The selected method then segments both surveys using the current minimum score. The hybrid method restores asphalt where detected vehicles sit inside enclosed gaps in the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
+The selected method then segments both surveys using the current minimum score. The hybrid method fills enclosed vehicle-sized gaps and restores detected vehicle pixels enclosed by the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
 
 - road area in each survey,
 - newly detected road and road no longer detected,

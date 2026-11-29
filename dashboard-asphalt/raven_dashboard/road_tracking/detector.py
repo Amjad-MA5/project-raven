@@ -212,15 +212,27 @@ class OpenAIVisionRoad:
 
     @staticmethod
     def _paint_vehicle_holes(result: RoadSegmentation) -> RoadSegmentation:
-        """Restore detected vehicle pixels enclosed by the selected asphalt mask."""
-        vehicles = result.occlusions
-        if vehicles is None or not vehicles.any():
-            return result
-
+        """Restore vehicle-sized gaps that are fully enclosed by the asphalt mask."""
         from scipy import ndimage as ndi
 
-        road = (result.confidence > 0) & ~vehicles
-        fill = vehicles & ndi.binary_fill_holes(road)
+        vehicles = result.occlusions
+        road = result.confidence > 0
+        if vehicles is not None:
+            road &= ~vehicles
+        holes = ndi.binary_fill_holes(road) & ~road
+        if not holes.any():
+            return result
+
+        labels, count = ndi.label(holes)
+        sizes = np.bincount(labels.ravel())
+        small = np.zeros(count + 1, dtype=bool)
+        for label, (rows, cols) in enumerate(ndi.find_objects(labels), 1):
+            height, width = rows.stop - rows.start, cols.stop - cols.start
+            # At the K158 analysis scale this allows gaps up to 30 m² and 10 m long.
+            small[label] = sizes[label] <= 3000 and max(height, width) <= 100
+        fill = small[labels]
+        if vehicles is not None:
+            fill |= holes & vehicles
         if not fill.any():
             return result
 
@@ -228,8 +240,8 @@ class OpenAIVisionRoad:
         rows, cols = nearest[:, fill]
         result.confidence[fill] = result.confidence[rows, cols]
         result.instances[fill] = result.instances[rows, cols]
-        # Both the map and area calculation retain restored pixels.
-        result.occlusions = vehicles & ~fill
+        if vehicles is not None:
+            result.occlusions = vehicles & ~fill
         return result
 
     def _review(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
