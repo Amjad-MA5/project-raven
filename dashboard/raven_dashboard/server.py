@@ -152,8 +152,9 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                 comparison=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None."""
     facts = source_info(source, tiles, design, comparison)
-    facts["segmenters"] = [{"id": key, "name": "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini"}
-                           for key in analyzer.segmenters]
+    facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
+        "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
+        for key, seg in analyzer.segmenters.items()]
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
@@ -193,6 +194,14 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
+                if url.path in ("/api/tracks", "/api/tracks.geojson"):
+                    model = requested_model(url.query)
+                    if model not in analyzer.segmenters:
+                        raise BadRequest(f"unknown segmenter: {model}")
+                    body = analyzer.geojson(model) if url.path.endswith("geojson") else {
+                        "segmenter": model, "summary": analyzer.tracker(model).summary(),
+                        "tracks": analyzer.tracks(model)}
+                    return self._send(200, json.dumps(body).encode(), "application/json")
                 if url.path == "/api/segment":
                     view, level = parse_segment(url.query)
                     result = analyzer.request(view, level, requested_model(url.query))

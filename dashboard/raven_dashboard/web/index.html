@@ -171,7 +171,7 @@ const masks = new Map();                 // id -> {id, level, core, grey, labels
 const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 const minScore = () => Math.round(+$('#score').value * 100);
 async function fetchMask(m) {
-  const entry = { ...m, grey: null, labels: null, canvas: null, score: -1 };
+  const entry = { ...m, grey: null, labels: null, canvas: null, score: -1, tracks: m.tracks || {}, trackKey: JSON.stringify(m.tracks || {}) };
   masks.set(m.id, entry);
   try {
     const root = m.segmenter || result.segmenter || activeSegmenter;
@@ -198,7 +198,11 @@ function loadMasks() {
   for (const m of result.masks) {
     const entry = masks.get(m.id);
     if (!entry) fetchMask(m);
-    else { masks.delete(m.id); masks.set(m.id, entry); }            // most recently used last
+    else {
+      masks.delete(m.id); masks.set(m.id, entry);                    // most recently used last
+      const key = JSON.stringify(m.tracks || {});
+      if (entry.trackKey !== key) { entry.tracks = m.tracks || {}; entry.trackKey = key; entry.score = -1; }   // a road joined another across a chip edge
+    }
   }
   for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
 }
@@ -211,7 +215,7 @@ function paint(entry) {                  // colour each preserved model instance
     if (!id || grey[i] < threshold) continue;
     const rim = (x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
                 (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold);
-    const hue = (id * 137.508) % 360, p = 4 * i;
+    const hue = (((entry.tracks[id] ?? id) * 137.508) % 360), p = 4 * i;   // one colour per road track, shared across chips
     // Convert HSL to RGB without allocating a CSS colour parser for every pixel.
     const chroma = (rim ? 0.72 : 0.55), sectorX = chroma * (1 - Math.abs((hue / 60) % 2 - 1)), m = 0.5 - chroma / 2;
     const rgb = hue < 60 ? [chroma, sectorX, 0] : hue < 120 ? [sectorX, chroma, 0] : hue < 180 ? [0, chroma, sectorX] :
@@ -368,7 +372,8 @@ function status() {
   if (!result.chips.length) return banner('No image data here');
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
   const done = result.chips.filter(c => c.state === 'done').length;
-  banner(result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`);
+  const found = result.summary?.count ? ` · ${result.summary.count} road instances, ${result.summary.length_m} m of centre line so far` : '';
+  banner((result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`) + found);
 }
 let hashTimer = null;
 function showCoords(x, y) {

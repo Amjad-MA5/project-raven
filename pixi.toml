@@ -32,6 +32,7 @@ playwright-python = ">=1.50"  # headless Chromium checks (the Python bindings)
 pillow = ">=11"
 pdal = ">=2.10.2,<3"            # PDAL: filters, COPC, independent oracle in the tests
 python-pdal = ">=3.5"           # PDAL from Python (batches go through pipelines in memory)
+scikit-image = ">=0.26.0,<0.27"
 
 # PyTorch for the data example and SAM 3 live outside the base environment (CUDA 12.x build for the T4).
 [feature.torch.dependencies]
