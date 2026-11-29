@@ -16,9 +16,9 @@ from rasterio.enums import ColorInterp
 from rasterio.features import rasterize
 from tif_loader import TifSource
 
-from raven_dashboard import grid
-from raven_dashboard.analyzer import Analyzer
-from raven_dashboard.grid import CORE, Chip, Coverage
+from raven_dashboard.road_tracking import grid
+from raven_dashboard.road_tracking.analyzer import Analyzer
+from raven_dashboard.road_tracking.grid import CORE, Chip, Coverage
 from raven_dashboard.roadgraph import RoadGraph, build, multiscale, planned
 from raven_dashboard.roadgraph.assign import assign_labels, quantify
 from raven_dashboard.roadgraph.clean import clean_mask, road_mask
@@ -28,7 +28,7 @@ from raven_dashboard.roadgraph.raster import Frame, Validity, read_tif, write_ti
 from raven_dashboard.roadgraph.stretches import split_graph
 from raven_dashboard.roadgraph.trace import TraceConfig, trace
 from raven_dashboard.server import Tiles, make_server
-from raven_dashboard.tracker import RoadTracker
+from raven_dashboard.road_tracking.tracker import RoadTracker
 from test_tracking import arc, road
 
 MPP = 0.1                                       # metres per mask pixel
@@ -274,7 +274,7 @@ def test_two_builds_are_identical(built, tmp_path):
 def test_the_graph_reports_tracks_with_the_tracker_keys(built):
     roads = RoadGraph.load(built[1])
     tracker = RoadTracker(CORE, RES)
-    from raven_dashboard.turns import split_at_turns
+    from raven_dashboard.road_tracking.turns import split_at_turns
     mask = road([[(50, 380), (700, 380)]])
     tracker.ingest(Chip(4, 0, 0), split_at_turns(mask, mask * 90, MPP))
     assert set(tracker.tracks()[0]) <= set(roads.tracks()[0])

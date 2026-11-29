@@ -38,8 +38,8 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import grid
-from .detector import PROMPT
+from .road_tracking import grid
+from .road_tracking.detector import PROMPT
 
 PAGE = Path(__file__).with_name("web") / "index.html"
 TILE = 256

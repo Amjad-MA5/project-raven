@@ -19,7 +19,7 @@ import numpy as np
 from scipy import ndimage as ndi
 from skimage.morphology import skeletonize
 
-from .roadgraph.skeleton import analyse, arc_length as _arc
+from ..roadgraph.skeleton import analyse, arc_length as _arc
 
 MAX_LABELS = 255                         # labels are stored as uint8 PNGs
 

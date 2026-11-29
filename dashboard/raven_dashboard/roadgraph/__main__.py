@@ -8,7 +8,7 @@ import argparse
 import sys
 import traceback
 
-from ..turns import TurnConfig
+from ..road_tracking.turns import TurnConfig
 from .trace import TraceConfig
 
 

@@ -17,9 +17,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from tif_loader import TifSource
 
-from .. import grid
-from ..analyzer import Analyzer
-from ..detector import Sam3Road
+from ..road_tracking import grid
+from ..road_tracking.analyzer import Analyzer
+from ..road_tracking.detector import Sam3Road
 from .roads import RoadGraph
 
 EDGE = 2000                  # longest side of a figure
@@ -129,7 +129,7 @@ def per_chip(source, coverage, window, level: int = 4):
 def compare(source, roads: RoadGraph, window, out_dir: Path) -> dict:
     import io
 
-    from ..grid import Coverage
+    from ..road_tracking.grid import Coverage
     started = time.monotonic()
     analyzer, chips = per_chip(source, Coverage.from_source(source), window)
     seconds = time.monotonic() - started

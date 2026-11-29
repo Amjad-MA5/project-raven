@@ -20,9 +20,9 @@ from pathlib import Path
 import numpy as np
 import rasterio
 
-from .. import grid
-from ..analyzer import MIN_VALID, SCORE_FLOOR, read_chip
-from ..detector import RoadSegmentation
+from ..road_tracking import grid
+from ..road_tracking.analyzer import MIN_VALID, SCORE_FLOOR, read_chip
+from ..road_tracking.detector import RoadSegmentation
 from .raster import Frame, write_tif
 
 OFFSETS = ((0.0, 0.0), (0.5, 0.5))

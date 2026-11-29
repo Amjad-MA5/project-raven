@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from raven_dashboard.grid import CHIP, CORE, Chip, Coverage
+from raven_dashboard.road_tracking.grid import CHIP, CORE, Chip, Coverage
 
 
 @dataclass

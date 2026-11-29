@@ -21,8 +21,8 @@ from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from skimage.morphology import skeletonize
 
-from .. import grid
-from ..analyzer import SCORE_FLOOR, read_chip
+from ..road_tracking import grid
+from ..road_tracking.analyzer import SCORE_FLOOR, read_chip
 from .clean import EIGHT, _close
 from .graph import map_key
 from .mosaic import segment_confidence

@@ -13,11 +13,11 @@ from affine import Affine
 from rasterio.enums import ColorInterp
 from tif_loader import TifSource
 
-from raven_dashboard.analyzer import Analyzer
-from raven_dashboard.grid import CORE, Chip, Coverage
-from raven_dashboard.harness import PolygonRoadModel, RoadModel, check_model, rasterize_polygons
-from raven_dashboard.tracker import RoadTracker
-from raven_dashboard.turns import split_at_turns
+from raven_dashboard.road_tracking.analyzer import Analyzer
+from raven_dashboard.road_tracking.grid import CORE, Chip, Coverage
+from raven_dashboard.road_tracking.harness import PolygonRoadModel, RoadModel, check_model, rasterize_polygons
+from raven_dashboard.road_tracking.tracker import RoadTracker
+from raven_dashboard.road_tracking.turns import split_at_turns
 
 MPP = 0.1                      # 10 cm per model pixel (detail level 4)
 

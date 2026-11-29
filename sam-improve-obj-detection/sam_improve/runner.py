@@ -112,7 +112,7 @@ class Sam3ObjectDetector:
         self._torch = torch
         self._model = self._model.to(self.device).eval()
         try:
-            from raven_dashboard.detector import use_flash_attention
+            from raven_dashboard.road_tracking.detector import use_flash_attention
             use_flash_attention(self._model, self.device)
         except (ImportError, AttributeError, RuntimeError):
             pass

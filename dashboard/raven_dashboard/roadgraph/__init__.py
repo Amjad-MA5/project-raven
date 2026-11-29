@@ -1,7 +1,7 @@
 """One corridor-wide road graph: batch build from an orthophoto, loaded by the dashboard.
 
 ``build(...)`` runs the offline pipeline and ``RoadGraph.load(folder)`` reads its output.
-Both are imported on first use: :mod:`raven_dashboard.turns` shares ``roadgraph.skeleton``,
+Both are imported on first use: :mod:`raven_dashboard.road_tracking.turns` shares ``roadgraph.skeleton``,
 so importing this package must not import the pipeline.
 """
 from __future__ import annotations

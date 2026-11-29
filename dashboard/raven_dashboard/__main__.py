@@ -8,10 +8,10 @@ from pathlib import Path
 import rasterio
 from tif_loader import TifSource
 
-from .analyzer import Analyzer
+from .road_tracking.analyzer import Analyzer
 from .design import load_lines
-from .detector import OpenAIVisionRoad, Sam3Road
-from .grid import Coverage
+from .road_tracking.detector import OpenAIVisionRoad, Sam3Road
+from .road_tracking.grid import Coverage
 from .server import Tiles, make_server
 
 DEFAULT_PORT = 8097

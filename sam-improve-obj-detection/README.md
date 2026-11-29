@@ -108,7 +108,7 @@ sam-improve-obj-detection/
   configs/            class registry, experiment grids (YAML is fine inside the repo)
   sam_improve/
     labels.py         read annotation-tool JSON -> boxes in raster px and world coordinates
-    tiling.py         manifest, splits, chip extraction (uses raven_dashboard.grid.Chip and tif_loader)
+    tiling.py         manifest, splits, chip extraction (uses raven_dashboard.road_tracking.grid.Chip and tif_loader)
     runner.py         SAM 3 with text / boxes / both; raw-output cache
     exemplars.py      exemplar selection and simulated interaction (Phase 1)
     eval/             matching, metrics, count/length errors, bootstrap, plots

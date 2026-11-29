@@ -12,11 +12,11 @@ import numpy as np
 from scipy.spatial import cKDTree
 from tif_loader import TifSource
 
-from ..analyzer import SCORE_FLOOR
+from ..road_tracking.analyzer import SCORE_FLOOR
 from ..design import load_triangles
-from ..detector import GRAPH_PROMPT, Sam3Road
-from ..grid import LEVELS, Coverage
-from ..turns import TurnConfig
+from ..road_tracking.detector import GRAPH_PROMPT, Sam3Road
+from ..road_tracking.grid import LEVELS, Coverage
+from ..road_tracking.turns import TurnConfig
 from . import multiscale, planned
 from .assign import assign_labels, outlines, quantify
 from .clean import clean_mask, drop_small_components

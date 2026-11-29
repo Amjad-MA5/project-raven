@@ -36,7 +36,7 @@ The evaluation needs **exhaustively labelled regions**: inside a region every in
 
 ## 4. Tiling and splits (WP1)
 
-- The manifest lists every analysis chip: `chip_id`, `level`, `i`, `j`, raster window, world bounds, `split`, `n_gt`, `valid_fraction`. Build it with `raven_dashboard.grid.Chip` and `Coverage` so the geometry equals the dashboard's (1008 px chip, 126 px margin, 756 px core).
+- The manifest lists every analysis chip: `chip_id`, `level`, `i`, `j`, raster window, world bounds, `split`, `n_gt`, `valid_fraction`. Build it with `raven_dashboard.road_tracking.grid.Chip` and `Coverage` so the geometry equals the dashboard's (1008 px chip, 126 px margin, 756 px core).
 - Chip levels to support: 1, 2, 4 (raster px per model px). The shipped `LEVELS` start at 2; passing `level=1` to `Chip` is the only change needed **(read; check by test)**.
 - A chip belongs to a split if its **core** lies inside a region of that split. Margins may overlap neighbouring areas (context only); predictions whose centre falls outside the core are dropped, as the dashboard does.
 - Splits are by region, never by chip, never random over the whole corridor (neighbouring chips share objects and context).

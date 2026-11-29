@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 from skimage.measure import approximate_polygon
 
-from ..turns import TurnConfig, cut_path
+from ..road_tracking.turns import TurnConfig, cut_path
 from .graph import Edge, Graph, Node, map_key, measure, orient
 from .skeleton import arc_length
 

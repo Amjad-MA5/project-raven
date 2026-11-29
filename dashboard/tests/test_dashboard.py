@@ -14,10 +14,10 @@ from PIL import Image
 from rasterio.enums import ColorInterp
 from tif_loader import TifSource
 
-from raven_dashboard import grid
-from raven_dashboard.analyzer import Analyzer
+from raven_dashboard.road_tracking import grid
+from raven_dashboard.road_tracking.analyzer import Analyzer
 from raven_dashboard.design import load_lines
-from raven_dashboard.grid import CHIP, CORE, MARGIN, Chip, Coverage
+from raven_dashboard.road_tracking.grid import CHIP, CORE, MARGIN, Chip, Coverage
 from raven_dashboard.server import BadRequest, Tiles, make_server, parse_segment
 
 WIDTH, HEIGHT, RES = 3000, 2000, 0.025

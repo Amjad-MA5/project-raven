@@ -13,7 +13,7 @@ import rasterio
 from PIL import Image
 from rasterio.windows import Window
 
-from .. import grid
+from ..road_tracking import grid
 from .graph import Node
 from .raster import Frame
 from .stretches import Stretch
