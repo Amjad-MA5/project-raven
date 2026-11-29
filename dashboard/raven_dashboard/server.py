@@ -7,6 +7,8 @@
                              queue this view for road segmentation and list its masks (raster pixel coordinates)
   /mask/<level>/<i>/<j>.png  road mask of one chip's core, grey value = score in percent
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
+  /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
+                             earlier survey or visual RGB difference, aligned to the latest raster
   /overview.jpg              the whole raster, small
 
 The data may not leave the machine: the server binds to 127.0.0.1 and refuses
@@ -38,6 +40,7 @@ BACKGROUND = (18, 22, 27)
 OVERVIEW_SIDE = 360
 MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
+COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MASK_PATH = re.compile(r"^/mask/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
@@ -124,17 +127,20 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     return view, None if raw_level == "auto" else int(raw_level)
 
 
-def source_info(source, tiles, design=None) -> dict:
+def source_info(source, tiles, design=None, comparison=None) -> dict:
     return {"design": None if design is None else {"name": design["name"]},
+            "comparison": None if comparison is None else {
+                "earlier": comparison.earlier.path.name, "latest": source.path.name},
             "name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
             "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
             "prompt": PROMPT}
 
 
-def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None) -> ThreadingHTTPServer:
+def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
+                comparison=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None."""
-    info = json.dumps(source_info(source, tiles, design)).encode()
+    info = json.dumps(source_info(source, tiles, design, comparison)).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
 
@@ -182,6 +188,12 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     body = analyzer.mask(grid.Chip(level, i, j))
                     if body is not None:
                         return self._send(200, body, "image/png")
+                match = COMPARE_PATH.fullmatch(url.path)
+                if comparison and match:
+                    mode, z, x, y = match.groups()
+                    body = comparison.get(mode, int(z), int(x), int(y))
+                    if body is not None:
+                        return self._send(200, body, "image/jpeg")
                 match = TILE_PATH.match(url.path)
                 if match:
                     body = tiles.get(*map(int, match.groups()))
