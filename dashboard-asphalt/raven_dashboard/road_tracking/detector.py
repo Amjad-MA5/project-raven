@@ -11,6 +11,8 @@ import fcntl
 import hashlib
 import json
 import os
+import re
+import shlex
 import threading
 from io import BytesIO
 from pathlib import Path
@@ -142,15 +144,35 @@ class OpenAIVisionRoad:
     image_handling = "remote"
     osm_area = True
     marking_conditions = ("good", "faded", "absent", "unassessable")
+    project_root = Path(__file__).resolve().parents[3]
 
     def __init__(self, model_id: str = OPENAI_MODEL_ID, api_key: str | None = None,
                  cache_dir: Path | None = None):
         self.model_id = model_id
         self.api_key = api_key
-        self.cache_dir = cache_dir or Path(__file__).resolve().parents[3] / "data/asphalt-vision"
+        self.cache_dir = cache_dir or self.project_root / "data/asphalt-vision"
+
+    def _api_key(self) -> str | None:
+        key = self.api_key or os.environ.get("OPENAI_API_KEY")
+        if key:
+            return key
+        try:
+            with (self.project_root / ".env").open(encoding="utf-8-sig") as env_file:
+                for line in env_file:
+                    match = re.fullmatch(r"\s*(?:export\s+)?OPENAI_API_KEY\s*=([^\n]*)", line.rstrip("\n"))
+                    if match:
+                        try:
+                            values = shlex.split(match[1], comments=True)
+                        except ValueError:
+                            continue
+                        if len(values) == 1 and values[0]:
+                            return values[0]
+        except FileNotFoundError:
+            pass
+        return None
 
     def load(self) -> str:
-        if not (self.api_key or os.environ.get("OPENAI_API_KEY")):
+        if not self._api_key():
             return "OpenAI Vision cache available · set OPENAI_API_KEY to analyze new tiles"
         return f"OpenAI Vision ({self.model_id}) · sends uncached analysis chips to OpenAI"
 
@@ -177,9 +199,9 @@ class OpenAIVisionRoad:
         return result
 
     def _request(self, jpeg: bytes, shape: tuple[int, int]) -> dict:
-        api_key = self.api_key or os.environ.get("OPENAI_API_KEY")
+        api_key = self._api_key()
         if not api_key:
-            raise RuntimeError("An uncached OpenAI Vision chip needs OPENAI_API_KEY in the server environment")
+            raise RuntimeError("An uncached OpenAI Vision chip needs OPENAI_API_KEY in the server environment or repository .env")
         encoded = base64.b64encode(jpeg).decode("ascii")
         height, width = shape
         prompt = (

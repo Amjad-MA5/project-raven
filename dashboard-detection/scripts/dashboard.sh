@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Set up and start the K158 road-marking dashboard in one go (safe to re-run: every step is skipped when already done).
+# Set up and start the K158 detection dashboard in one go (safe to re-run: every step is skipped when already done).
 #   dashboard-detection/scripts/dashboard.sh --download-data   download the entire dataset (about 19 GB), start on port 8097
 #   dashboard-detection/scripts/dashboard.sh --port 8098       use existing data and start on port 8098
 #   SKIP_START=1 dashboard-detection/scripts/dashboard.sh --download-data    install and fetch data without starting
-# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff and facebook/sam3.
-# Detections also need the model weights data/detection/weights/best.pt (see ../TRAINING.md); without them the
+# Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff.
+# Detections also need model weights in data/detection/weights/<method id>.pt (see ../README.md); without them the
 # dashboard starts and says that they are missing.
 set -euo pipefail
 
@@ -30,7 +30,7 @@ FILES=(
   "roadgraph/k158_261105/road_mask.tif"
 )
 BUILT_ROI="data/roadgraph/k158-261105/road_mask.tif"      # a road map built here replaces the downloaded one
-WEIGHTS="data/detection/weights/best.pt"
+WEIGHTS="data/detection/weights"                           # one <method id>.pt per method
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -49,7 +49,7 @@ pixi install -e detect
 # 3. Hugging Face login
 step "checking the Hugging Face login"
 if ! pixi run hf auth whoami >/dev/null 2>&1; then
-  echo "not logged in; paste a token with access to $REPO and facebook/sam3"
+  echo "not logged in; paste a token with access to $REPO"
   pixi run hf auth login
 fi
 pixi run hf auth whoami | head -1
@@ -73,7 +73,7 @@ elif [[ "${SKIP_START:-0}" != "1" ]]; then
 else
   echo "data download skipped; pass --download-data to fetch the dataset"
 fi
-[[ -f "$WEIGHTS" ]] || echo "note: no model weights at $WEIGHTS (or pass --marks-weights); see dashboard-detection/TRAINING.md"
+compgen -G "$WEIGHTS/*.pt" >/dev/null || echo "note: no model weights in $WEIGHTS/ (or pass --weights ID=FILE); see dashboard-detection/README.md"
 
 # 5. start
 if [[ "${SKIP_START:-0}" == "1" ]]; then

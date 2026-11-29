@@ -137,7 +137,7 @@ data/roadgraph/k158-261105/road_mask.tif
 | Method | Runs | Output | Setup |
 |---|---|---|---|
 | **SAM 3 with OSM guide** (default) | locally; imagery stays on this machine | pixel mask | Hugging Face access to `facebook/sam3` |
-| **OpenAI Vision · GPT-5.4 mini** | remotely; **image pieces are sent to OpenAI** | approximate asphalt boundaries and tile-level marking condition | set `OPENAI_API_KEY` for uncached chips |
+| **OpenAI Vision · GPT-5.4 mini** | remotely; **image pieces are sent to OpenAI** | approximate asphalt boundaries and tile-level marking condition | set `OPENAI_API_KEY` in the environment or repository `.env` for uncached chips |
 
 Select **OpenAI Vision** from **Method**, then hover over the asphalt mask to see the predominant marking condition for that tile: **good**, **faded**, **absent**, or **unassessable**. One request returns both the boundary and the marking condition. The boundary is rasterized for the map and area calculation.
 

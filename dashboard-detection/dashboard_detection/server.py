@@ -1,29 +1,19 @@
 """Loopback-only HTTP server of the dashboard.
 
   /                          the page (web/index.html)
-  /api/info                  raster facts and the analysis grid
+  /api/info                  raster facts and the registered detection methods
   /api/design                the design surface's lines (raster pixel coordinates)
-  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai|graph
-                             queue this view for road-instance segmentation
-  /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
-  /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
-  /instances/<model>/<level>/<i>/<j>.png instance labels for one chip's core
+  /api/detections?view=x0,y0,x1,y1&date=latest|earlier&score=0.6&model=<registered-id>
+                             boxes and counts of one survey; the method starts running, this view first
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
-  /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
+  /compare/{earlier,difference}/<z>/<x>/<y>.jpg
                              earlier survey or visual RGB difference, aligned to the latest raster
   /overview.jpg              the whole raster, small
-  /api/marks?date=latest|earlier&view=x0,y0,x1,y1[&score=0.6]
-                             road-marking boxes and counts of one survey (marks.py, always running in the
-                             background); view and boxes in pixels of the latest raster
 
-The server binds to 127.0.0.1 and refuses requests whose Host header is not a
-loopback name (any port, so a forwarded port works). Tiles and masks live in
-memory only. If OpenAI Vision is selected, analyzed image chips are sent to the
-OpenAI API; SAM 3 runs locally.
-
-With a precomputed road graph (``--roads``) the model "graph" answers from it: its
-instance PNGs hold stretch ids as red + 256 * green, and it is the default model.
-Nothing is written to disk in either mode.
+Views and boxes are in pixels of the latest raster. The server binds to 127.0.0.1 and refuses requests whose
+Host header is not a loopback name (any port, so a forwarded port works). Tiles and boxes live in memory only.
+Method metadata in ``/api/info`` describes each method and whether its image tiles leave the machine.
+Nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -39,12 +29,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
+from affine import Affine
 from PIL import Image
 
-from affine import Affine
-
-from .road_tracking import grid
-from .road_tracking.detector import PROMPT
+from .object_detection.harness import input_spec
 
 PAGE = Path(__file__).with_name("web") / "index.html"
 TILE = 256
@@ -53,8 +41,6 @@ OVERVIEW_SIDE = 360
 MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
-MASK_PATH = re.compile(r"^/mask/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
-INSTANCE_PATH = re.compile(r"^/instances/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
 
@@ -120,36 +106,13 @@ class Tiles:
         return _jpeg(_compose(self.source.pixel_window(0, 0, self.source.height, self.source.width, out_shape=shape)))
 
 
-def parse_segment(query: str) -> tuple[tuple, int | None]:
+def parse_detections(query: str, default_model: str) -> tuple[str, str, tuple, float]:
+    """``(method, date, view in raster pixels, minimum score)`` of a /api/detections request."""
     try:
         params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     except ValueError:
         raise BadRequest("too many parameters") from None
-    extra = set(params) - {"view", "level", "model"}
-    if extra:
-        raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
-    try:
-        view = tuple(float(v) for v in params["view"][0].split(","))
-    except (KeyError, ValueError):
-        raise BadRequest("view=x0,y0,x1,y1 (raster pixels) is required") from None
-    if len(view) != 4 or not all(map(math.isfinite, view)) or view[0] >= view[2] or view[1] >= view[3]:
-        raise BadRequest("view must be four finite numbers with x0 < x1 and y0 < y1")
-    raw_level = params.get("level", ["auto"])[0]
-    if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
-        raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
-    model = params.get("model", ["sam3"])[0]
-    if model not in {"sam3", "openai", "graph"}:
-        raise BadRequest("model must be sam3, openai or graph")
-    return view, None if raw_level == "auto" else int(raw_level)
-
-
-def parse_marks(query: str) -> tuple[str, tuple, float]:
-    """``(date, view in raster pixels, minimum score)`` of a /api/marks request."""
-    try:
-        params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
-    except ValueError:
-        raise BadRequest("too many parameters") from None
-    extra = set(params) - {"date", "view", "score"}
+    extra = set(params) - {"model", "date", "view", "score"}
     if extra:
         raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
     date = params.get("date", ["latest"])[0]
@@ -164,23 +127,18 @@ def parse_marks(query: str) -> tuple[str, tuple, float]:
         raise BadRequest("view must be four finite numbers with x0 < x1 and y0 < y1")
     if not 0 <= score <= 1:
         raise BadRequest("score must be between 0 and 1")
-    return date, view, score
+    return params.get("model", [default_model])[0], date, view, score
 
 
-def marks_in_pixels(result: dict, transform: Affine) -> dict:
+def boxes_in_pixels(result: dict, transform: Affine) -> dict:
     """Replace each box's world bounds with ``x0, y0, x1, y1`` in pixels of the raster with ``transform``."""
     inverse = ~transform
     boxes = []
     for b in result["boxes"]:
-        (xa, ya), (xb, yb) = inverse * (b["left"], b["top"]), inverse * (b["right"], b["bottom"])
+        (xa, ya), (xb, yb) = inverse @ (b["left"], b["top"]), inverse @ (b["right"], b["bottom"])
         boxes.append({"cls": b["cls"], "score": b["score"], "x0": round(min(xa, xb), 1),
                       "y0": round(min(ya, yb), 1), "x1": round(max(xa, xb), 1), "y1": round(max(ya, yb), 1)})
     return {**result, "boxes": boxes}
-
-
-def requested_model(query: str, default: str = "sam3") -> str:
-    params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
-    return params.get("model", [default])[0]
 
 
 def source_info(source, tiles, design=None, comparison=None) -> dict:
@@ -189,38 +147,29 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
                 "earlier": comparison.earlier.path.name, "latest": source.path.name},
             "name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
-            "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
-            "prompt": PROMPT}
+            "tile": TILE, "max_level": tiles.max_level}
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None, marks=None) -> ThreadingHTTPServer:
-    """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
+                comparison=None) -> ThreadingHTTPServer:
+    """``analyzer`` is an ``object_detection.analyzer.Analyzer`` whose "latest" survey is ``source``.
 
-    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``marks`` is a started
-    ``marks.MarkingDetector`` with the surveys ``latest`` and optionally ``earlier``, or None.
+    ``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
     """
     facts = source_info(source, tiles, design, comparison)
-    raster = Affine(*source.info["transform"][:6])
-    facts["marks"] = None if marks is None else {
-        "surveys": {key: scan.label for key, scan in marks.scans.items()}}
-    facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
-        "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
-        for key, seg in analyzer.segmenters.items()]
-    default_model = "sam3"
-    if roads is not None:
-        if (roads.source["width"], roads.source["height"]) != (source.width, source.height) or \
-                not np.allclose(roads.source["transform"], source.info["transform"][:6]):
-            raise ValueError(f"the road graph was built for {roads.source['name']}, which does not match "
-                             f"{source.path.name}")
-        if roads.osm is not None:
-            facts["segmenters"].append({"id": "graph", "name": "OSM reference graph"})
-        else:
-            default_model = "graph"
-            facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
-        facts["graph"] = roads.summary()
+    facts["detectors"] = [{
+        "id": key,
+        "name": getattr(model, "display_name", None) or key,
+        "description": getattr(model, "description", "Object detection method."),
+        "image_handling": getattr(model, "image_handling", "unspecified"),
+        "gsd_m": input_spec(model).gsd,
+    } for key, model in analyzer.detectors.items()]
+    facts["default_detector"] = analyzer.default_model
+    facts["score_floor"] = analyzer.floor
+    facts["surveys"] = {key: survey.label for key, survey in analyzer.surveys.items()}
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
+    raster = Affine(*source.info["transform"][:6])
     overview = tiles.overview()
 
     class Handler(BaseHTTPRequestHandler):
@@ -258,50 +207,16 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
-                if url.path in ("/api/tracks", "/api/tracks.geojson"):
-                    model = requested_model(url.query, default_model)
-                    if model == "graph" and roads is not None:
-                        body = roads.geojson() if url.path.endswith("geojson") else {
-                            "segmenter": model, "summary": roads.summary(), "tracks": roads.tracks()}
-                    elif model in analyzer.segmenters:
-                        body = analyzer.geojson(model) if url.path.endswith("geojson") else {
-                            "segmenter": model, "summary": analyzer.tracker(model).summary(),
-                            "tracks": analyzer.tracks(model)}
-                    else:
-                        raise BadRequest(f"unknown segmenter: {model}")
-                    return self._send(200, json.dumps(body).encode(), "application/json")
-                if url.path == "/api/marks":
-                    date, (x0, y0, x1, y1), score = parse_marks(url.query)
-                    if marks is None or date not in marks.scans:
-                        return self._error(404, f"no marking detection for the {date} survey")
-                    corners = [raster * p for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))]
+                if url.path == "/api/detections":
+                    model, date, (x0, y0, x1, y1), score = parse_detections(url.query, analyzer.default_model)
+                    if model not in analyzer.detectors:
+                        raise BadRequest(f"unknown detection method: {model}")
+                    if date not in analyzer.surveys:
+                        return self._error(404, f"there is no {date} survey")
+                    corners = [raster @ p for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))]
                     xs, ys = [c[0] for c in corners], [c[1] for c in corners]
-                    result = marks.request(date, (min(xs), min(ys), max(xs), max(ys)), score)
-                    return self._send(200, json.dumps(marks_in_pixels(result, raster)).encode(), "application/json")
-                if url.path == "/api/segment":
-                    view, level = parse_segment(url.query)
-                    model = requested_model(url.query, default_model)
-                    if model == "graph" and roads is not None:
-                        result = roads.request(view, tiles.coverage, level)
-                    elif model in analyzer.segmenters:
-                        result = analyzer.request(view, level, model)
-                    else:
-                        raise BadRequest(f"unknown segmenter: {model}")
-                    return self._send(200, json.dumps(result).encode(), "application/json")
-                for pattern, instances in ((MASK_PATH, False), (INSTANCE_PATH, True)):
-                    match = pattern.match(url.path)
-                    if not match:
-                        continue
-                    model, level, i, j = match.groups()
-                    chip = grid.Chip(int(level), int(i), int(j))
-                    body = None
-                    if model == "graph":
-                        if roads is not None and chip.level in grid.LEVELS:
-                            body = roads.labels_png(chip) if instances else roads.confidence_png(chip)
-                    else:
-                        body = analyzer.mask(chip, model or "sam3", instances=instances)
-                    if body is not None:
-                        return self._send(200, body, "image/png")
+                    result = analyzer.request((min(xs), min(ys), max(xs), max(ys)), date, score, model)
+                    return self._send(200, json.dumps(boxes_in_pixels(result, raster)).encode(), "application/json")
                 match = COMPARE_PATH.fullmatch(url.path)
                 if comparison and match:
                     mode, z, x, y = match.groups()

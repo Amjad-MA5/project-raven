@@ -8,6 +8,7 @@ Tools for working with large K158 GeoTIFF surveys: read raster windows and tiles
 |---|---|---|
 | `tif-loader/` | Read GeoTIFF metadata, coordinate windows, and pixel tiles without loading a full raster into memory. Includes a local browser viewer. | [tif-loader README](tif-loader/README.md) |
 | `dashboard-asphalt/` | Explore the K158 orthophotos, compare survey dates, and view model-generated road proposals. | [dashboard-asphalt README](dashboard-asphalt/README.md) |
+| `dashboard-detection/` | Detect objects on the road (currently arrows) with selectable models and compare survey dates. | [dashboard-detection README](dashboard-detection/README.md) |
 | `annotation-tool/` | Draw, edit, and label bounding boxes on a TIFF, with optional comparison against an earlier survey. | [annotation-tool README](annotation-tool/README.md) |
 
 ## Setup and imagery
@@ -82,6 +83,7 @@ Open <http://127.0.0.1:8098/>. Labels are saved as per-image JSON files in `anno
 
 - `tif-loader/` — TIFF reader, CLI, and raster viewer.
 - `dashboard-asphalt/` — imagery comparison and road-proposal dashboard.
+- `dashboard-detection/` — object-detection dashboard, detector package and labels.
 - `annotation-tool/` — browser-based box annotation and label storage.
 - `dashboard-asphalt/scripts/dashboard.sh` — dashboard setup and launch helper.
 - `data/` — local input imagery; ignored by Git.

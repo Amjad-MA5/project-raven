@@ -31,7 +31,7 @@ $P evaluate --data $D/datasets/arrows_s2 --weights $D/runs/s2_n/weights/best.pt 
             --out $D/eval/s2_n.json
 $P detect   --ortho $O --roi $R --weights $D/runs/s2_n/weights/best.pt --out $D/detections/s2_n --annotator-image $L
 
-cp $D/runs/s2_n/weights/best.pt $D/weights/best.pt              # the weights the dashboard loads
+cp $D/runs/s2_n/weights/best.pt $D/weights/arrows-v2.pt         # the weights the dashboard's method `arrows-v2` loads
 ```
 
 The scores below were measured with the road map of the original work (`raven segment`, not in this branch).
@@ -108,5 +108,5 @@ The 5 cm and 12.5 cm datasets use different split blocks, so their val/test area
 
 ## Tests
 
-`pixi run test-detection` runs on synthetic data. It checks the native-pixel round trip, overlap
-de-duplication, ROI blanking, that the YOLO, COCO and VOC exports agree, and the dashboard's detection panel.
+`pixi run test-detection` runs on synthetic data. For the detector it checks the native-pixel round trip, overlap
+de-duplication, ROI blanking, that the YOLO, COCO and VOC exports agree; it also covers the dashboard (see [README.md](README.md#for-developers)).

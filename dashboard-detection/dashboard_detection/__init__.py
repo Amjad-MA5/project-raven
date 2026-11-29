@@ -1,3 +1,2 @@
-"""Browser dashboard: compare GeoTIFFs and detect road instances with SAM 3 or OpenAI Vision."""
-
+"""Browser map of the K158 orthophotos with object detections from the selected model."""
 __version__ = "0.1.0"
