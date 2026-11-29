@@ -208,6 +208,23 @@ class SegFormerSDD:
 MODELS = {"segfly": SegFly, "segformer": SegFormerSDD}
 
 
+def model_dir(cfg) -> Path:
+    """surface_fusion.model_dir, relative to the repo root unless absolute (scripts/fetch_models.sh fills it)."""
+    p = Path(cfg["surface_fusion"]["model_dir"])
+    return p if p.is_absolute() else cfg.root / p
+
+
+def pick_device():
+    """CUDA, then Apple MPS, then CPU (CPU works but a full corridor run takes hours instead of minutes)."""
+    import torch
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return torch.device("mps")
+    log.warning("no GPU found: surface fusion runs on CPU and will be slow")
+    return torch.device("cpu")
+
+
 def load_models(names, root, device):
     names = ["segfly", "segformer"] if names == "ensemble" else [names] if isinstance(names, str) else list(names)
     return [MODELS[n](Path(root), device) for n in names]
@@ -342,8 +359,8 @@ def run(cfg, model_name=None, date=None, out_dir=None) -> Path:
     latest = S if date == cfg.dates[-1] else heights(cfg, grid, cfg.dates[-1], lm)[0]
     bridge = flags.bridge_mask(lm, grid, cfg, latest=latest)
     corridor = (np.isfinite(lm.ep) | np.isfinite(lm.okd)) & ~bridge
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    models = load_models(model_name, Path(sf["model_dir"]), device)
+    device = pick_device()
+    models = load_models(model_name, model_dir(cfg), device)
     frac, cover, mach, paved25 = material_corridor(cfg, grid, corridor, date, models, device)
     log.info("material done (%.0fs)", time.time() - t0)
 
@@ -438,7 +455,7 @@ def paved_mask(cfg, grid, date, run=None):
 PALETTE = {10: (30, 110, 255), 11: (110, 70, 160), 12: (255, 0, 0), 13: (255, 120, 0), 20: (200, 200, 200),
            21: (255, 60, 160), 22: (160, 160, 120), 23: (255, 0, 255), 30: (120, 70, 30), 31: (180, 120, 60),
            32: (255, 200, 0), 40: (255, 255, 0), 50: (120, 70, 30), 51: (180, 120, 60), 52: (40, 160, 40),
-           53: (150, 200, 100), 54: (90, 120, 60), 55: (255, 120, 120), 56: (255, 180, 120), 57: (90, 90, 140),
+           53: (150, 200, 100), 54: (90, 120, 60), 55: (150, 150, 150), 56: (255, 180, 120), 57: (90, 90, 140),
            60: (0, 200, 255), 70: (0, 0, 120), 80: (255, 255, 255), 81: (128, 128, 128)}
 
 

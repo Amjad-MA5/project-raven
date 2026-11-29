@@ -152,8 +152,9 @@ def main():
     a = ap.parse_args()
     cfg = load_config()
     a.out.mkdir(parents=True, exist_ok=True)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    root = Path(cfg["surface_fusion"]["model_dir"])
+    from raven.surface_fusion import model_dir, pick_device
+    device = pick_device()
+    root = model_dir(cfg)
     loaded = {n: load_models(n, root, device)[0] for n in ("segfly", "segformer")}
     t0 = time.time(); H = Heights(cfg); print(f"heights ready {time.time() - t0:.0f}s")
     results = []

@@ -104,10 +104,13 @@ backend:
 road_area:                              # V7: road area built from the dated orthophotos (raven/road_area.py), informational
   enabled: true                         #     needs `raven fuse --date D` for the end date; skipped otherwise
   piece_m: 10                           #     at / below design is decided per piece of this size (median height vs OKD)
+  unchanged_m: 0.05                     #     no-orthophoto start: existing road = inside the asphalt layer, height change below this
+  min_marking_pct: 0.5                  # V8: piece is marked (top course laid) when white markings cover this percent of the
+                                        #     road within 30 m (piece + one ring); controls: 3 % false (Jan NW), 99 % found (Nov NW)
 
 surface_fusion:                         # V4/V5: visible material x height vs EP/OKD, informational only (T2)
   model: segfly                         # V4: segfly | segformer | ensemble (choose by scripts/explore_surface_models.py)
-  model_dir: /root/external             # local clones: SegFly-Firefly/, dinov3/, segformer-sdd/ (not in git)
+  model_dir: external                   # repo-relative, git-ignored: SegFly-Firefly/, dinov3/ (+ segformer-sdd/) via scripts/fetch_models.sh
   gsd_m: 0.025                          # V4: inference resolution (best on the Nov test sections)
   context_m: 8.0                        # orthophoto read around each block; output only inside the corridor
   block_m: 64

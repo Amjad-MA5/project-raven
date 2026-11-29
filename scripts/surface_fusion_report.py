@@ -118,6 +118,32 @@ def table(rows, head):
     return f"<table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table>"
 
 
+ROAD_COL = {1: (30, 110, 255), 5: (0, 200, 120), 2: (150, 70, 200), 3: (230, 230, 230), 6: (70, 70, 70), 4: (255, 140, 0)}
+
+
+def road_panel(cfg, raster, date, b, px=PX):
+    """Orthophoto of ``date`` with the road-area classes (raven/road_area.py) of one interval."""
+    gsd = (b[2] - b[0]) / px
+    rgb, _ = read_rgb(orthophoto(cfg, date), b, gsd)
+    cls = window(raster, b, rgb.shape[:2], 255)
+    over = np.zeros(rgb.shape, np.uint8); m = np.zeros(cls.shape, bool)
+    for c, col in ROAD_COL.items():
+        over[cls == c] = col; m |= cls == c
+    im = blend(rgb, over, m, 0.5)
+    im[outline(cls != 255, 1)] = (255, 255, 0)            # road (OKD) footprint edge
+    return rgb, im
+
+
+def item_rows(items, keys):
+    out = []
+    for i in items:
+        if any(k in i["item"] for k in keys):
+            rng = "" if not i["range"] else f"{i['range'][0]:,} – {i['range'][1]:,}"
+            unc = "" if i["uncertainty"] is None else f"± {i['uncertainty']:,}"
+            out.append([html.escape(i["item"]), i["unit"], f"{i['value']:,}", unc, rng, ", ".join(i["assumptions"])])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", type=Path, default=Path("outputs/surface_fusion/latest_2026-11-05"))
@@ -175,6 +201,44 @@ def main():
                     f"{size:.0f} m window</figcaption><div><img src='{b64(rgb)}'><span>orthophoto</span></div>"
                     f"<div><img src='{b64(over)}'><span>fused state</span></div></figure>")
 
+    # --- road area (V7) and volumes (V6, M8) from the latest engine run
+    q = json.loads(Path("outputs/latest/quantities.json").read_text())
+    road_html, vol_html = [], []
+    for key, iv in q["intervals"].items():
+        A, B = key.split("->")
+        rows = item_rows(iv["items"], ("Road area finished", "newly paved", "of which finished", "marked with white",
+                                        "of which below design", "built before", "Existing marked road", "outside the asphalt layer"))
+        road_html.append(f"<h3>{A} → {B}</h3>" + table(rows, ["Item", "Unit", "Value", "±", "Range", "Assumptions"]))
+        rows = item_rows(iv["items"], ("Earthworks", "Asphalt placed", "Unbound base placed", "unbound material in", "laid over",
+                                        "Topsoil", "ABOVE design"))
+        vol_html.append(f"<h3>{A} → {B}</h3>" + table(rows, ["Item", "Unit", "Value", "±", "Range", "Assumptions"]))
+    latest = Path("outputs/latest").resolve() / "rasters"
+    views = [("North-west stretch, paved by January 2026 (scan 1 → 2)", "2025-01-22_2026-01-15", "2026-01-15", (390100, 5883160, 120)),
+             ("Existing road ~7 cm under OKD: one decision per 10 m piece, no striping (scan 2 → 3)", "2026-01-15_2026-11-05", "2026-11-05", (389840, 5883793, 80)),
+             ("Junction finished by November (scan 2 → 3)", "2026-01-15_2026-11-05", "2026-11-05", (390146, 5883109, 80)),
+             ("Construction yard: little new road, review cells (scan 2 → 3)", "2026-01-15_2026-11-05", "2026-11-05", (391146, 5882589, 80))]
+    for title, iv, date, (x, y, size) in views:
+        r = latest / f"road_area_{iv}.tif"
+        if r.exists():
+            rgb, im = road_panel(cfg, r, date, crop_bounds(x, y, size))
+            road_html.append(f"<figure class='row2'><figcaption>{html.escape(title)} · E {x} N {y} · {size} m</figcaption>"
+                             f"<div><img src='{b64(rgb)}'><span>orthophoto {date}</span></div>"
+                             f"<div><img src='{b64(im)}'><span>road area classes</span></div></figure>")
+    vj = Path("outputs/volumes/latest/volumes.json")
+    attrib = ""
+    if vj.exists():
+        v = json.loads(vj.read_text())["intervals"].get("2026-01-15->2026-11-05", {})
+        rows = []
+        for comp in v.get("attribution", {}).values():
+            mm = comp.get("by_material_m3")
+            if mm and comp["total_m3"]:
+                rows.append([html.escape(comp["label"]), f"{comp['total_m3']:,}"] +
+                            [f"{100 * mm[x] / comp['total_m3']:.0f} %" for x in ("asphalt", "gravel", "bare_soil", "vegetation", "other")] + [comp["by"]])
+        attrib = ("<h3>Visible top material per volume, 2026-01-15 → 2026-11-05</h3>" +
+                  table(rows, ["Component", "m³", "asphalt", "gravel", "bare soil", "vegetation", "other", "attributed by"]) +
+                  "<p class='mut'>The orthophoto sees only the top surface: for fill this is the construction stage, not the fill material. "
+                  "Patch precision on November: asphalt 0.96, gravel 0.89, vegetation 0.72, bare soil 0.24.</p>")
+
     # --- overview + legend + areas
     ql = Image.open(run / "fused_quicklook.png"); ql.thumbnail((1400, 1400), Image.NEAREST)
     areas = rep["fused_areas_m2"]
@@ -228,7 +292,23 @@ Selection rule fixed before the run: November sections IoU, then November patch 
 <p class="mut">The first four windows are picked automatically as the 80 m window with the highest share of each state; then the six largest review zones.</p>
 {''.join(show)}
 
-<h2>5 · Experiment tiles, both dates (2.5 cm)</h2>
+<h2>5 · Road area built (orthophoto at 0.25 m, height as a broad check)</h2>
+<p>Paved in that date's orthophoto, inside the road (OKD) footprint and inside the asphalt package height. Newly built =
+built at the end, not at the start. At / below design is decided once per 10 m piece from the median height vs OKD.
+2025 has no orthophoto: there only road already at design height counts as built (pre-construction survey).
+<span class="sw" style="background:#00c878"></span> new, marked (top course laid) · <span class="sw" style="background:#1e6eff"></span> new, unmarked at design ·
+<span class="sw" style="background:#9646c8"></span> new, unmarked below design (partial package) · <span class="sw" style="background:#e6e6e6"></span> built before ·
+<span class="sw" style="background:#464646"></span> existing marked road at another level · <span class="sw" style="background:#ff8c00"></span> paved-looking, outside the asphalt layer (review) ·
+yellow = road footprint edge.</p>
+{''.join(road_html)}
+
+<h2>6 · Volumes (3D) with the visible-pavement check</h2>
+<p class="mut">Asphalt counts only where that date's orthophoto shows pavement (V6, confirmed by the site team for January 2026);
+a rise into the asphalt band elsewhere is unbound base. Masking machines seen in the orthophoto changed no item by more than 1 %
+(moving cars are already averaged out of the point cloud), so it stays off (M8).</p>
+{''.join(vol_html)}{attrib}
+
+<h2>7 · Experiment tiles, both dates (2.5 cm)</h2>
 <p class="mut">Rows T1–T3; columns January | November; each pair is orthophoto | prediction (dark asphalt, light gravel, brown soil, green vegetation, magenta other).</p>
 <figure><figcaption>SegFly</figcaption><img src="{jan[0]}"></figure>
 <figure><figcaption>SegFormer (Semantic Drone Dataset)</figcaption><img src="{jan[1]}"></figure>

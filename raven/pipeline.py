@@ -97,6 +97,7 @@ def run(cfg, out_dir: Path | None = None, force_ingest: bool = False,
         from raven import road_area   # V7: orthophoto road area, skipped without a fusion run for B
         ra = road_area.interval_area(cfg, grid, model, surfaces, A, B, bridge)
         if ra is not None:
+            road_area.finalize_finished(items, extra, ra, grid, model.finished_tol)
             items += ra["items"]
             ra["grid"].write(out / "rasters" / f"road_area_{A}_{B}.tif", ra["raster"], nodata=255,
                              classes=json.dumps(road_area.CLASS))

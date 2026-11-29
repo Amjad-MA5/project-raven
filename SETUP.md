@@ -196,6 +196,38 @@ pixi run python -m raven.experiment.labeler --dir outputs/experiment --port 8010
 
 All servers bind to `127.0.0.1`. On a remote pod, forward the port (VS Code **Ports** tab).
 
+## 5b. Final pipeline on a new machine (pod or laptop)
+
+Everything below except the code is private or third-party and stays out of git.
+
+| What | Where from | Size |
+|---|---|---:|
+| Code | `git clone … && git checkout danny` | – |
+| Point clouds, design, 2026-11-05 orthophoto | Hugging Face, §2a | ~16 GB |
+| 2026-01-15 orthophoto GeoTIFF | Bunte sciebo, §2b (the pipeline needs both orthophoto dates) | ~4 GB |
+| SegFly-Firefly RGB weights + DINOv3 code | `bash scripts/fetch_models.sh` → `external/` (SHA-256 checked) | 0.4 GB |
+| Labels and reference results (validation scripts only) | private backup, §3 | – |
+
+```bash
+# Linux + NVIDIA (pod): one environment for everything
+pixi install -e detect
+bash scripts/fetch_models.sh
+pixi run -e detect python -m raven all          # ingest -> fuse + markings per orthophoto date -> run -> report
+#   ~30 min on an RTX 4090; outputs/latest/ (quantities, workbook, site PDF) + outputs/surface_fusion/report.html
+
+# macOS (Apple silicon): conda env + PyTorch with MPS
+conda env create -f environment.yml --solver=libmamba && conda activate raven
+pip install torch torchvision
+bash scripts/fetch_models.sh
+python -m raven all                             # surface fusion runs on MPS (untested here) or CPU: expect hours
+```
+
+Laptop notes: 32 GB RAM recommended (the 0.25 m road-area grids add several GB to the 4–8 GB pipeline peak).
+To skip the slow GPU stages, copy `outputs/surface_fusion/latest_<date>/` (material, machine, pavement and
+markings rasters, confidential) from the pod through the private backup, then run `python -m raven all --reuse`.
+The model folder can live elsewhere: set `surface_fusion.model_dir` in `config/raven.yaml` or `RAVEN_MODEL_DIR`
+for the fetch script.
+
 ## 6. Known issues
 
 - `chromium` for the annotator's browser test needs system libraries (`libnspr4`, …):

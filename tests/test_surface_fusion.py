@@ -109,22 +109,79 @@ def test_pavement_gate_moves_unpaved_rise_to_base_and_counts_covered_material():
     assert np.allclose(gated["unbound_base"][1], cake["unbound_base"][1] + 0.20, atol=1e-5)
 
 
-def test_road_area_decides_per_piece_not_per_cell():
-    """V7: a road sitting at OKD - 7 cm with +-3 cm ripple is 'below design' as a whole piece (no striping);
-    a piece at OKD is 'at design'; paved far below the package is a review cell; built before stays apart."""
-    from raven.road_area import CLASS, area_classes
+def test_road_area_piece_rules():
+    """V7, per 10 m piece: rippled road at OKD - 7 cm is one 'new below design' piece (no striping); a piece at OKD
+    is 'new at design'; unchanged road already in the asphalt layer is 'built before'; paved-looking gravel at
+    base-top level is review; a piece 'paved' at base-top level at the start (phantom) and paved now is new."""
+    from raven.road_area import CLASS, built_at, piece_classes
     code = {v: k for k, v in CLASS.items()}
     rng = np.random.default_rng(0)
-    H, W, k = 40, 80, 40                                     # 10 m x 20 m at 0.25 m: two 10 m pieces
-    road = np.ones((H, W), bool)
-    dokd = np.where(np.arange(W) < 40, -0.07, 0.0)[None, :] + rng.uniform(-0.03, 0.03, (H, W))
-    built_B = np.ones((H, W), bool); built_A = np.zeros((H, W), bool)
-    built_A[:4, 60:] = True                                  # an old paved patch already at design level
-    outside = np.zeros((H, W), bool)
-    built_B[-2:, :2] = False; outside[-2:, :2] = True        # paved but far below the package
-    new = built_B & ~built_A
-    cls, med = area_classes(road, built_A, built_B, new, outside, dokd, k, tol=0.05)
-    left, right = cls[:, :40], cls[:, 40:]
-    assert set(np.unique(left)) == {code["new_below_design"], code["paved_outside_package"]}
-    assert (right[4:] == code["new_at_design"]).all() and (right[:4, 20:] == code["built_before"]).all()
-    assert (dokd[:, :40] >= -0.05).any()                     # a per-cell rule would have striped this piece
+    H, W, k = 40, 200, 40                                  # five 10 m pieces at 0.25 m
+    okd = np.full((H, W), 10.5); base = okd - 0.29
+    road = np.ones((H, W), bool); paved_B = np.ones((H, W), bool); paved_A = np.zeros((H, W), bool)
+    zA = base.copy(); zB = okd.copy()
+    zB[:, :40] = okd[:, :40] - 0.07 + rng.uniform(-0.03, 0.03, (H, 40))     # piece 0: new, below design, rippled
+    zA[:, 80:120] = zB[:, 80:120] = okd[:, 80:120] - 0.01; paved_A[:, 80:120] = True   # piece 2: built before
+    zB[:, 120:160] = base[:, 120:160] + 0.01                                 # piece 3: phantom asphalt at base top
+    paved_A[:, 160:] = True                                                    # piece 4: 'paved' gravel at base top at A
+    zB[:, 160:] = okd[:, 160:] - 0.07                                         # (phantom); 22 cm asphalt laid -> new
+    geo = dict(k=k, top_tol=0.03, above_margin=0.10)
+    kw = dict(finished_tol=0.05, unchanged_m=0.05, **geo)
+    built_A = built_at(road, paved_A, zA, okd, base, **geo)
+    cls, by_t, _ = piece_classes(road, built_A, paved_B, zA, zB, okd, base, shortfalls=(0.03, 0.08), **kw)
+    want = ["new_below_design", "new_at_design", "built_before", "paved_outside_package", "new_below_design"]
+    for p, name in enumerate(want):
+        assert (cls[:, 40 * p:40 * (p + 1)] == code[name]).all(), (p, name)
+    assert by_t[0.08] - by_t[0.03] == 2 * H * 40           # pieces 0 and 4 (medians -7 cm) join at 8 cm
+    # without a start orthophoto, unchanged road inside the asphalt layer is still 'built before'
+    cls2, _, _ = piece_classes(road, None, paved_B, zA, zB, okd, base, **kw)
+    assert (cls2[:, 80:120] == code["built_before"]).all() and (cls2[:, 40:80] == code["new_at_design"]).all()
+    # closure: road built at A that settled 4 cm (or got a surface course) is 'built before', never new twice
+    zB2 = zB.copy(); zB2[:, 80:120] -= 0.04
+    cls3, _, _ = piece_classes(road, built_A, paved_B, zA, zB2, okd, base, **kw)
+    assert (cls3[:, 80:120] == code["built_before"]).all()
+
+
+
+def test_road_area_markings():
+    """V8: a marked new piece is finished whatever its height in the layer, and gives the as-built asphalt
+    thickness when it started at the base top; a marked piece outside the layer is an existing road."""
+    from raven.road_area import CLASS, built_at, piece_classes
+    code = {v: k for k, v in CLASS.items()}
+    H, W, k = 40, 120, 40
+    okd = np.full((H, W), 10.5); base = okd - 0.29
+    road = np.ones((H, W), bool); paved = np.ones((H, W), bool)
+    zA = base.copy(); zB = okd - 0.07                       # all pieces: gravel at base top -> 22 cm asphalt
+    zB[:, 80:] = okd[:, 80:] + 0.40                          # piece 2: marked but 40 cm above design: existing road
+    marked = np.zeros((H, W)); marked[:, :40] = 3.0; marked[:, 80:] = 3.0
+    geo = dict(k=k, top_tol=0.03, above_margin=0.10)
+    built_A = built_at(road, np.zeros((H, W), bool), zA, okd, base, **geo)
+    kw = dict(finished_tol=0.05, unchanged_m=0.05, shortfalls=(0.03,), marked_B=marked, **geo)
+    cls, by_t, thick = piece_classes(road, built_A, paved, zA, zB, okd, base, marking_ring=0, **kw)
+    assert (cls[:, :40] == code["new_marked"]).all()                     # 7 cm low but marked: finished
+    assert (cls[:, 40:80] == code["new_below_design"]).all()             # same height, unmarked: partial package
+    assert (cls[:, 80:] == code["existing_road_other_level"]).all()
+    assert by_t[0.03] == H * 40                                          # only the marked piece is finished at 3 cm
+    assert thick == [(H * 40, pytest.approx(0.22))]
+    # section rule: with one ring of neighbours the unmarked middle piece belongs to a marked road section
+    cls_ring, _, _ = piece_classes(road, built_A, paved, zA, zB, okd, base, marking_ring=1, **kw)
+    assert (cls_ring[:, 40:80] == code["new_marked"]).all()
+
+
+def test_finalize_finished_reconciles_with_raster():
+    """Final decision: the billed finished-road line equals the 0.5 m raster sum (backend/workbook reconcile),
+    and the height-only value survives as a non-billable cross-check line."""
+    from raven.grid import Grid
+    from raven.road_area import finalize_finished
+    grid = Grid(0.0, 10.0, 0.5, 4, 4, "EPSG:25832")
+    cls = np.zeros((8, 8), np.uint8); cls[:4, :4] = 5; cls[0:2, 4:6] = 1; cls[6, 6] = 1     # last: 1 of 4 sub-cells
+    old = np.zeros((4, 4), np.uint8); old[3, 3] = 255
+    items = [dict(item="Road area finished to design surface", unit="m2", value=9.0, uncertainty=None,
+                  range=[8.0, 10.0], billable=True, assumptions=["A3"], note="")]
+    extra = dict(rasters={"newly_finished_road": old}, info={"finished_sensitivity": []})
+    ra = dict(raster=cls, sens={"3cm": 4, "5cm": 5, "8cm": 6}, finished_codes=(1, 5))
+    finalize_finished(items, extra, ra, grid, 0.05)
+    new = extra["rasters"]["newly_finished_road"]
+    assert (new == 1).sum() == 5 and new[3, 3] == 255              # 4 cells from the marked block + 1 full cell
+    assert items[0]["value"] == pytest.approx(5 * 0.25, abs=0.06) and items[0]["billable"] and "V8" in items[0]["assumptions"]
+    assert items[1]["value"] == 9.0 and not items[1]["billable"] and "cross-check" in items[1]["item"]

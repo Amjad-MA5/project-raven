@@ -24,3 +24,7 @@ outputs/
 
 # Local screenshots may show survey imagery
 Screenshot*.png
+
+# downloaded model code and weights (scripts/fetch_models.sh); test caches
+/external
+.pytest_cache/

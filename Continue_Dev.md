@@ -268,3 +268,48 @@ the network volume refuses `git clone`). If `pixi install -e detect` hangs after
   outside EP/OKD and are lost by the strict corridor rule.
 - Open: about 39k m² of "above design", mostly vegetated side slopes above EP + topsoil + 10 cm — check the side
   design (L2/M4) before reading it as stockpile.
+
+## 20. Volumes and road area with orthophoto help (2026-11-29, M8, V6, V7)
+
+Site sequence (confirmed by the site team): 2025-01-22 before construction (fields, old roads); 2026-01-15 under
+construction, gravel, **and the north-west stretch already asphalted without markings**; 2026-11-05 road built.
+`raven fuse --date 2026-01-15` and `--date 2026-11-05` must exist before `raven run` (both use `latest_<date>`).
+
+- **M8 machine mask (off):** `scripts/validate_volumes.py`. SegFly's vehicles are mostly moving cars that the
+  multi-view cloud already averages out; every item moves ≤ 1 % and ≤ 0.1 × ±. Material attribution per volume
+  (end-date top) is in `outputs/volumes/latest/`: 93 % of asphalt placed is visibly asphalt; 89 % of material added
+  > 0.3 m above design by November is vegetated (grassed slopes, not stockpiles); 1.2k m³ of "topsoil" lies under
+  paved paths in EP-only areas (raise with Bunte).
+- **V6 visible-pavement gate (on):** `layers.visible_pavement`. Asphalt and "finished" only where that date's
+  orthophoto is paved; unpaved rise into the asphalt band is unbound base; asphalt laid over gravel already in the
+  band counts. Interval 1 asphalt 2,934 → 2,274 m³, interval 2 10,175 → 10,358 m³ (`scripts/validate_pavement_gate.py`).
+- **V7 road area (on, informational):** `road_area` in the config, items "Road area newly paved (orthophoto)" etc.
+  per interval and `rasters/road_area_<A>_<B>.tif` (0.25 m classes). Per 10 m piece, chained per date so area is
+  counted new once. The HTML report (`scripts/surface_fusion_report.py`) shows the classes at the problem windows.
+- **V8 markings (on):** `pixi run python -m raven markings` (both orthophoto dates, ~7 min each) writes
+  `markings_25cm.tif`. Rule from the site team: white markings = top course laid. Marked new road counts as finished
+  at any height inside the asphalt layer; marked road outside the layer is an existing road at another level.
+  Jan 2026→Nov 2026 finished road 38.0k m² (33.3–38.3k at 3–8 cm on unmarked pieces), 19.0k m² of it marked.
+  As-built asphalt thickness on marked pieces that started at the base top: median 23.9 cm (IQR 22.0–26.8) vs the
+  assumed 29 cm (L1). Doubt review image: `outputs/surface_fusion/doubts.jpg`.
+
+## 21. Final pipeline (decided 2026-11-29)
+
+One command, in the `detect` environment: `pixi run -e detect python -m raven all` (≈ 30 min; `--reuse` keeps the
+existing fusion and markings outputs and takes ≈ 3 min). Order: ingest → per orthophoto date `fuse` (SegFly
+2.5 cm) + `markings` → `run` → `scripts/surface_fusion_report`. Outputs: the usual `outputs/latest/` (quantities,
+workbook, site PDF, rasters) and `outputs/surface_fusion/report.html`.
+
+Decisions: SegFly 2.5 cm (V4) · visible-pavement gate on (V6) · machine mask off (M8) · road area per 10 m piece
+chained per date (V7) · white markings = top course laid, decided over 30 m (V8) · finished tolerance 5 cm, range
+3–8 cm on unmarked road · asphalt package stays 29 cm in config until Bunte confirms (as-built evidence 23.9 cm, L1).
+The billed "Road area finished to design surface" is now the orthophoto area on the 0.5 m raster (ties between 0.25 m
+sub-cells alternate, unbiased); "Road area finished – height only, 0.5 m (cross-check)" keeps the old engine value.
+
+| Final figures | 2025-01 → 2026-01 | 2026-01 → 2026-11 |
+|---|---:|---:|
+| Earthworks fill / cut | 170.1k / 16.8k m³ | 128.8k / 17.2k m³ |
+| Unbound base placed | 3.6k m³ | 6.0k m³ |
+| Asphalt placed | 2.3k m³ / 5.6k t | 10.4k m³ / 25.4k t |
+| Road area finished (billed) | 11.9k m² (10.8–12.3k) | 38.1k m² (33.3–38.3k) |
+| Height-only cross-check | 7.3k m² | 34.9k m² |
