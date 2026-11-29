@@ -171,6 +171,7 @@ class SegFly:
         self.net = net.eval().to(device)
         self.classes = SEGFLY_CLASSES
         self.to_materials = _mapping(self.classes, SEGFLY_MAP)
+        self.machine = np.isin(self.classes, ["vehicle", "truck"]).astype(np.float32)   # M8
 
     def logits(self, x):  # x (B,3,H,W) normalised, H, W multiples of 16
         import torch.nn.functional as F
@@ -197,6 +198,7 @@ class SegFormerSDD:
         self.net = net.eval().to(device)
         self.classes = [cfg.id2label[i] for i in range(len(cfg.id2label))]
         self.to_materials = _mapping(self.classes, SDD_MAP)
+        self.machine = np.isin(self.classes, ["car"]).astype(np.float32)   # M8
 
     def logits(self, x):
         import torch.nn.functional as F
@@ -211,9 +213,9 @@ def load_models(names, root, device):
     return [MODELS[n](Path(root), device) for n in names]
 
 
-def predict(models, rgb, device, win=640, overlap=160, batch=8, raw=False):
-    """Sliding-window softmax over (H, W, 3) uint8 -> (5, H, W) material probabilities (mean over models).
-    With raw=True and one model, also return its (K, H, W) class probabilities."""
+def predict(models, rgb, device, win=640, overlap=160, batch=8, machine=False):
+    """Sliding-window softmax over (H, W, 3) uint8 -> (5, H, W) material probabilities (mean over models), as a
+    tensor on ``device``. With machine=True also return the (H, W) probability of a vehicle/truck class (M8)."""
     import torch
     import torch.nn.functional as F
     H, W, _ = rgb.shape
@@ -227,7 +229,7 @@ def predict(models, rgb, device, win=640, overlap=160, batch=8, raw=False):
     xs = sorted(set(range(0, pw - win + 1, step)) | {pw - win})
     pos = [(y, c) for y in ys for c in xs]
     mats = torch.zeros(len(MATERIALS), ph, pw, device=device)
-    rawacc = torch.zeros(len(models[0].classes), ph, pw, device=device) if raw else None
+    macc = torch.zeros(ph, pw, device=device) if machine else None
     wsum = torch.zeros(1, ph, pw, device=device)
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
         for k in range(0, len(pos), batch):
@@ -236,15 +238,16 @@ def predict(models, rgb, device, win=640, overlap=160, batch=8, raw=False):
             for mdl in models:
                 p = mdl.logits(crops).float().softmax(1)
                 pm = torch.einsum("bkhw,km->bmhw", p, torch.from_numpy(mdl.to_materials).to(device))
-                for (y, c), pi, pr in zip(chunk, pm, p):
+                pv = torch.einsum("bkhw,k->bhw", p, torch.from_numpy(mdl.machine).to(device)) if machine else pm[:, 0]
+                for (y, c), pi, pq in zip(chunk, pm, pv):
                     mats[:, y:y + win, c:c + win] += pi
-                    if raw:
-                        rawacc[:, y:y + win, c:c + win] += pr
+                    if machine:
+                        macc[y:y + win, c:c + win] += pq
             for y, c in chunk:
                 wsum[:, y:y + win, c:c + win] += 1
     mats = (mats / (wsum * len(models)))[:, :H, :W]
-    if raw:
-        return mats.cpu().numpy(), (rawacc / wsum)[:, :H, :W].cpu().numpy()
+    if machine:
+        return mats, (macc / (wsum[0] * len(models)))[:H, :W]
     return mats
 
 
@@ -280,7 +283,8 @@ def heights(cfg, grid, date, model_layers):
 
 def material_corridor(cfg, grid, corridor, date, models, device):
     """Model inference over 0.5 m-aligned blocks touching the corridor -> (5, H, W) uint8 percent fractions on
-    the common grid, coverage percent, and a 0.25 m paved mask (0/1, 255 outside the corridor)."""
+    the common grid, coverage percent, machine (vehicle/truck) percent, and a 0.25 m paved mask
+    (0/1, 255 outside the corridor)."""
     sf = cfg["surface_fusion"]
     gsd, ctx = float(sf["gsd_m"]), float(sf["context_m"])
     k = grid.cells(float(sf["block_m"]))
@@ -290,6 +294,7 @@ def material_corridor(cfg, grid, corridor, date, models, device):
     H, W = grid.shape
     frac = np.full((len(MATERIALS), H, W), 255, np.uint8)
     cover = np.zeros((H, W), np.uint8)
+    mach = np.full((H, W), 255, np.uint8)
     paved25 = np.full((2 * H, 2 * W), 255, np.uint8)
     blocks = [(r, c) for r in range(0, H, k) for c in range(0, W, k) if corridor[r:r + k, c:c + k].any()]
     t0 = time.time()
@@ -299,8 +304,8 @@ def material_corridor(cfg, grid, corridor, date, models, device):
         b = (x0 - ctx, y1 - h * grid.res - ctx, x0 + w * grid.res + ctx, y1 + ctx)
         rgb, valid = read_rgb(ortho, b, gsd)
         import torch
-        p = predict(models, rgb, device, sf["window_px"], sf["overlap_px"], sf["batch"])
-        p = p[:, pad:pad + h * sub, pad:pad + w * sub]
+        p, q = predict(models, rgb, device, sf["window_px"], sf["overlap_px"], sf["batch"], machine=True)
+        p = p[:, pad:pad + h * sub, pad:pad + w * sub]; q = q[pad:pad + h * sub, pad:pad + w * sub]
         v = torch.from_numpy(valid[pad:pad + h * sub, pad:pad + w * sub]).to(device).float()
         pool = lambda t, s: torch.nn.functional.avg_pool2d(t[None], s)[0]
         num = pool(p * v, sub); cov = pool(v[None], sub)[0]
@@ -308,6 +313,8 @@ def material_corridor(cfg, grid, corridor, date, models, device):
         cm = corridor[r:r + h, c:c + w]
         frac[:, r:r + h, c:c + w][:, cm] = f[:, cm]
         cover[r:r + h, c:c + w][cm] = (cov * 100).round().byte().cpu().numpy()[cm]
+        mq = (pool((q * v)[None], sub)[0] / cov.clamp_min(1e-6)).mul(100).round().byte().cpu().numpy()
+        mach[r:r + h, c:c + w][cm] = mq[cm]
         n4 = pool(p * v, sub4).argmax(0).cpu().numpy() == PAVED
         ok4 = (pool(v[None], sub4)[0] > 0.5).cpu().numpy()
         cm4 = np.repeat(np.repeat(cm, 2, 0), 2, 1)
@@ -315,7 +322,7 @@ def material_corridor(cfg, grid, corridor, date, models, device):
         paved25[2 * r:2 * (r + h), 2 * c:2 * (c + w)][cm4] = tile[cm4]
         if i % 10 == 0 or i == len(blocks) - 1:
             log.info("block %d/%d (%.0fs)", i + 1, len(blocks), time.time() - t0)
-    return frac, cover, paved25
+    return frac, cover, mach, paved25
 
 
 def run(cfg, model_name=None, date=None, out_dir=None) -> Path:
@@ -337,7 +344,7 @@ def run(cfg, model_name=None, date=None, out_dir=None) -> Path:
     corridor = (np.isfinite(lm.ep) | np.isfinite(lm.okd)) & ~bridge
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = load_models(model_name, Path(sf["model_dir"]), device)
-    frac, cover, paved25 = material_corridor(cfg, grid, corridor, date, models, device)
+    frac, cover, mach, paved25 = material_corridor(cfg, grid, corridor, date, models, device)
     log.info("material done (%.0fs)", time.time() - t0)
 
     seen = corridor & (cover >= 50)
@@ -351,6 +358,7 @@ def run(cfg, model_name=None, date=None, out_dir=None) -> Path:
 
     grid.write(out / "material_0p5m.tif", np.concatenate([frac, cover[None]]), nodata=255,
                bands="asphalt,gravel,bare_soil,vegetation,other,coverage (percent)", model=model_name, date=date)
+    grid.write(out / "machine_0p5m.tif", mach, nodata=255, band="vehicle+truck probability (percent)", model=model_name, date=date)
     grid.write(out / "fused_state_0p5m.tif", fused, nodata=0, legend=json.dumps(FUSED))
     g25 = Grid(grid.xmin, grid.ymax, 0.25, grid.width * 2, grid.height * 2, grid.crs)
     g25.write(out / "pavement_25cm.tif", paved25, nodata=255, model=model_name, date=date)
@@ -398,7 +406,36 @@ def run(cfg, model_name=None, date=None, out_dir=None) -> Path:
     return out
 
 
-PALETTE = {10: (40, 40, 40), 11: (110, 70, 160), 12: (255, 0, 0), 13: (255, 120, 0), 20: (200, 200, 200),
+def machine_mask(cfg, grid, date, run=None):
+    """Cells covered by a vehicle/truck in the dated orthophoto (M8), grown by the configured margin; None when
+    the date has no fusion run or the option is disabled. Applied as an extra mask in clean_surface."""
+    m = cfg["masks"].get("semantic_machines") or {}
+    if run is None and not m.get("enabled", False):
+        return None
+    run = Path(run) if run is not None else cfg.outputs_dir / "surface_fusion" / f"latest_{date}"
+    if not (run / "machine_0p5m.tif").exists():
+        return None
+    p = grid.read(run / "machine_0p5m.tif")
+    mask = (p != 255) & (p >= 100 * float(m.get("min_probability", 0.3)))
+    k = grid.cells(float(m.get("grow_m", 0.5)))
+    return ndimage.binary_dilation(mask, iterations=k) if k and mask.any() else mask
+
+
+def paved_mask(cfg, grid, date, run=None):
+    """Cells visibly paved in the dated orthophoto (V6): paved share >= layers.visible_pavement.min_fraction of an
+    observed 0.5 m cell. None when the date has no fusion run (e.g. no orthophoto) or the gate is disabled."""
+    v = cfg["layers"].get("visible_pavement") or {}
+    if run is None and not v.get("enabled", False):
+        return None
+    run = Path(run) if run is not None else cfg.outputs_dir / "surface_fusion" / f"latest_{date}"
+    if not (run / "material_0p5m.tif").exists():
+        return None
+    a = grid.read(run / "material_0p5m.tif")
+    seen = (a[5] != 255) & (a[5] >= 50) & (a[0] != 255)
+    return seen & (a[PAVED] >= 100 * float(v.get("min_fraction", 0.5)))
+
+
+PALETTE = {10: (30, 110, 255), 11: (110, 70, 160), 12: (255, 0, 0), 13: (255, 120, 0), 20: (200, 200, 200),
            21: (255, 60, 160), 22: (160, 160, 120), 23: (255, 0, 255), 30: (120, 70, 30), 31: (180, 120, 60),
            32: (255, 200, 0), 40: (255, 255, 0), 50: (120, 70, 30), 51: (180, 120, 60), 52: (40, 160, 40),
            53: (150, 200, 100), 54: (90, 120, 60), 55: (255, 120, 120), 56: (255, 180, 120), 57: (90, 90, 140),

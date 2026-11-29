@@ -75,18 +75,47 @@ def volume_uncertainty(support: np.ndarray, grid: Grid, calibration: dict) -> fl
                           calibration["common_sigma_m"] * areas.sum()))
 
 
-def finished_sensitivity(zA, zB, model, bridge, grid, tolerances):
-    """Apply each allowable shortfall to both dates with the upper bound from classify."""
+def finished_sensitivity(zA, zB, model, bridge, grid, tolerances, paved_A=None, paved_B=None):
+    """Apply each allowable shortfall to both dates with the upper bound from classify.
+    With visible-pavement masks (V6) a date counts as finished only where it is also paved."""
     road = model.road & ~bridge & np.isfinite(zA) & np.isfinite(zB)
     a, b, top = zA[road], zB[road], model.okd[road]
+    pa = np.ones(a.shape, bool) if paved_A is None else paved_A[road]
+    pb = np.ones(b.shape, bool) if paved_B is None else paved_B[road]
     results = []
     for tol in sorted(set(tolerances) | {model.finished_tol}):
-        newly_finished = (a < top - tol) & (b >= top - tol) & (b <= top + model.above_margin)
+        newly_finished = ~((a >= top - tol) & pa) & (b >= top - tol) & (b <= top + model.above_margin) & pb
         results.append(dict(shortfall_m=tol, newly_finished_m2=float(newly_finished.sum() * grid.cell_area)))
     return results
 
 
-def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid, cfg, *, export_breakdowns=False) -> tuple[list, dict]:
+def gate_pavement(cake, model, zA, zB, paved_A, paved_B):
+    """V6: a rise into the top (bound) layer counts as that layer only where the end date is visibly paved;
+    elsewhere it is unbound material and moves to the bottom ('rest') layer. Where the end date is newly paved
+    over unbound material that already sat inside the top layer at the start, that material was covered or
+    trimmed: the top layer present at the end is counted, and the covered start material is returned."""
+    top, rest = model.bands[0], model.bands[-1]
+    road = model.road & np.isfinite(zA) & np.isfinite(zB)
+    unpaved = road & ~paved_B
+    moved = np.where(unpaved, np.nan_to_num(cake[top.name]), 0.0)
+    cake[top.name] = np.where(unpaved, np.where(np.isfinite(cake[top.name]), 0.0, np.nan), cake[top.name])
+    cake[rest.name] = np.where(np.isfinite(cake[rest.name]), cake[rest.name] + moved, cake[rest.name])
+    covered = np.zeros(zA.shape, np.float32)
+    if paved_A is not None:
+        newly = road & paved_B & ~paved_A
+        occ_a = np.clip(np.fmin(zA, top.top) - top.bottom, 0, None)          # unbound material in the top layer at A
+        occ_b = np.clip(np.fmin(zB, top.top) - top.bottom, 0, None)          # top layer present at B
+        add = np.where(newly, np.clip(np.fmin(occ_a, occ_b), 0, None), 0.0)  # present at B but not counted as a rise
+        cake[top.name] = np.where(newly, np.nan_to_num(cake[top.name]) + add, cake[top.name])
+        covered = add.astype(np.float32)
+    return cake, moved.astype(np.float32), covered
+
+
+def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid, cfg, *, export_breakdowns=False,
+             paved_A: np.ndarray | None = None, paved_B: np.ndarray | None = None) -> tuple[list, dict]:
+    """paved_A / paved_B: optional visible-pavement masks of the two dates (V6, from the dated orthophotos).
+    None for paved_B keeps the geometry-only layer model; None for paved_A only (no orthophoto at the start)
+    applies the end-date gate without the covered-material correction."""
     ca = grid.cell_area
     sigma = float(cfg["alignment"]["residual_sigma_m"])
     zA = A.z
@@ -94,6 +123,9 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
     valid = model.work_area & ~bridge & np.isfinite(zA) & np.isfinite(zB)
     zA_v = np.where(valid, zA, np.nan); zB_v = np.where(valid, zB, np.nan)
     cake = layer_cake(zA_v, zB_v, model)
+    gated = paved_B is not None
+    if gated:
+        cake, moved_to_base, covered = gate_pavement(cake, model, zA_v, zB_v, paved_A, paved_B)
 
     uncertainty = bias.get("volume_uncertainty")
     if uncertainty is None:  # support existing callers supplying only a scalar bias
@@ -139,6 +171,8 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
                 l["thickness"] = float(l["thickness"]) + d
         m2 = build_model({"subgrade": model.ep, "finished": model.okd}, type(cfg)(c2, cfg.root))
         ck = layer_cake(zA_v, zB_v, m2)
+        if gated:
+            ck = gate_pavement(ck, m2, zA_v, zB_v, paved_A, paved_B)[0]
         for b in m2.bands:
             sens.setdefault(b.name, []).append(vol(ck[b.name], +1)[0])
     for b in model.bands:
@@ -152,6 +186,14 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
             items.append(item(f"{b.name.replace('_', ' ').capitalize()} placed (mass)", "t", placed * b.density,
                               volume_sigma * b.density, rng=[v * b.density for v in sens.get(b.name, [])],
                               assumptions=["A3", "D1", "L1", "L2", "L3", "L4"], note=f"density {b.density} t/m³"))
+    if gated:
+        items.append(item(f"  of which unbound material in the {model.bands[0].name} layer (not visibly paved)", "m3",
+                          float(moved_to_base.sum() * ca), billable=False, assumptions=["V6", "L1"],
+                          note=f"rise into the {model.bands[0].name} band where the end orthophoto shows no pavement; included in "
+                               f"{model.bands[-1].name.replace('_', ' ')} placed"))
+        items.append(item(f"  of which {model.bands[0].name} laid over unbound material already at its level", "m3",
+                          float(covered.sum() * ca), billable=False, assumptions=["V6", "L1"],
+                          note="newly paved; the start surface already sat inside the layer (covered or trimmed); included above"))
     tps, a_tp = vol(cake["topsoil"], +1)
     items.append(item("Topsoil / shoulder material placed (sides)", "m3", tps, volume_uncertainty(a_tp, grid, uncertainty), assumptions=["M4", "D1"],
                       note=f"band EP .. EP+{cfg['sides']['topsoil_thickness']} m outside the paved road"))
@@ -161,6 +203,13 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
     # areas completed (+ range from shifting B by ±sigma)
     stA = classify(zA_v, model)
     stB = classify(zB_v, model)
+    finished_code = road_state_names(model).index("finished")
+    def unpaved_not_finished(st, paved):          # V6: finished level without visible pavement = base complete
+        if paved is not None:
+            st[(st == finished_code) & ~paved] = finished_code - 1
+        return st
+    stA = unpaved_not_finished(stA, paved_A if gated else None)
+    stB = unpaved_not_finished(stB, paved_B)
     breakdowns = {} if export_breakdowns else None
     areas = _completed_areas(stA, stB, model, ca, breakdowns)
     finished = road_state_names(model).index("finished")
@@ -169,8 +218,8 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
     road_check = dict(area_m2=float(residual.size * ca),
                       median_cm=100 * float(np.median(residual)) if residual.size else None,
                       nmad_cm=100 * nmad(residual) if residual.size else None)
-    lo = _completed_areas(stA, classify(zB_v - sigma, model), model, ca)
-    hi = _completed_areas(stA, classify(zB_v + sigma, model), model, ca)
+    lo = _completed_areas(stA, unpaved_not_finished(classify(zB_v - sigma, model), paved_B), model, ca)
+    hi = _completed_areas(stA, unpaved_not_finished(classify(zB_v + sigma, model), paved_B), model, ca)
     label = {"subgrade_reached": "Road area brought to subgrade (Planum)", "finished": "Road area finished to design surface",
              "side_at_subgrade": "Side area (slopes/shoulders) brought to subgrade", "side_topsoil": "Side area covered (topsoil/shoulder)"}
     for k, v in areas.items():
@@ -190,8 +239,11 @@ def interval(A, B, bias: dict, model: LayerModel, bridge: np.ndarray, grid: Grid
     for line in items:
         if line["uncertainty"] is not None:
             line["assumptions"].append("U1")
+        if gated and any(k in line["item"].lower() for k in ("asphalt", "base", "finished")) and "V6" not in line["assumptions"]:
+            line["assumptions"].append("V6")
     scenarios = finished_sensitivity(zA_v, zB_v, model, bridge, grid,
-                                     cfg["uncertainty"].get("finished_tolerances_m", [0.03, 0.05, 0.08]))
+                                     cfg["uncertainty"].get("finished_tolerances_m", [0.03, 0.05, 0.08]),
+                                     paved_A if gated else None, paved_B)
     info = dict(finished_sensitivity=scenarios, finished_road_check=road_check, valid_area_m2=float(valid.sum() * ca), bridge_masked_m2=float((bridge & model.work_area).sum() * ca),
                 filled_vehicle_cells_m2=float((valid & (A.filled | B.filled)).sum() * ca), bias=bias)
     return items, dict(rasters=rasters, info=info)

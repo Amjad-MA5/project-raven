@@ -39,6 +39,9 @@ layers:
   finished_tolerance: 0.05             # z >= OKD - this = finished (L4 – the ~2 cm question)
   layer_top_tolerance: 0.03            # a layer counts as completed when its top is reached within this
   above_design_margin: 0.10            # z > design top + this = above design (stockpile / preload / structure)
+  visible_pavement:                    # V6: asphalt / "finished" only where the dated orthophoto shows pavement
+    enabled: false                     #     (needs `raven fuse --date D` per orthophoto date; dates without one are not gated)
+    min_fraction: 0.5                  #     paved share of a 0.5 m cell
 
 sides:                                 # design area outside the paved road (slopes, shoulders, ditches)
   topsoil_thickness: 0.30              # finished surface ≈ EP + topsoil (M4, assumption)
@@ -52,6 +55,10 @@ masks:
   bridge_design_jump_m: 3.0            # design height jump in 3 m window marks a bridge (D4)
   bridge_asbuilt_above_m: 4.0          # last flight > this above the road design = deck over the road (D4)
   bridge_buffer_m: 3.0
+  semantic_machines:                   # M8: vehicles/trucks seen in the dated orthophoto (raven fuse) are masked
+    enabled: false                     #     and filled like rough cells; off until validated (scripts/validate_volumes.py)
+    min_probability: 0.3               #     vehicle+truck probability per 0.5 m cell
+    grow_m: 0.5                        #     margin around the detected footprint
 
 alignment:                             # A3
   stable_buffer_m: 25.0                # stable reference = outside design area + this buffer

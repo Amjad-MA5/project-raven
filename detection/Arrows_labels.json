@@ -1,6 +1,6 @@
 {
   "image": {
-    "id": "500eecb3e99e4e46cceeeabd08b0a8352ee77fccaeb7637a7dddcafeb511828e",
+    "id": "f6b447d66104a4231aa0e8e6039033ca23d41fd7fb9495aa230d61b737c7046b",
     "name": "K158_2026-11-05.tif",
     "width": 110984,
     "height": 113547
@@ -527,6 +527,251 @@
       "width": 72,
       "height": 67,
       "class": "Gully",
+      "source": "model"
+    },
+    {
+      "id": "4f0c4538-4bb0-5d98-9d94-9584d9789010",
+      "x": 91317.31511344036,
+      "y": 77434.69638213889,
+      "width": 98,
+      "height": 215,
+      "class": "Arrows",
+      "source": "model-checked",
+      "angle": 334
+    },
+    {
+      "id": "60dae712-10af-589b-adee-72a016476286",
+      "x": 91798,
+      "y": 78413,
+      "width": 101,
+      "height": 193,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "34fbe358-2e39-5a2d-a68b-40eb981bd65d",
+      "x": 93066,
+      "y": 81381,
+      "width": 82,
+      "height": 206,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "b655b209-fd37-550c-9f69-7bacff27d076",
+      "x": 96380,
+      "y": 92372,
+      "width": 65,
+      "height": 196,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "98acf41b-2029-5b98-b2ae-177b74468bc7",
+      "x": 97025,
+      "y": 94741,
+      "width": 66,
+      "height": 191,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "6d9c9cdf-4a22-5858-8cb3-3ff8ddcc42a3",
+      "x": 93427,
+      "y": 82371,
+      "width": 76,
+      "height": 199,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "704177e5-d8e7-5bd6-9ad0-2f8d562b4c16",
+      "x": 100752.71399239157,
+      "y": 103517.18045689893,
+      "width": 68,
+      "height": 142,
+      "class": "Arrows",
+      "source": "model-checked",
+      "angle": 329
+    },
+    {
+      "id": "12e239cd-9eef-5d3d-a305-49fbf444c2de",
+      "x": 97164,
+      "y": 94690,
+      "width": 71,
+      "height": 201,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "7e5aef90-b646-5935-96b0-1d3ddc86b1ed",
+      "x": 96525,
+      "y": 92333,
+      "width": 64,
+      "height": 206,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "291e9e86-6923-5904-a57d-9b652f6b4c23",
+      "x": 93294,
+      "y": 82422,
+      "width": 67,
+      "height": 185,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "536d0477-d966-5b51-8df9-a665ec35f608",
+      "x": 95422,
+      "y": 88089,
+      "width": 63,
+      "height": 210,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "3b88866a-df71-520f-b516-8b29a3fa7ed5",
+      "x": 101874,
+      "y": 105493,
+      "width": 123,
+      "height": 179,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "2dd79762-e73f-5a53-a85e-ddf75b99c7ba",
+      "x": 91679,
+      "y": 78473,
+      "width": 90,
+      "height": 200,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "0e5daa31-7ea3-5593-b764-c6b7557d79f0",
+      "x": 97292,
+      "y": 95686,
+      "width": 128,
+      "height": 243,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "98486c05-a1c2-5d48-81a6-b9ebb7772104",
+      "x": 95899,
+      "y": 89932,
+      "width": 69,
+      "height": 209,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "b4a631d0-4d23-5257-9a83-e8656be53bb3",
+      "x": 102647,
+      "y": 106313,
+      "width": 118,
+      "height": 172,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "1ab7337f-f9c9-5979-820e-ee244739bd27",
+      "x": 39408,
+      "y": 28096,
+      "width": 166,
+      "height": 75,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "68471910-48ac-595d-bffc-0dbee61bc13a",
+      "x": 92566,
+      "y": 80458,
+      "width": 76,
+      "height": 186,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "06594bf7-11e6-5ad4-bd5a-c8d1d8c0a162",
+      "x": 95280,
+      "y": 88134,
+      "width": 54,
+      "height": 193,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "f29cb858-cf14-5a3b-bec8-fdb78047d326",
+      "x": 33166,
+      "y": 4556,
+      "width": 39,
+      "height": 101,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "05363173-deca-5290-847c-21a0375b4ad9",
+      "x": 92943,
+      "y": 81425,
+      "width": 68,
+      "height": 185,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "7818ebd5-6001-56af-a6b2-d0530fa69476",
+      "x": 95759,
+      "y": 89972,
+      "width": 63,
+      "height": 196,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "0eeafe82-44e6-53f7-bcc3-2782bf8054fb",
+      "x": 101261,
+      "y": 104585,
+      "width": 119,
+      "height": 159,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "e47897c8-f703-5dd3-adfe-4e25cee426c6",
+      "x": 101995,
+      "y": 105403,
+      "width": 121,
+      "height": 175,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "7fd9be03-3c26-55fc-916a-a67e505a5bea",
+      "x": 101370,
+      "y": 104511,
+      "width": 152,
+      "height": 175,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "d5d0c2a2-d16c-58ff-bb96-073b17e8bccb",
+      "x": 41531,
+      "y": 55147,
+      "width": 101,
+      "height": 216,
+      "class": "Arrows",
+      "source": "model"
+    },
+    {
+      "id": "71e9c1d9-cf8e-5e16-aca9-9242d574f39f",
+      "x": 34036,
+      "y": 13600,
+      "width": 42,
+      "height": 104,
+      "class": "Arrows",
       "source": "model"
     }
   ],

@@ -18,6 +18,7 @@ from PIL import Image
 from rasterio.features import rasterize
 from rasterio.windows import from_bounds
 from scipy import ndimage
+from shapely.geometry import shape
 
 from raven.config import load_config
 from raven.surface_fusion import CODE, FUSED, PALETTE, orthophoto, read_rgb
@@ -165,7 +166,7 @@ def main():
                     f"<div><img src='{b64(over)}'><span>fused state</span></div></figure>")
     zones = json.loads((run / "review_zones.geojson").read_text())["features"][:6]
     for f in zones:
-        p = f["properties"]; g = gpd.GeoSeries.from_features([f]).iloc[0]
+        p = f["properties"]; g = shape(f["geometry"])
         x0, y0, x1, y1 = g.bounds; size = min(max(x1 - x0, y1 - y0) + 20, 140)
         rgb, over = fused_panel(cfg, run, crop_bounds(p["centroid_E"], p["centroid_N"], size))
         top = sorted(p["states"].items(), key=lambda kv: -kv[1])[:2]

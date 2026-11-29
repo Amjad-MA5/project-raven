@@ -50,7 +50,8 @@ def supported_mound(z, candidates, grid, window, max_grade, roughness_limit):
     return out
 
 
-def clean_surface(flight: dict, grid: Grid, cfg) -> Surface:
+def clean_surface(flight: dict, grid: Grid, cfg, extra_mask: np.ndarray | None = None) -> Surface:
+    """extra_mask: optional cells to mask and fill as well, e.g. machines seen in the dated orthophoto (M8)."""
     m = cfg["masks"]
     z = flight["zmean"].astype(np.float32)
     slope = slope_of(z, grid.res)
@@ -66,6 +67,8 @@ def clean_surface(flight: dict, grid: Grid, cfg) -> Surface:
     if max_grade is not None and k > 1:
         tall &= ~supported_mound(z, tall & ~rough, grid, k, max_grade, m["roughness_max"])
     rough |= tall
+    if extra_mask is not None:
+        rough |= extra_mask & np.isfinite(z)
     bad = ~np.isfinite(z) | rough
     dist, idx = ndimage.distance_transform_edt(bad, return_distances=True, return_indices=True)
     zc = z[tuple(idx)]

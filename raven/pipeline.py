@@ -57,7 +57,9 @@ def run(cfg, out_dir: Path | None = None, force_ingest: bool = False,
     (out / "rasters").mkdir(parents=True, exist_ok=True); (out / "zones").mkdir(exist_ok=True)
 
     model = build_model(design_io.load_design(cfg, grid), cfg)
-    surfaces = {d: clean_surface(pc_io.load_flight(cfg, grid, d), grid, cfg) for d in cfg.dates}
+    from raven.surface_fusion import machine_mask   # M8: None unless masks.semantic_machines.enabled
+    surfaces = {d: clean_surface(pc_io.load_flight(cfg, grid, d), grid, cfg, extra_mask=machine_mask(cfg, grid, d))
+                for d in cfg.dates}
     bridge = flags.bridge_mask(model, grid, cfg, latest=surfaces[cfg.dates[-1]])
     stable = stable_mask(model.work_area | bridge, grid, cfg)
     log.info("surfaces ready (%.0fs)", time.time() - t0)
@@ -88,8 +90,10 @@ def run(cfg, out_dir: Path | None = None, force_ingest: bool = False,
     for A, B in cfg.intervals():
         key = f"{A}->{B}"
         bias = vertical_bias(surfaces[A], surfaces[B], stable, grid, cfg)
+        from raven.surface_fusion import paved_mask   # V6: None unless layers.visible_pavement.enabled
         items, extra = quantities.interval(surfaces[A], surfaces[B], bias, model, bridge, grid, cfg,
-                                           export_breakdowns=evidence_hook is not None)
+                                           export_breakdowns=evidence_hook is not None,
+                                           paved_A=paved_mask(cfg, grid, A), paved_B=paved_mask(cfg, grid, B))
         z_out, _ = flags.outside_design(surfaces[A], surfaces[B], bias["bias_m"], model, grid, cfg)
         (out / "zones" / f"outside_design_{A}_{B}.geojson").write_text(json.dumps(z_out))
         for name, arr in extra["rasters"].items():
