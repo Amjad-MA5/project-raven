@@ -1,0 +1,542 @@
+{
+  "image": {
+    "id": "500eecb3e99e4e46cceeeabd08b0a8352ee77fccaeb7637a7dddcafeb511828e",
+    "name": "K158_2026-11-05.tif",
+    "width": 110984,
+    "height": 113547
+  },
+  "boxes": [
+    {
+      "id": "d691a974-701f-4cc8-b46e-9e1f00509a4c",
+      "x": 30555,
+      "y": 961,
+      "width": 78,
+      "height": 189,
+      "class": "Arrows"
+    },
+    {
+      "id": "51384bae-1d12-4f40-967e-406733f1e12d",
+      "x": 30765,
+      "y": 1735,
+      "width": 78,
+      "height": 189,
+      "class": "Arrows"
+    },
+    {
+      "id": "0d9bce15-44d4-48aa-b6d1-35b6cb3d26eb",
+      "x": 30646,
+      "y": 1749,
+      "width": 78,
+      "height": 189,
+      "class": "Arrows"
+    },
+    {
+      "id": "b7352715-ccc8-47a4-8076-46b89bfc58d6",
+      "x": 30853,
+      "y": 2530,
+      "width": 90,
+      "height": 201
+    },
+    {
+      "id": "b2798c13-40e0-470c-bdb1-e308f9fd2fe9",
+      "x": 30725,
+      "y": 2538,
+      "width": 90,
+      "height": 190,
+      "class": "Arrows"
+    },
+    {
+      "id": "1ea97313-6720-420b-b160-0372d018085f",
+      "x": 30804,
+      "y": 3327,
+      "width": 90,
+      "height": 201,
+      "class": "Arrows"
+    },
+    {
+      "id": "bd447d51-5576-4e1b-856d-8641c45fb1d9",
+      "x": 30929,
+      "y": 3318,
+      "width": 90,
+      "height": 201,
+      "class": "Arrows"
+    },
+    {
+      "id": "86b59191-594c-416a-a8fd-8b657ed91a4f",
+      "x": 30932,
+      "y": 3677,
+      "width": 136,
+      "height": 105
+    },
+    {
+      "id": "9a5638d2-baf8-47c1-a019-d9ed8a4085bc",
+      "x": 31182,
+      "y": 4701,
+      "width": 80,
+      "height": 208,
+      "class": "Arrows"
+    },
+    {
+      "id": "c7e76da9-b5f6-45d4-9c9e-fdf0215e8709",
+      "x": 31213,
+      "y": 5503,
+      "width": 80,
+      "height": 208,
+      "class": "Arrows"
+    },
+    {
+      "id": "f53cc9ad-b66a-4955-95d7-df4000b899c3",
+      "x": 31229,
+      "y": 6282,
+      "width": 80,
+      "height": 208,
+      "class": "Arrows"
+    },
+    {
+      "id": "bd864509-f181-4119-8831-7fd1fe52d58b",
+      "x": 31323,
+      "y": 8303,
+      "width": 79,
+      "height": 182,
+      "class": "Arrows"
+    },
+    {
+      "id": "63fe6b57-87db-454a-8dea-eec4bf09cd3f",
+      "x": 31251,
+      "y": 7403,
+      "width": 79,
+      "height": 66,
+      "class": "Arrows"
+    },
+    {
+      "id": "e57f05e8-0fe5-47bc-b777-ef190fb94bb2",
+      "x": 31259,
+      "y": 3588,
+      "width": 93,
+      "height": 101,
+      "class": "Bike Symbol"
+    },
+    {
+      "id": "b891e61c-ae44-4460-ae36-462ecb4087fe",
+      "x": 40427,
+      "y": 53499,
+      "width": 99,
+      "height": 180,
+      "class": "Arrows",
+      "angle": 334
+    },
+    {
+      "id": "38187a42-2056-4706-a245-2f573251b4af",
+      "x": 40904,
+      "y": 54382,
+      "width": 111,
+      "height": 170,
+      "class": "Arrows",
+      "angle": 332.1
+    },
+    {
+      "id": "b7d4d865-3a31-4375-a2a4-7a5524596ccb",
+      "x": 41440,
+      "y": 55247,
+      "width": 111,
+      "height": 170,
+      "class": "Arrows",
+      "angle": 332.8
+    },
+    {
+      "id": "b7aebf3a-84af-48f5-8560-01ac646ba4a8",
+      "x": 42009.104346279295,
+      "y": 56032.512218735224,
+      "width": 116,
+      "height": 227,
+      "class": "Arrows",
+      "angle": 327.5
+    },
+    {
+      "id": "8becc72c-f549-4c53-b288-0932e311aa61",
+      "x": 42599,
+      "y": 56845,
+      "width": 116,
+      "height": 227,
+      "class": "Arrows",
+      "angle": 322.7
+    },
+    {
+      "id": "558498f3-041a-4d76-a504-6b3fdee583bc",
+      "x": 42478,
+      "y": 56913,
+      "width": 116,
+      "height": 227,
+      "class": "Arrows",
+      "angle": 324
+    },
+    {
+      "id": "f6f2965b-b837-4f0b-aaa8-666da3cccac1",
+      "x": 43052,
+      "y": 57482,
+      "width": 116,
+      "height": 227,
+      "class": "Arrows",
+      "angle": 324.4
+    },
+    {
+      "id": "b34b3652-dc89-495d-a891-dd3aefe5b7a5",
+      "x": 42942,
+      "y": 57578,
+      "width": 116,
+      "height": 227,
+      "class": "Arrows",
+      "angle": 327.4
+    },
+    {
+      "id": "f280c8c1-9832-44ce-a2a8-7a95c59026f3",
+      "x": 43579,
+      "y": 58134,
+      "width": 106,
+      "height": 204,
+      "class": "Arrows",
+      "angle": 324
+    },
+    {
+      "id": "5fa1aded-ad63-40cd-9489-d5db1c4409f9",
+      "x": 43366,
+      "y": 58308,
+      "width": 106,
+      "height": 204,
+      "class": "Arrows",
+      "angle": 336.7
+    },
+    {
+      "id": "8882d432-3d8e-49df-aa53-5bd99f935545",
+      "x": 45006,
+      "y": 59153,
+      "width": 56,
+      "height": 66,
+      "class": "Manhole",
+      "angle": 312.1
+    },
+    {
+      "id": "a3a30fa4-aadc-4478-9beb-09ed146eac43",
+      "x": 45094,
+      "y": 58858,
+      "width": 56,
+      "height": 66,
+      "class": "Manhole"
+    },
+    {
+      "id": "49ac3177-882e-4576-bc12-c19b649fcc97",
+      "x": 43941.67943581126,
+      "y": 59812.901779747095,
+      "width": 72,
+      "height": 179,
+      "class": "Arrows",
+      "angle": 46.8
+    },
+    {
+      "id": "677f23a7-8632-4ea1-92a2-e9ab7a0938ce",
+      "x": 45099,
+      "y": 59504,
+      "width": 72,
+      "height": 179,
+      "class": "Arrows",
+      "angle": 320.7
+    },
+    {
+      "id": "7c82ce05-7867-4e30-ac55-a835f724fc24",
+      "x": 44989,
+      "y": 59602,
+      "width": 72,
+      "height": 179,
+      "class": "Arrows",
+      "angle": 319.1
+    },
+    {
+      "id": "05ae84c3-8af2-4525-83a7-71085ab3602b",
+      "x": 45290.22808960898,
+      "y": 59328.8715055838,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 339.3
+    },
+    {
+      "id": "2381533f-c655-4589-aa76-0fcd7f600cdb",
+      "x": 44940,
+      "y": 58110,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 235.1
+    },
+    {
+      "id": "d90ce705-94b9-4ee3-9cef-36ac9da02ec0",
+      "x": 45015,
+      "y": 58228,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 232.3
+    },
+    {
+      "id": "14cca62b-64ff-4923-9362-3fc152c55591",
+      "x": 45816,
+      "y": 57599,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 226.2
+    },
+    {
+      "id": "d36ab083-dc31-4173-b6f6-248f8a70044a",
+      "x": 45727,
+      "y": 57490,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 226.2
+    },
+    {
+      "id": "da9fa038-68e0-4d8c-bd77-241010c65382",
+      "x": 46492,
+      "y": 56831,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 227.8
+    },
+    {
+      "id": "0b2e388e-01f7-4749-b36d-597d99c37b8e",
+      "x": 46575,
+      "y": 56944,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 222.6
+    },
+    {
+      "id": "f9200f68-5d4d-4178-b7fa-8df1939adce8",
+      "x": 47266,
+      "y": 56198,
+      "width": 72,
+      "height": 206,
+      "class": "Arrows",
+      "angle": 235.3
+    },
+    {
+      "id": "f2f52617-66c9-4d16-a52c-5f110f2f1ac3",
+      "x": 47355.96193623148,
+      "y": 56316.28850528377,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 233.8
+    },
+    {
+      "id": "15f3d477-02c3-4539-893c-a189142e1e25",
+      "x": 48139,
+      "y": 55706,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 235.2
+    },
+    {
+      "id": "9eee3573-1f7c-4e0c-b98a-8447771ab9bd",
+      "x": 48063,
+      "y": 55593,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 235.8
+    },
+    {
+      "id": "534cb79b-0028-4e75-8789-4e75be1e1ef3",
+      "x": 48948,
+      "y": 55095,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 235.7
+    },
+    {
+      "id": "04ae8588-c1ff-443c-84f5-8cbdc3abb828",
+      "x": 43132,
+      "y": 60675,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 34.8
+    },
+    {
+      "id": "e9d319b6-bf4c-488d-814d-3c67e486f98e",
+      "x": 42998,
+      "y": 60573,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 32.4
+    },
+    {
+      "id": "b2f43d55-4b18-4d27-84b8-cb92c6f56a0e",
+      "x": 42506,
+      "y": 61457,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 22.6
+    },
+    {
+      "id": "862029bb-c4ef-474e-8ad6-d8ce76daf22d",
+      "x": 42131,
+      "y": 62396,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 18.1
+    },
+    {
+      "id": "844b7bc5-b145-4053-8436-4b7404bba7f1",
+      "x": 45874,
+      "y": 60128,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 319.2
+    },
+    {
+      "id": "54caf117-40ac-47b9-b731-de943af7259a",
+      "x": 45759,
+      "y": 60220,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 316.8
+    },
+    {
+      "id": "e735bff0-3ffe-4d19-9d14-7eca94593f9d",
+      "x": 45644,
+      "y": 60325,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 321.3
+    },
+    {
+      "id": "d1c734e2-9b3f-4b76-8b33-6a03194c5ded",
+      "x": 46537,
+      "y": 60853,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 322.5
+    },
+    {
+      "id": "b9e341b4-2be8-47ee-b888-586fb7adaa08",
+      "x": 46435,
+      "y": 60958,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 318.9
+    },
+    {
+      "id": "6e2ead40-0a0a-426b-98e4-294337be11e4",
+      "x": 46330,
+      "y": 61064,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 314.7
+    },
+    {
+      "id": "fe0f1105-34a1-4d63-bf03-186992d67eec",
+      "x": 47138,
+      "y": 61690,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 319.2
+    },
+    {
+      "id": "9679b340-daa7-45e6-928a-2514b229613c",
+      "x": 47849,
+      "y": 62397,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 315.7
+    },
+    {
+      "id": "82cece7c-dbc5-4442-b5f3-c686078b6413",
+      "x": 48572,
+      "y": 63084,
+      "width": 72,
+      "height": 222,
+      "class": "Arrows",
+      "angle": 315.6
+    },
+    {
+      "id": "c7aaa967-e546-5e58-bd29-e129566b3dc8",
+      "x": 83177,
+      "y": 82352,
+      "width": 40,
+      "height": 35,
+      "class": "Manhole",
+      "source": "model-checked"
+    },
+    {
+      "id": "76d4191b-1949-5ba1-aa6f-b04aa25bc61f",
+      "x": 45137,
+      "y": 59449,
+      "width": 22,
+      "height": 25,
+      "class": "Gully",
+      "source": "model"
+    },
+    {
+      "id": "102b5108-9d36-5342-8237-9c89f164d0db",
+      "x": 80438,
+      "y": 85513,
+      "width": 29,
+      "height": 29,
+      "class": "Manhole",
+      "source": "model"
+    },
+    {
+      "id": "93a385dd-b29a-5400-b5f8-17b15032838f",
+      "x": 44852,
+      "y": 59118,
+      "width": 24,
+      "height": 17,
+      "class": "Gully",
+      "source": "model"
+    },
+    {
+      "id": "54a5dada-b487-52f6-b197-7d0b8260a671",
+      "x": 81849,
+      "y": 83842,
+      "width": 22,
+      "height": 22,
+      "class": "Gully",
+      "source": "model"
+    },
+    {
+      "id": "8793bcb9-feae-5877-b42a-ef11010d3baa",
+      "x": 87817,
+      "y": 75693,
+      "width": 72,
+      "height": 67,
+      "class": "Gully",
+      "source": "model"
+    }
+  ],
+  "classes": [
+    "Arrows",
+    "Bike Symbol",
+    "Gully",
+    "Manhole",
+    "Yield Triangle",
+    "Pipe outlet",
+    "Unsure"
+  ]
+}
