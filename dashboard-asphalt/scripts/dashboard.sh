@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Set up and start the K158 dashboard in one go (safe to re-run: every step is skipped when already done).
-#   scripts/dashboard.sh --download-data download both default K158 orthophotos, then start on port 8097
-#   scripts/dashboard.sh --port 8098     use existing data and start on port 8098
-#   SKIP_START=1 scripts/dashboard.sh --download-data    install and fetch data without starting
+#   dashboard-asphalt/scripts/dashboard.sh --download-data download the entire dataset (about 19 GB), then start on port 8097
+#   dashboard-asphalt/scripts/dashboard.sh --port 8098     use existing data and start on port 8098
+#   SKIP_START=1 dashboard-asphalt/scripts/dashboard.sh --download-data    install and fetch data without starting
 # Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff and facebook/sam3.
 # Set OPENAI_API_KEY before starting if you want to use the optional OpenAI Vision provider.
 set -euo pipefail
@@ -18,7 +18,7 @@ while (($#)); do
   shift
 done
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 REPO="svaichu/bunte-geotiff"
@@ -58,14 +58,8 @@ pixi run hf auth whoami | head -1
 
 # 4. data (git-ignored; do not commit or publish it)
 if [[ "$DOWNLOAD_DATA" == "1" ]]; then
-  step "fetching the two default orthophotos into $DATA/"
-  for file in "${FILES[@]}"; do
-    if [[ -f "$DATA/$file" ]]; then
-      echo "already present: $file"
-    else
-      pixi run hf download "$REPO" --repo-type dataset --local-dir "$DATA" --include "$file"
-    fi
-  done
+  step "fetching the entire dataset $REPO into $DATA/ (files already up to date are skipped)"
+  pixi run hf download "$REPO" --repo-type dataset --local-dir "$DATA"
 elif [[ "${SKIP_START:-0}" != "1" ]]; then
   missing=0
   for file in "${FILES[@]}"; do
@@ -75,11 +69,11 @@ elif [[ "${SKIP_START:-0}" != "1" ]]; then
     fi
   done
   if [[ "$missing" == "1" ]]; then
-    echo "Download the default TIFFs with: scripts/dashboard.sh --download-data" >&2
+    echo "Download the dataset with: dashboard-asphalt/scripts/dashboard.sh --download-data" >&2
     exit 1
   fi
 else
-  echo "data download skipped; pass --download-data to fetch the default TIFFs"
+  echo "data download skipped; pass --download-data to fetch the dataset"
 fi
 
 # 5. start

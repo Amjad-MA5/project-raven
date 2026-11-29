@@ -152,10 +152,11 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None, area_calculation=None) -> ThreadingHTTPServer:
+                comparison=None, roads=None, area_calculation=None, *, osm_guided: bool = False) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
-    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
+    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``osm_guided`` says the
+    analyzer has an OSM guide even when ``roads`` is not that OSM graph.
     """
     facts = source_info(source, tiles, design, comparison)
     facts["segmenters"] = [{
@@ -174,12 +175,14 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
         if roads.osm is not None:
             facts["segmenters"].append({"id": "graph", "name": "OSM reference graph",
                                          "description": "Mapped OSM centerlines.", "inference": False})
-            facts["osm_guidance"] = {"enabled": True, "buffer_m": 10}
+            osm_guided = True
         else:
             default_model = "graph"
             facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)",
                                             "description": "Precomputed road mask.", "inference": False})
         facts["graph"] = roads.summary()
+    if osm_guided:
+        facts["osm_guidance"] = {"enabled": True, "buffer_m": 10}
     facts["default_segmenter"] = default_model
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()

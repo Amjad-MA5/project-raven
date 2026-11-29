@@ -1,10 +1,11 @@
-"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder] [--port 8097]``"""
+"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder] [--osm-xml extract.osm] [--port 8097]``"""
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
 import rasterio
 from tif_loader import TifSource
 
@@ -22,12 +23,44 @@ K158_EARLIER = DATA / "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_z
 K158_ROADS = Path(__file__).resolve().parents[2] / "data/roadgraph"
 
 
-def register_segmenters(*, osm_guided: bool = False) -> dict:
+def register_segmenters() -> dict:
     """Built-in provider registry. Add a method here and expose its metadata on the provider."""
+    sam3 = Sam3Road(detect_vehicles=True)         # the OSM guide fills the road gaps that vehicles leave
+    sam3.display_name = "SAM 3 with OSM guide"
+    sam3.description = "Segments the asphalt road surface locally, guided by OpenStreetMap roads."
     return {
-        "sam3": Sam3Road(detect_vehicles=osm_guided),
+        "sam3": sam3,
         "openai": OpenAIVisionRoad(),
     }
+
+
+def osm_folder(source) -> Path:
+    """Where the OpenStreetMap guide of a raster is kept; the dataset ships those of the two K158 surveys."""
+    for raster, name in ((K158, "k158_261105_osm"), (K158_EARLIER, "k158_260115_osm")):
+        if source.path == raster.resolve():
+            return DATA / "roadgraph" / name
+    return K158_ROADS / "osm" / source.path.stem
+
+
+def load_osm_graph(source, folder: Path, osm_xml=None):
+    """The OpenStreetMap graph of ``source``: read from ``folder``, or built there if absent or made for another grid."""
+    from .roadgraph import RoadGraph
+    if osm_xml is None and (folder / "graph.json").is_file():
+        graph = RoadGraph.load(folder)
+        if graph.osm is None:
+            graph.close()
+            raise ValueError(f"{folder} holds a segmented road graph, not an OpenStreetMap one; move it elsewhere")
+        if ((graph.source["width"], graph.source["height"]) == (source.width, source.height)
+                and np.allclose(graph.source["transform"], source.info["transform"][:6])):
+            return graph
+    print(f"building the OpenStreetMap guide in {folder} …", flush=True)
+    try:
+        from .roadgraph.osm import build
+        build(source.path, folder, osm_xml=osm_xml)
+    except Exception as exc:
+        raise ValueError(f"could not build the OpenStreetMap guide ({type(exc).__name__}: {exc}). "
+                         "If OpenStreetMap cannot be reached, pass --osm-xml with a saved extract") from exc
+    return RoadGraph.load(folder)
 
 
 def main(argv=None) -> int:
@@ -38,7 +71,8 @@ def main(argv=None) -> int:
     parser.add_argument("--before-mask", help="road_mask.tif built from the earlier survey")
     parser.add_argument("--after-mask", help="road_mask.tif built from the latest survey")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
-    parser.add_argument("--roads", help="folder of a precomputed road graph; an OSM graph guides visible segmentation")
+    parser.add_argument("--roads", help="folder of a precomputed road graph to show, or of an OSM graph to use as the guide")
+    parser.add_argument("--osm-xml", help="rebuild the OSM guide from this saved extract instead of the cached or downloaded roads")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
@@ -74,12 +108,17 @@ def main(argv=None) -> int:
             from .roadgraph import RoadGraph
             roads = RoadGraph.load(args.roads)
             print(f"road graph: {roads.summary()['count']} stretches from {args.roads}", flush=True)
-        osm_guide = None
         if roads is not None and roads.osm is not None:
-            from .road_tracking.osm_guide import OsmRoadGuide
-            osm_guide = OsmRoadGuide(roads, source.info["transform"])
-        segmenters = register_segmenters(osm_guided=osm_guide is not None)
-        analyzer = Analyzer(source, coverage, segmenters=segmenters,
+            if args.osm_xml:
+                parser.error("--osm-xml cannot be combined with an OpenStreetMap graph in --roads")
+            osm_graph = roads
+        else:
+            osm_graph = load_osm_graph(source, osm_folder(source), args.osm_xml)
+            roads = roads or osm_graph
+        print(f"OpenStreetMap guide: {osm_graph.summary()['count']} mapped road edges from {osm_graph.folder}", flush=True)
+        from .road_tracking.osm_guide import OsmRoadGuide
+        osm_guide = OsmRoadGuide(osm_graph, source.info["transform"])
+        analyzer = Analyzer(source, coverage, segmenters=register_segmenters(),
                             split_turns=False, osm_guide=osm_guide)
         area_calculation = RoadAreaCalculation(comparison, earlier, source, analyzer) if comparison else None
         design_path = Path(args.design).expanduser() if args.design else None
@@ -87,7 +126,8 @@ def main(argv=None) -> int:
         if design_path is not None:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
-        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, area_calculation)
+        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, area_calculation,
+                             osm_guided=True)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

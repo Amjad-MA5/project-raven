@@ -59,8 +59,8 @@ method-specific server or UI branch. The first registry entry is the default unl
 All providers use `grid.ANALYSIS_LEVEL` (10 cm/px for the K158 imagery), regardless of map zoom.
 The viewport determines which image chips are requested. Up to 64 visible chips are scheduled in a
 batch, and completed results are cached by method and chip. No adjacent chips are scheduled ahead.
-When an OSM graph is supplied, every inference provider is restricted to visible chips within its
-10 m centerline buffer. The precomputed graph display is a separate non-inference option.
+The dashboard always loads an OSM graph, and every inference provider is restricted to visible chips
+within its 10 m centerline buffer. The graph display is a separate non-inference option.
 
 The cut-based area comparison uses the selected inference method on both surveys at the same
 analysis level. It takes the connected road-mask section between the first and latest cut and uses
