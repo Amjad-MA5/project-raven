@@ -8,6 +8,7 @@ counts them, and compares two survey dates.
 - [Quick start](#quick-start)
 - [Using the map](#using-the-map)
 - [Compare surveys](#compare-surveys)
+- [Invoice counted objects](#invoice-counted-objects)
 - [Detection methods](#detection-methods)
 - [Road map](#road-map)
 - [Limits](#limits)
@@ -64,6 +65,7 @@ pixi run dashboard-detection --port 8099                                     # a
 | `--roi-earlier FILE` | road map of the earlier survey (default: the same as `--roi`) |
 | `--weights ID=FILE` | weight file of a method, repeatable |
 | `--design FILE.xml` | LandXML surface, drawn as orange lines |
+| `--contract FILE` | GAEB contract bill (X83, X84, X86) that prices [invoices](#invoice-counted-objects) |
 | `--port N` | default `8097` |
 
 `scripts/dashboard.sh` passes these options through.
@@ -96,6 +98,51 @@ With two surveys loaded, the **View** menu offers:
 
 A different count between the surveys can come from the model as well as from the road: check the boxes.
 
+## Invoice counted objects
+
+The **Invoice** panel bills the detected objects per piece. **Count objects for invoice** is enabled once the latest
+survey is fully scanned (about two minutes for both K158 surveys on an NVIDIA L4).
+
+1. Set **Minimum score**, then click **Count objects for invoice**. This freezes every object on the road map at or above
+   that score, numbered north to south. Changing the score or method drops the count.
+2. Choose the **contract item** for each class. Only priced items per piece (`Stk`) are offered; for arrows in the
+   example bill that is `05.0010`.
+3. Choose the **billed quantity**:
+   - **All counted objects**, including those that existed before.
+   - **Newly detected since the earlier survey**: needs both surveys fully scanned when you count. An object is new if
+     the earlier survey shows imagery there but no detection of its class (at any score) overlapping it or within 1.5 m.
+     Objects without earlier imagery are not billed on this basis.
+4. Check the list: click an object to see it on the map and untick wrong ones.
+5. Set the invoice number and date, tick **I checked the counted objects on the map**, and click
+   **Create draft invoice**.
+
+| File | Content |
+|---|---|
+| Printable invoice (HTML) | parties, lines, net, VAT, total, position sketch and a table of every counted object; print it to PDF from the browser |
+| GAEB X89 | the invoice for billing software |
+| Measurement file (JSON) | the quantities in Raven's [input format](../processing-api/API.md) |
+| Counted objects (GeoJSON) | boxes in map coordinates, each marked billed or not and why |
+
+**Prices.** Without `--contract`, the K158 survey uses the example bill in `processing-api/examples/`, whose names and
+prices are invented; the panel and the invoice say so. Pass your own:
+
+```bash
+pixi run dashboard-detection --contract path/to/contract.X86
+```
+
+The contract must name both parties with street, postcode and city. Other rasters need `--contract` to show the panel.
+
+**Limits.** Every invoice is a draft:
+
+- Quantities are model detections checked only by you. Objects the model **missed** cannot be added.
+- "Newly detected" can be the model's doing: an object it missed in the earlier survey counts as new.
+- No tax number, bank details or deduction of earlier payments, and no check against earlier invoices: the same object
+  can be billed twice.
+- Counts and invoices stay in memory (the last 50); download what you want to keep before stopping the dashboard.
+
+The dashboard calls the billing code of [`processing-api`](../processing-api/README.md) directly; no second service is
+needed.
+
 ## Detection methods
 
 | Method (ID) | Scale | Weights file |
@@ -123,8 +170,8 @@ Both surveys use the November map unless `--roi-earlier` is given.
 
 - Objects outside the road map are not found.
 - Objects larger than the tile overlap (6.4 m at 5 cm/px) can be missed.
-- Results are held in memory, lost when the server stops, and cannot be exported. For files, use
-  `pixi run roadmarks detect` ([roadmarks](roadmarks/README.md)).
+- Results are held in memory and lost when the server stops. Only an [invoice's files](#invoice-counted-objects) can be
+  downloaded; for detection files alone, use `pixi run roadmarks detect` ([roadmarks](roadmarks/README.md)).
 - One viewer at a time: with two tabs open, the latest request steers the model and the order of the tiles.
 - 8-bit rasters only.
 - The server listens on `127.0.0.1` only and refuses other host names. It writes nothing to disk.
@@ -142,7 +189,8 @@ Rasters are read through [`tif-loader`](../tif-loader/README.md).
 | Path | Contents |
 |---|---|
 | `dashboard_detection/__main__.py` | command line and method registry (`register_detectors()`) |
-| `dashboard_detection/server.py`, `web/index.html` | HTTP API (tiles, detections) and the page |
+| `dashboard_detection/server.py`, `web/index.html` | HTTP API (tiles, detections, invoices) and the page |
+| `dashboard_detection/invoicing.py` | draft invoices for counted objects, using `processing-api/raven_api/` |
 | `dashboard_detection/object_detection/` | `harness.py` (method contract), `detector.py` (YOLO), `analyzer.py` (background scan and results) |
 | `dashboard_detection/comparison.py`, `coverage.py`, `design.py` | survey comparison, where the raster has imagery, LandXML lines |
 | [`roadmarks/`](roadmarks/README.md) | tiling and merging used by the dashboard; training, evaluation and batch detection |

@@ -9,11 +9,15 @@
   /compare/{earlier,difference}/<z>/<x>/<y>.jpg
                              earlier survey or visual RGB difference, aligned to the latest raster
   /overview.jpg              the whole raster, small
+  /api/invoice/contract      contract items billed per piece
+  /api/count                 (POST) the objects of the latest survey, frozen for an invoice
+  /api/invoice               (POST) draft invoice for counted objects
+  /api/invoice/<id>/<file>   invoice.html, invoice.x89, measurement.json, objects.geojson
 
 Views and boxes are in pixels of the latest raster. The server binds to 127.0.0.1 and refuses requests whose
 Host header is not a loopback name (any port, so a forwarded port works). Tiles and boxes live in memory only.
 Method metadata in ``/api/info`` describes each method and whether its image tiles leave the machine.
-Nothing is written to disk.
+Counts and invoices are held in memory too. Nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 from affine import Affine
 from PIL import Image
+from raven_api.contract import ApiError
 
 from .object_detection.harness import input_spec
 
@@ -39,6 +44,8 @@ TILE = 256
 BACKGROUND = (18, 22, 27)
 OVERVIEW_SIDE = 360
 MAX_URL = 2000
+MAX_BODY = 1 << 20
+INVOICE_PATH = re.compile(r"^/api/invoice/(inv-[0-9a-f]{12})/([a-z0-9.]{1,32})$")
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
@@ -151,10 +158,11 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None) -> ThreadingHTTPServer:
+                comparison=None, invoicing=None) -> ThreadingHTTPServer:
     """``analyzer`` is an ``object_detection.analyzer.Analyzer`` whose "latest" survey is ``source``.
 
-    ``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
+    ``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None; ``invoicing`` an
+    ``invoicing.Invoicing`` of the same analyzer, or None.
     """
     facts = source_info(source, tiles, design, comparison)
     facts["detectors"] = [{
@@ -167,6 +175,7 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
     facts["default_detector"] = analyzer.default_model
     facts["score_floor"] = analyzer.floor
     facts["surveys"] = {key: survey.label for key, survey in analyzer.surveys.items()}
+    facts["invoicing"] = invoicing is not None
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     raster = Affine(*source.info["transform"][:6])
@@ -177,12 +186,14 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
         protocol_version = "HTTP/1.1"
         timeout = 60
 
-        def _send(self, status: int, body: bytes, content_type: str):
+        def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -203,6 +214,15 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if url.path == "/api/info":
                     return self._send(200, info, "application/json")
+                if url.path == "/api/invoice/contract" and invoicing is not None:
+                    return self._send(200, json.dumps(invoicing.contract()).encode(), "application/json")
+                if (match := INVOICE_PATH.fullmatch(url.path)) and invoicing is not None:
+                    if (found := invoicing.document(*match.groups())) is None:
+                        return self._error(404, "this invoice is no longer available: create it again")
+                    body, kind, name = found
+                    headers = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"} \
+                        if match[2].endswith(".html") else {"Content-Disposition": f'attachment; filename="{name}"'}
+                    return self._send(200, body, kind, headers)
                 if url.path == "/api/design" and design_body is not None:
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
@@ -232,6 +252,34 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
             except BadRequest as exc:
                 return self._error(400, str(exc))
             except Exception:                    # never send paths or stack frames to the client
+                traceback.print_exc()
+                return self._error(500, "internal error; see the server log")
+
+        def _refuse(self, status: int, message: str):
+            self.close_connection = True              # the body may be unread
+            self._error(status, message)
+
+        def do_POST(self):
+            if not HOST.match(self.headers.get("Host") or ""):
+                return self._refuse(403, "host not allowed: open the dashboard as localhost or 127.0.0.1")
+            action = {"/api/count": ("count", 200), "/api/invoice": ("create", 201)}.get(urlsplit(self.path).path)
+            if action is None or invoicing is None:
+                return self._refuse(404, "not found")
+            # another website cannot send this type here without a preflight, which is not answered
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                return self._refuse(415, "send application/json")
+            length = self.headers.get("Content-Length", "")
+            if not length.isdigit() or not 1 <= int(length) <= MAX_BODY:
+                return self._refuse(400, f"the body must hold 1 to {MAX_BODY} bytes")
+            try:
+                payload = json.loads(self.rfile.read(int(length)))
+                answer = getattr(invoicing, action[0])(payload)
+                return self._send(action[1], json.dumps(answer).encode(), "application/json")
+            except ApiError as exc:
+                return self._error(exc.status, exc.message)
+            except ValueError as exc:
+                return self._error(400, str(exc))
+            except Exception:
                 traceback.print_exc()
                 return self._error(500, "internal error; see the server log")
 

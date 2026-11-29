@@ -41,6 +41,19 @@
     #fff 7px 9px, #18212a 9px 10px, transparent 10px); }
   #swipe-divider span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     border: 1px solid white; border-radius: 16px; padding: 1px 6px; background: #222c34; color: white; }
+  #invoice-panel[hidden], #invoice-form[hidden] { display: none; }
+  #invoice-panel button.wide { width: 100%; margin: 6px 0 3px; }
+  button:disabled { opacity: .5; cursor: default; }
+  #invoice-panel label { display: block; font-size: 12px; margin-top: 7px; }
+  #invoice-panel select, #invoice-panel input:not([type=checkbox]) { display: block; width: 100%; margin: 2px 0 0;
+    font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 4px 6px; }
+  #invoice-panel label.row { display: flex; align-items: flex-start; gap: 6px; }
+  #invoice-objects { max-height: 190px; overflow-y: auto; border: 1px solid #2c3742; border-radius: 5px; margin-top: 4px; }
+  #invoice-objects div { display: flex; gap: 6px; align-items: center; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+  #invoice-objects div.focused { background: #31404e; }
+  #invoice-objects button { flex: 1; text-align: left; font-size: 12px; background: none; border: 0; padding: 2px; }
+  #invoice-result { white-space: pre-line; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  #invoice-result a { color: #63dbf7; }
   main { position: relative; min-width: 0; min-height: 0; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
   #map.dragging { cursor: grabbing; }
@@ -88,6 +101,26 @@
     <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.60</span></div>
     <input type="range" id="score" min="0.25" max="0.95" step="0.01" value="0.6" aria-label="Minimum score">
     <div id="detections" class="muted" aria-live="polite"></div>
+  </section>
+  <section id="invoice-panel" hidden>
+    <h2>Invoice</h2>
+    <div class="muted" id="invoice-contract"></div>
+    <button type="button" class="wide" id="count-objects" disabled>Count objects for invoice</button>
+    <div class="muted" id="count-status" aria-live="polite"></div>
+    <div id="invoice-form" hidden>
+      <div id="invoice-items"></div>
+      <label for="invoice-basis">Billed quantity</label>
+      <select id="invoice-basis"></select>
+      <label>Check the objects: click one to see it, untick wrong ones</label>
+      <div id="invoice-objects" class="muted"></div>
+      <label for="invoice-number">Invoice number</label>
+      <input id="invoice-number" maxlength="20" value="1">
+      <label for="invoice-date">Invoice date</label>
+      <input id="invoice-date" type="date">
+      <label class="row muted"><input type="checkbox" id="invoice-confirm"> I checked the counted objects on the map</label>
+      <button type="button" class="wide" id="create-invoice" disabled>Create draft invoice</button>
+      <div id="invoice-result" class="muted" aria-live="polite"></div>
+    </div>
   </section>
   <section id="designPanel" hidden>
     <h2><span class="swatch design" style="background:#ff9d00;border-color:#ff9d00"></span>Design (planned)</h2>
@@ -265,6 +298,7 @@ function frame() {
   } else {
     drawTiles('tiles', 0, s.w, need); drawDesign(); drawBoxes('latest', 0, s.w);
   }
+  drawCounted();
   wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
   pumpTiles(); drawMini();
 }
@@ -297,7 +331,7 @@ async function detect() {
       results[date] = body;
       if (['loading', 'scanning'].includes(body.state)) next = 1000;   // keep the counts moving
     }
-    if (asked === generation) { status(); draw(); }
+    if (asked === generation) { status(); invoiceControls(); draw(); }
   } catch (error) {
     banner(`Server not reachable: ${error.message}`); next = 2000;
   }
@@ -397,14 +431,16 @@ mini.addEventListener('pointermove', e => { if (e.buttons) miniMove(e); });
 $('#in').onclick = () => zoomBy(1 / 1.6);
 $('#out').onclick = () => zoomBy(1.6);
 $('#fit').onclick = fit;
-$('#score').oninput = () => { $('#scoreValue').textContent = minScore().toFixed(2); save('score', $('#score').value); draw(); ask(); };
+$('#score').oninput = () => { $('#scoreValue').textContent = minScore().toFixed(2); save('score', $('#score').value);
+  dropCount('The minimum score changed: count again.'); draw(); ask(); };
 $('#show').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 $('#detector').onchange = () => {
   activeDetector = $('#detector').value; save('detector', activeDetector);
   generation++; for (const date of Object.keys(results)) delete results[date];
   $('#detections').replaceChildren(); $('#tip').hidden = true;
-  providerNote(); draw(); ask();
+  dropCount('The method changed: count again.');
+  providerNote(); invoiceControls(); draw(); ask();
 };
 function providerNote() {
   const provider = info.detectors.find(item => item.id === activeDetector);
@@ -414,6 +450,151 @@ function providerNote() {
       provider.image_handling === 'local' ? 'Processing runs locally.' : 'Image handling is not specified.'].join(' ');
 }
 window.addEventListener('resize', () => info && moved());
+
+// ---------------------------------------------------------------- invoice for the counted objects
+let counted = null, contract = null, invoiceBusy = false, focused = 0;   // counted: the answer of /api/count
+const excluded = new Set(), classItems = new Map();                      // object numbers; class -> contract item
+const amount = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+const billable = o => !excluded.has(o.no) && classItems.get(o.cls) && ($('#invoice-basis').value !== 'new' || o.new === true);
+async function post(path, body) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || response.statusText);
+  return answer;
+}
+function invoiceControls() {
+  if (!info?.invoicing) return;
+  const latest = results.latest, ready = latest?.state === 'done';
+  $('#count-objects').disabled = invoiceBusy || !ready || !contract?.items.length;
+  if (!counted && !invoiceBusy) $('#count-objects').title = ready ? '' : 'Available once the latest survey is fully scanned';
+  const chosen = counted ? counted.objects.filter(billable).length : 0;
+  $('#create-invoice').disabled = invoiceBusy || !chosen || !$('#invoice-confirm').checked || !$('#invoice-number').value.trim();
+  $('#create-invoice').textContent = counted ? `Create draft invoice · ${chosen} Stk` : 'Create draft invoice';
+}
+function changed() {                     // anything that alters the invoice has to be confirmed again
+  $('#invoice-confirm').checked = false; $('#invoice-result').replaceChildren();
+  invoiceControls(); draw();
+}
+function dropCount(note = '') {
+  if (!counted) return;
+  counted = null; focused = 0; excluded.clear(); classItems.clear();
+  $('#invoice-form').hidden = true; $('#count-status').textContent = note;
+  changed();
+}
+function showObject(o) {
+  focused = o.no;
+  for (const row of $('#invoice-objects').children) row.classList.toggle('focused', +row.dataset.no === o.no);
+  if (surveyMode === 'earlier') { $('#survey-mode').value = 'latest'; $('#survey-mode').onchange(); }
+  if (surveyMode === 'swipe') { $('#survey-split').value = '0'; $('#survey-split').oninput(); }
+  view = { x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, scale: 30 / info.resolution[0] / size().w };   // 30 m wide
+  moved();
+}
+function showCount() {
+  const classes = [...new Set(counted.objects.map(o => o.cls))].sort();
+  $('#invoice-items').replaceChildren(...classes.map(cls => {
+    const label = document.createElement('label'), select = document.createElement('select');
+    select.add(new Option('not billed', ''));
+    for (const item of contract.items)
+      select.add(new Option(`${item.oz} ${item.short_text} · ${amount(item.unit_price)} ${contract.currency}`, item.oz));
+    select.onchange = () => { select.value ? classItems.set(cls, select.value) : classItems.delete(cls); changed(); };
+    label.append(`Contract item for ${counted.objects.filter(o => o.cls === cls).length} × ${cls}`, select);
+    return label;
+  }));
+  const basis = $('#invoice-basis'), added = counted.objects.filter(o => o.new === true).length;
+  basis.replaceChildren(new Option(`All counted objects · ${counted.objects.length}`, 'total'),
+    new Option(counted.compared ? `Newly detected since the earlier survey · ${added}` : 'Newly detected: not compared', 'new'));
+  basis.options[1].disabled = !counted.compared;
+  $('#invoice-objects').replaceChildren(...counted.objects.map(o => {
+    const row = document.createElement('div'), box = document.createElement('input'), show = document.createElement('button');
+    row.dataset.no = o.no; box.type = 'checkbox'; box.checked = true; box.setAttribute('aria-label', `Bill object ${o.no}`);
+    box.onchange = () => { box.checked ? excluded.delete(o.no) : excluded.add(o.no); showObject(o); changed(); };
+    show.type = 'button';
+    show.textContent = `${o.no}. ${o.cls} · ${o.score.toFixed(2)}` +
+      (o.new === true ? ' · new' : counted.compared && o.new === null ? ' · no earlier imagery' : '');
+    show.onclick = () => showObject(o);
+    row.append(box, show);
+    return row;
+  }));
+  $('#count-status').textContent = `${counted.objects.length} object(s) at score ${counted.score.toFixed(2)} or higher.` +
+    (counted.compare_note && info.comparison ? ` Not compared: ${counted.compare_note}.` : '');
+  $('#invoice-form').hidden = !counted.objects.length;
+  changed();
+}
+async function countObjects() {
+  dropCount();
+  const asked = { model: activeDetector, score: +minScore().toFixed(2) };
+  invoiceBusy = true; invoiceControls(); $('#count-status').textContent = 'Counting…';
+  try {
+    const answer = await post('/api/count', asked);
+    if (asked.model === activeDetector && asked.score === +minScore().toFixed(2)) { counted = answer; showCount(); }
+    else $('#count-status').textContent = 'The method or score changed: count again.';
+  } catch (error) {
+    $('#count-status').textContent = `Could not count: ${error.message}`;
+  } finally {
+    invoiceBusy = false; invoiceControls();
+  }
+}
+async function createInvoice() {
+  const target = counted, output = $('#invoice-result');
+  invoiceBusy = true; invoiceControls(); output.textContent = 'Creating the invoice…';
+  try {
+    const invoice = await post('/api/invoice', { count_id: target.count_id, items: Object.fromEntries(classItems),
+      exclude: [...excluded], basis: $('#invoice-basis').value, number: $('#invoice-number').value.trim(),
+      date: $('#invoice-date').value, confirmed: $('#invoice-confirm').checked });
+    if (counted !== target) return;
+    const lines = invoice.lines.map(l => `${l.oz}  ${l.qty} Stk  ${l.amount}`);
+    output.replaceChildren(`Draft invoice ${invoice.number}\n${lines.join('\n')}\n` +
+      `Net ${invoice.net} · VAT ${invoice.vat}\nTotal ${invoice.gross} ${invoice.currency}\n`);
+    for (const [file, text] of [['invoice.html', 'Open printable invoice'], ['invoice.x89', 'Download GAEB X89'],
+        ['measurement.json', 'Download measurement file'], ['objects.geojson', 'Download counted objects (GeoJSON)']]) {
+      const link = document.createElement('a');
+      link.href = invoice.files[file]; link.textContent = text; link.target = '_blank'; link.rel = 'noopener';
+      output.append(link, '\n');
+    }
+  } catch (error) {
+    if (counted === target) output.textContent = `Could not create the invoice: ${error.message}`;
+  } finally {
+    invoiceBusy = false; invoiceControls();
+  }
+}
+function drawCounted() {                 // numbers on the counted objects; crossed out when removed
+  if (!counted || !$('#show').checked) return;
+  const left = info.comparison && surveyMode === 'swipe' ? size().w * split : 0;
+  if (surveyMode === 'earlier') return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, size().w - left, size().h); ctx.clip();
+  ctx.font = '600 12px system-ui, sans-serif';
+  const labels = view.scale * info.resolution[0] < 0.5;          // zoomed in enough to tell them apart
+  for (const o of counted.objects) {
+    const [ax, ay] = toScreen(o.x0, o.y0), [bx, by] = toScreen(o.x1, o.y1);
+    if (bx < 0 || by < 0 || ax > size().w || ay > size().h) continue;
+    if (excluded.has(o.no)) {
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.moveTo(bx, ay); ctx.lineTo(ax, by);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#ef5b5b'; ctx.stroke();
+    }
+    if (o.no === focused) { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.strokeRect(ax - 5, ay - 5, bx - ax + 10, by - ay + 10); }
+    if (labels || o.no === focused) {
+      ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText(o.no, ax, ay - 7);
+      ctx.fillStyle = '#fff'; ctx.fillText(o.no, ax, ay - 7);
+    }
+  }
+  ctx.restore();
+}
+async function startInvoicing() {
+  $('#invoice-panel').hidden = false;
+  const today = new Date();
+  $('#invoice-date').value = new Date(today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('#count-objects').onclick = countObjects;
+  $('#create-invoice').onclick = createInvoice;
+  $('#invoice-basis').onchange = changed;
+  $('#invoice-confirm').onchange = $('#invoice-number').oninput = invoiceControls;
+  const response = await fetch('/api/invoice/contract');
+  if (!response.ok) throw new Error(response.statusText);
+  contract = await response.json();
+  $('#invoice-contract').textContent = `Contract ${contract.source}` +
+    (contract.example ? ' — EXAMPLE: names and prices are invented.' : '') +
+    (contract.items.length ? '' : ' It has no priced item per piece (Stk).');
+  invoiceControls();
+}
 
 // ---------------------------------------------------------------- survey comparison
 function surveyLabel(filename) {
@@ -491,6 +672,7 @@ async function start() {
     await loadDesign();
   }
   if (info.comparison) startComparison(info.comparison);
+  if (info.invoicing) startInvoicing().catch(error => { $('#count-status').textContent = `Invoices unavailable: ${error.message}`; });
   ask();
 }
 window.addEventListener('hashchange', () => { if (info && fromHash()) moved(); });

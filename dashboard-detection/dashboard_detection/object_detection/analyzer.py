@@ -161,6 +161,19 @@ class Analyzer:
         self._wake.set()
         return result
 
+    def snapshot(self, model: str) -> dict:
+        """Every survey's progress and all its boxes (world coordinates) for one method, at one moment.
+
+        Unlike ``request`` this does not select the method or move the scan.
+        """
+        if model not in self.detectors:
+            raise KeyError(model)
+        with self._lock:
+            return {date: {"state": "error" if self.models[model]["state"] == "error" else s.state,
+                           "tiles_done": len(s.tiles) - len(s.todo), "tiles_total": len(s.tiles),
+                           "label": s.survey.label, "ortho": s.survey.ortho, "boxes": [dict(b) for b in s.boxes]}
+                    for date, s in self.scans[model].items()}
+
     # ---- worker thread -----------------------------------------------------------------------------
     def _set(self, target, state: str, message: str):
         with self._lock:

@@ -1,5 +1,5 @@
 """``python -m dashboard_detection [raster.tif] [--before earlier.tif] [--roi road.tif] [--weights ID=FILE]
-[--design surface.xml] [--port 8097]``"""
+[--design surface.xml] [--contract bill.X86] [--port 8097]``"""
 from __future__ import annotations
 
 import argparse
@@ -7,10 +7,14 @@ import sys
 from pathlib import Path
 
 import rasterio
+from affine import Affine
+from raven_api.boq import read_boq
+from raven_api.catalog import date_from_name
 from tif_loader import TifSource
 
 from .coverage import Coverage
 from .design import load_lines
+from .invoicing import EXAMPLE_CONTRACT, Invoicing
 from .object_detection.analyzer import Analyzer, Survey
 from .object_detection.detector import YoloModel
 from .server import Tiles, make_server
@@ -75,6 +79,8 @@ def main(argv=None) -> int:
                         help=f"weight file of a method, repeatable (default: {ARROWS_WEIGHTS} for arrows-v2, "
                              f"{WEIGHTS}/<ID>.pt for others)")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
+    parser.add_argument("--contract", help="GAEB contract bill (X83, X84, X86) that prices invoices for counted objects "
+                                           "(default for the K158 survey: the example bill with invented prices)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
@@ -107,7 +113,16 @@ def main(argv=None) -> int:
         if design_path is not None:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
-        server = make_server(source, tiles, analyzer, args.port, design, comparison)
+        invoicing = None
+        contract = args.contract or (EXAMPLE_CONTRACT if source.path == K158.resolve() else None)
+        if contract:
+            invoicing = Invoicing(read_boq(contract), analyzer, Affine(*source.info["transform"][:6]),
+                                  source.info["crs"], date_from_name(earlier.path.name) if earlier else "",
+                                  date_from_name(source.path.name))
+            print(f"invoices: contract {invoicing.boq.source}"
+                  f"{' (EXAMPLE with invented prices; pass --contract for yours)' if invoicing.example else ''}",
+                  flush=True)
+        server = make_server(source, tiles, analyzer, args.port, design, comparison, invoicing)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

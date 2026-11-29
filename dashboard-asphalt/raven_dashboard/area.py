@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import io
 import math
+import secrets
 import threading
+from collections import OrderedDict
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -23,6 +26,18 @@ from .roadgraph.raster import Frame
 MAX_AREA_CHIPS = 16
 OUTLINE_TOLERANCE_M = 0.5    # how far the simplified polygon may leave the mask edge
 MIN_HOLE_M2 = 10.0           # smaller gaps in the mask count as road
+KEEP_MEASUREMENTS = 50       # measurements an invoice can still refer to
+
+
+def _selection_key(model, lines, side, threshold):
+    return model, threshold, tuple(map(tuple, lines)), tuple(side)
+
+
+def _remember(store: OrderedDict, key, value):
+    store[key] = value
+    store.move_to_end(key)
+    while len(store) > KEEP_MEASUREMENTS:
+        store.popitem(last=False)
 
 
 class RoadOnlySegmenter:
@@ -54,6 +69,9 @@ class RoadAreaCalculation:
         self._side = None
         self._view = None
         self._threshold = 50
+        self._key = None
+        self._measurements: OrderedDict = OrderedDict()   # id -> what outline() found
+        self._changes: OrderedDict = OrderedDict()        # selection -> two-survey comparison of it
         self._status = {"state": "idle", "message": "Ready to calculate road area"}
 
     def _selection(self, cuts, side, model, threshold):
@@ -121,8 +139,28 @@ class RoadAreaCalculation:
         rings = polygon(trace(region, packed), OUTLINE_TOLERANCE_M / math.sqrt(pixel_m2), MIN_HOLE_M2 / pixel_m2)
         area = (ring_area(rings[0]) - sum(map(ring_area, rings[1:]))) * pixel_m2
         pixels = sum(int(region.mask(packed, key).sum()) for key in packed)
-        return {"area_m2": area, "mask_area_m2": pixels * pixel_m2, "corners": sum(map(len, rings)),
-                "rings": [(ring * level).round(1).tolist() for ring in rings]}
+        pixel_rings = [(ring * level).round(1).tolist() for ring in rings]
+        record = {
+            "id": "area-" + secrets.token_hex(6), "key": _selection_key(model, lines, side, threshold),
+            "method": getattr(self.analyzer.segmenters[model], "display_name", None) or model,
+            "threshold": threshold, "area_m2": area, "mask_area_m2": pixels * pixel_m2,
+            "rings_world": [[[round(v, 3) for v in self.latest.transform @ tuple(point)] for point in ring]
+                            for ring in pixel_rings],
+            "crs": self.latest.crs.to_string(),
+            "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        with self._lock:
+            _remember(self._measurements, record["id"], record)
+        return {"measurement_id": record["id"], "area_m2": area, "mask_area_m2": pixels * pixel_m2,
+                "corners": sum(map(len, rings)), "rings": pixel_rings}
+
+    def measurement(self, measurement_id) -> dict | None:
+        """A measurement ``outline`` made, with ``change``: the comparison of the same selection, or None."""
+        if not isinstance(measurement_id, str):
+            return None
+        with self._lock:
+            record = self._measurements.get(measurement_id)
+            return None if record is None else {**record, "change": self._changes.get(record["key"])}
 
     def start(self, cuts, side, view, model: str | None = None, threshold: int = 50) -> dict:
         model, lines, side = self._selection(cuts, side, model, threshold)
@@ -148,6 +186,8 @@ class RoadAreaCalculation:
                 return dict(self._status)
             self._cuts, self._side, self._view = lines, side, view
             self._threshold = threshold
+            self._key = _selection_key(model, lines, side, threshold)
+            self._changes.pop(self._key, None)
             name = getattr(self.analyzer.segmenters[model], "display_name", None) or model
             self._status = {"state": "running", "message": f"Waiting for {name} to load", "model": model}
             self._thread = threading.Thread(target=self._run, args=(model,), name="road-area", daemon=True)
@@ -261,6 +301,7 @@ class RoadAreaCalculation:
                 self._message("Comparing road pixels on the shared image coverage")
                 self.comparison.measure_roads(earlier_mask, latest_mask, region_mask=region_mask)
             with self._lock:
+                _remember(self._changes, self._key, dict(self.comparison.road_change))
                 self._status = {"state": "done", "message": "Road-area comparison complete"}
         except Exception as exc:
             with self._lock:

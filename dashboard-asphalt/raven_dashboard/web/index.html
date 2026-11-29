@@ -27,7 +27,14 @@
   #survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
   #survey-panel p { line-height: 1.45; }
   #road-area-summary { border-left: 2px solid #45cf7a; padding-left: 9px; margin: 8px 0; line-height: 1.7; }
-  #calculate-area, #draw-region { width: 100%; margin: 3px 0; }
+  #calculate-area, #draw-region, #create-invoice { width: 100%; margin: 3px 0; }
+  #invoice-panel[hidden] { display: none; }
+  #invoice-panel fieldset { border: 0; padding: 0; margin: 4px 0 8px; }
+  #invoice-panel fieldset label, #invoice-confirm-row { display: flex; gap: 6px; align-items: flex-start; margin: 3px 0; }
+  #invoice-panel select, #invoice-panel input:not([type=checkbox]) { display: block; width: 100%; margin: 2px 0 7px;
+    font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 4px 6px; }
+  #invoice-result { white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #invoice-result a { color: #63dbf7; }
   #survey-panel label { font-size: 12px; }
   .survey-dates { display: flex; justify-content: space-between; gap: 8px; }
   .survey-dates span { min-width: 0; overflow-wrap: anywhere; }
@@ -70,6 +77,21 @@
     <div id="road-area-summary" class="muted" style="white-space:pre-line;font-variant-numeric:tabular-nums" hidden></div>
     <button id="calculate-area" type="button" disabled>Compare with earlier survey</button>
     <p id="area-calculation-status" class="muted" aria-live="polite" hidden></p>
+    <div id="invoice-panel" hidden>
+      <h2 style="margin-top:12px">Invoice</h2>
+      <p class="muted" id="invoice-contract"></p>
+      <fieldset class="muted" id="invoice-items" aria-label="Contract items to bill on this area"></fieldset>
+      <p class="muted">A photo shows only the surface: tick lower layers only if confirmed on site.</p>
+      <label for="invoice-basis">Billed quantity</label>
+      <select id="invoice-basis"></select>
+      <label for="invoice-number">Invoice number</label>
+      <input id="invoice-number" maxlength="20" value="1">
+      <label for="invoice-date">Invoice date</label>
+      <input id="invoice-date" type="date">
+      <label class="muted" id="invoice-confirm-row"><input type="checkbox" id="invoice-confirm"> I checked the outline on the map</label>
+      <button id="create-invoice" type="button" disabled>Create draft invoice</button>
+      <div id="invoice-result" class="muted" aria-live="polite"></div>
+    </div>
     <label for="survey-mode">View</label>
     <select id="survey-mode">
       <option value="swipe">Swipe</option><option value="latest">Latest</option>
@@ -772,7 +794,81 @@ function startComparison(pair) {
     $('#calculate-area').disabled = busy || !areaReady || !methodSupportsInference;
     mode.disabled = busy || areaDrawing || areaChoosingSide;
   }
+  // ------------------------------------------------------------ invoice for the measured area
+  let measured = null, contract = null, invoiceBusy = false;          // measured: {id, area, change}
+  const amount = value => new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(value);
+  const chosenItems = () => [...document.querySelectorAll('#invoice-items input:checked')].map(box => box.value);
+  function invoiceControls() {
+    $('#create-invoice').disabled = invoiceBusy || !measured || !chosenItems().length ||
+      !$('#invoice-confirm').checked || !$('#invoice-number').value.trim();
+  }
+  function showInvoicePanel() {
+    $('#invoice-panel').hidden = !measured || !contract;
+    if (!measured || !contract) return;
+    const basis = $('#invoice-basis'), previous = basis.value;
+    basis.replaceChildren(new Option(`Whole measured area · ${amount(measured.area)} m²`, 'total'),
+      new Option(measured.change ? `Newly detected since ${earlier} · ${amount(measured.change.added_area_m2)} m²`
+        : 'Newly detected: compare with earlier survey first', 'new'));
+    basis.options[1].disabled = !measured.change;
+    basis.value = previous === 'new' && measured.change ? 'new' : 'total';
+    invoiceControls();
+  }
+  function setMeasured(next) {            // a new or dropped measurement: nothing earlier stays confirmed
+    measured = next;
+    $('#invoice-confirm').checked = false;
+    $('#invoice-result').replaceChildren();
+    showInvoicePanel();
+  }
+  async function loadContract() {
+    const response = await fetch('/api/invoice/contract');
+    if (!response.ok) throw new Error(response.statusText);
+    contract = await response.json();
+    $('#invoice-contract').textContent = `Contract ${contract.source}` +
+      (contract.example ? ' — EXAMPLE: names and prices are invented.' : '') +
+      (contract.items.length ? '' : ' It has no priced item in m².');
+    $('#invoice-items').replaceChildren(...contract.items.map(item => {
+      const label = document.createElement('label'), box = document.createElement('input');
+      box.type = 'checkbox'; box.value = item.oz; box.onchange = invoiceControls;
+      label.append(box, `${item.oz} ${item.short_text} · ${amount(item.unit_price)} ${contract.currency}/m²`);
+      return label;
+    }));
+    showInvoicePanel();
+  }
+  async function createInvoice() {
+    const target = measured, output = $('#invoice-result');
+    invoiceBusy = true; invoiceControls(); output.textContent = 'Creating the invoice…';
+    try {
+      const response = await fetch('/api/invoice', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({measurement_id: target.id, items: chosenItems(), basis: $('#invoice-basis').value,
+          number: $('#invoice-number').value.trim(), date: $('#invoice-date').value,
+          confirmed: $('#invoice-confirm').checked})});
+      const invoice = await response.json();
+      if (!response.ok) throw new Error(invoice.error || response.statusText);
+      if (measured !== target) return;
+      const lines = invoice.lines.map(l => `${l.oz}  ${l.qty} m²  ${l.amount}`);
+      output.replaceChildren(`Draft invoice ${invoice.number}\n${lines.join('\n')}\n` +
+        `Net ${invoice.net} · VAT ${invoice.vat}\nTotal ${invoice.gross} ${invoice.currency}\n`);
+      for (const [file, text] of [['invoice.html', 'Open printable invoice'], ['invoice.x89', 'Download GAEB X89'],
+          ['measurement.json', 'Download measurement file'], ['area.geojson', 'Download outline (GeoJSON)']]) {
+        const link = document.createElement('a');
+        link.href = invoice.files[file]; link.textContent = text; link.target = '_blank'; link.rel = 'noopener';
+        output.append(link, '\n');
+      }
+    } catch (error) {
+      if (measured === target) output.textContent = `Could not create the invoice: ${error.message}`;
+    } finally {
+      invoiceBusy = false; invoiceControls();
+    }
+  }
+  if (info.invoicing) {
+    const today = new Date();
+    $('#invoice-date').value = new Date(today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    $('#invoice-confirm').onchange = $('#invoice-number').oninput = invoiceControls;
+    $('#create-invoice').onclick = createInvoice;
+    loadContract().catch(error => { $('#region-status').textContent = `Invoices unavailable: ${error.message}`; });
+  }
   function clearAreaResult() {
+    setMeasured(null);
     $('#road-area-summary').hidden = true;
     $('#area-calculation-status').hidden = true;
     const addedMode = mode.querySelector('[value="new-road"]');
@@ -808,6 +904,7 @@ function startComparison(pair) {
       if (status.state === 'done') {
         showRoadArea(status.road_change);
         areaControls(false);
+        if (measured) setMeasured({...measured, change: status.road_change});
       } else if (status.state === 'error') {
         areaControls(false);
       } else {
@@ -865,6 +962,7 @@ function startComparison(pair) {
         areaControls(false); draw(); return;
       }
       areaOutline = outline.rings;
+      setMeasured({id: outline.measurement_id, area: outline.area_m2, change: null});
       const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
       $('#region-status').textContent = `${latest} asphalt-road area ≈ ${format.format(outline.area_m2)} m² ` +
         `(${outline.corners}-corner polygon; mask pixels ${format.format(outline.mask_area_m2)} m²).`;
@@ -876,6 +974,7 @@ function startComparison(pair) {
   $('#finish-region').onclick = () => {
     if (areaDrawing || areaChoosingSide || areaCuts.length < 2) return;
     areaReady = true; areaCursor = null; areaOutline = null; areaMissing = [];
+    setMeasured(null);
     map.classList.remove('drawing-area');
     $('#region-status').textContent = 'Measuring the road between the cuts…';
     areaControls(false); draw(); measureOutline();
@@ -916,7 +1015,7 @@ function startComparison(pair) {
   };
   window.addEventListener('raven-segmenter-change', () => {
     resetArea('The method changed. Draw a new cut across the road mask.');
-    areaControls(false); draw();
+    setMeasured(null); areaControls(false); draw();
   });
   window.addEventListener('raven-area-change', () => areaControls(false));
   areaControls(false);

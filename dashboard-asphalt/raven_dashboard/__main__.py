@@ -1,4 +1,4 @@
-"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder] [--osm-xml extract.osm] [--port 8097]``"""
+"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder] [--osm-xml extract.osm] [--contract bill.X86] [--port 8097]``"""
 from __future__ import annotations
 
 import argparse
@@ -7,11 +7,14 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+from raven_api.boq import read_boq
+from raven_api.catalog import date_from_name
 from tif_loader import TifSource
 
 from .road_tracking.analyzer import Analyzer
 from .area import RoadAreaCalculation
 from .design import load_lines
+from .invoicing import EXAMPLE_CONTRACT, Invoicing
 from .road_tracking.detector import OpenAIVisionRoad, Sam3Road
 from .road_tracking.grid import Coverage
 from .server import Tiles, make_server
@@ -73,6 +76,8 @@ def main(argv=None) -> int:
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
     parser.add_argument("--roads", help="folder of a precomputed road graph to show, or of an OSM graph to use as the guide")
     parser.add_argument("--osm-xml", help="rebuild the OSM guide from this saved extract instead of the cached or downloaded roads")
+    parser.add_argument("--contract", help="GAEB contract bill (X83, X84, X86) that prices invoices for measured areas "
+                                           "(default for the K158 survey: the example bill with invented prices)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
@@ -128,13 +133,23 @@ def main(argv=None) -> int:
                                         segmenters=analyzer.segmenters, default_model=analyzer.default_model,
                                         split_turns=False, osm_guide=osm_guide)
         area_calculation = RoadAreaCalculation(comparison, earlier, source, analyzer) if comparison else None
+        invoicing = None
+        contract = args.contract or (EXAMPLE_CONTRACT if source.path == K158.resolve() else None)
+        if args.contract and area_calculation is None:
+            parser.error("--contract needs area measurement, which needs an earlier survey (--before)")
+        if contract and area_calculation:
+            invoicing = Invoicing(read_boq(contract), area_calculation, date_from_name(earlier.path.name),
+                                  date_from_name(source.path.name))
+            print(f"invoices: contract {invoicing.boq.source}"
+                  f"{' (EXAMPLE with invented prices; pass --contract for yours)' if invoicing.example else ''}",
+                  flush=True)
         design_path = Path(args.design).expanduser() if args.design else None
         design = None
         if design_path is not None:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
         server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, area_calculation,
-                             osm_guided=True, earlier_analyzer=earlier_analyzer)
+                             osm_guided=True, earlier_analyzer=earlier_analyzer, invoicing=invoicing)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

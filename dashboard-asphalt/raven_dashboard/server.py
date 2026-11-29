@@ -8,6 +8,9 @@
   /api/area/outline          polygon and area of the road between the cuts, from the cached masks
   /api/area/calculate        compare road masks between user-drawn cut lines
   /api/area/status           area-comparison progress and result
+  /api/invoice/contract      contract items billed by area
+  /api/invoice               (POST) draft invoice for a measured area
+  /api/invoice/<id>/<file>   invoice.html, invoice.x89, measurement.json, area.geojson
   /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
   /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
   /earlier/mask/<model>/<level>/<i>/<j>.png  earlier survey confidence on the same grid
@@ -24,7 +27,7 @@ its image chips leave the machine.
 
 With a precomputed road graph (``--roads``) the model "graph" answers from it: its
 instance PNGs hold stretch ids as red + 256 * green, and it is the default model.
-Nothing is written to disk in either mode.
+Invoices are held in memory too. Nothing is written to disk in either mode.
 """
 from __future__ import annotations
 
@@ -41,6 +44,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 from PIL import Image
+from raven_api.contract import ApiError
 
 from .road_tracking import grid
 PAGE = Path(__file__).with_name("web") / "index.html"
@@ -52,6 +56,7 @@ TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 COMPARE_PATH = re.compile(r"^/compare/(earlier|difference|new-road)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MASK_PATH = re.compile(r"^/mask/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 INSTANCE_PATH = re.compile(r"^/instances/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
+INVOICE_PATH = re.compile(r"^/api/invoice/(inv-[0-9a-f]{12})/([a-z0-9.]{1,32})$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
 
@@ -155,7 +160,7 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
                 comparison=None, roads=None, area_calculation=None, *, osm_guided: bool = False,
-                earlier_analyzer=None) -> ThreadingHTTPServer:
+                earlier_analyzer=None, invoicing=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
     ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``osm_guided`` says the
@@ -189,6 +194,8 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
     if osm_guided:
         facts["osm_guidance"] = {"enabled": True, "buffer_m": 10}
     facts["default_segmenter"] = default_model
+    if invoicing is not None:
+        facts["invoicing"] = True
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
@@ -198,12 +205,14 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
         protocol_version = "HTTP/1.1"
         timeout = 60
 
-        def _send(self, status: int, body: bytes, content_type: str):
+        def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -226,6 +235,16 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, info, "application/json")
                 if url.path == "/api/area/status" and area_calculation is not None:
                     return self._send(200, json.dumps(area_calculation.status()).encode(), "application/json")
+                if url.path == "/api/invoice/contract" and invoicing is not None:
+                    return self._send(200, json.dumps(invoicing.contract()).encode(), "application/json")
+                if (match := INVOICE_PATH.fullmatch(url.path)) and invoicing is not None:
+                    if (found := invoicing.document(*match.groups())) is None:
+                        return self._error(404, "this invoice is no longer available: create it again")
+                    file = match[2]
+                    headers = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"} \
+                        if file.endswith(".html") else \
+                        {"Content-Disposition": f'attachment; filename="{match[1]}_{file}"'}
+                    return self._send(200, *found, headers)
                 if url.path == "/api/design" and design_body is not None:
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
@@ -296,18 +315,24 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
             if not HOST.match(self.headers.get("Host") or ""):
                 return self._error(403, "host not allowed: open the dashboard as localhost or 127.0.0.1")
             path = urlsplit(self.path).path
-            if path not in ("/api/area/calculate", "/api/area/outline") or area_calculation is None:
+            wanted = invoicing if path == "/api/invoice" else \
+                area_calculation if path in ("/api/area/calculate", "/api/area/outline") else None
+            if wanted is None:
                 return self._error(404, "not found")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= 100_000:
                     raise ValueError("draw cuts across the road mask and select a side first")
                 payload = json.loads(self.rfile.read(length))
+                if path == "/api/invoice":
+                    return self._send(201, json.dumps(invoicing.create(payload)).encode(), "application/json")
                 outline = path == "/api/area/outline"
                 drawn = payload.get("cuts"), payload.get("side")
                 options = payload.get("model"), payload.get("threshold", 50)
                 answer = area_calculation.outline(*drawn, *options) if outline else \
                     area_calculation.start(*drawn, payload.get("view"), *options)
+            except ApiError as exc:
+                return self._error(exc.status, exc.message)
             except (ValueError, TypeError, AttributeError) as exc:
                 return self._error(400, str(exc))
             except Exception:

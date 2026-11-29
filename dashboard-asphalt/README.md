@@ -9,6 +9,7 @@ The folder is `dashboard-asphalt/`; the Python package (`raven_dashboard`) and t
 - [Quick start](#quick-start)
 - [Using the map](#using-the-map)
 - [Compare surveys and measure road area](#compare-surveys-and-measure-road-area)
+- [Invoice a measured area](#invoice-a-measured-area)
 - [Segmentation methods](#segmentation-methods)
 - [OpenStreetMap guide](#openstreetmap-guide)
 - [Whole-survey road graph](#whole-survey-road-graph) (optional)
@@ -66,6 +67,7 @@ pixi run dashboard --port 8098                          # another port
 | `--roads FOLDER` | a [road graph](#whole-survey-road-graph) to show, or another OSM guide to use; built for the same raster |
 | `--osm-xml FILE` | rebuild the [OpenStreetMap guide](#openstreetmap-guide) from a saved extract |
 | `--before-mask`, `--after-mask` | precomputed road masks for both surveys (see below) |
+| `--contract FILE` | GAEB contract bill (X83, X84, X86) that prices [invoices](#invoice-a-measured-area) |
 | `--port N` | default `8097` |
 
 Every raster needs a projected coordinate system in metres and at least one mapped road inside it, or the dashboard does not start.
@@ -138,6 +140,40 @@ To show a whole-survey comparison at startup, pass `--before-mask` and `--after-
 data/roadgraph/k158-260115/road_mask.tif
 data/roadgraph/k158-261105/road_mask.tif
 ```
+
+## Invoice a measured area
+
+After **Measure area**, an **Invoice** panel appears under the measurement.
+
+1. Tick the contract items to bill on this area. Only priced items in m² are offered. A photo shows only the surface, so tick lower layers only if they are confirmed on site.
+2. Choose the **billed quantity**:
+   - **Whole measured area**: the area of the white polygon, including road that existed before.
+   - **Newly detected since the earlier survey**: available after **Compare with earlier survey** for the same cuts, method and score. It bills the newly detected pixels.
+3. Set the invoice number and date, tick **I checked the outline on the map**, and click **Create draft invoice**.
+
+| File | Content |
+|---|---|
+| Printable invoice (HTML) | parties, lines, net, VAT, total, measurement figures and outline; print it to PDF from the browser |
+| GAEB X89 | the invoice for billing software |
+| Measurement file (JSON) | the quantities in Raven's [input format](../processing-api/API.md) |
+| Outline (GeoJSON) | the measured polygon in map coordinates, the invoice's evidence |
+
+**Prices.** Without `--contract`, the K158 survey uses the example bill in `processing-api/examples/`, whose names and prices are invented; the panel and the invoice say so. Pass your own:
+
+```bash
+pixi run dashboard --contract path/to/contract.X86
+```
+
+The contract must name both parties with street, postcode and city. Invoicing needs two surveys, like area measurement.
+
+**Limits.** Every invoice is a draft:
+
+- Quantities are unchecked model detections; confirming the outline is the only check.
+- No tax number, bank details or deduction of earlier payments, and no check against earlier invoices: the same road can be billed twice.
+- Gaps under 10 m² count as road. DIN 18317 (asphalt layers) deducts openings over 1 m², so check larger fittings yourself.
+- Invoices stay in memory (the last 50); download what you want to keep before stopping the dashboard.
+
+The dashboard calls the billing code of [`processing-api`](../processing-api/README.md) directly; no second service is needed.
 
 ## Segmentation methods
 
@@ -289,6 +325,7 @@ Rasters are read window by window through [`tif-loader`](../tif-loader/README.md
 | `__main__.py` | command line, OSM guide loading and method registry (`register_segmenters()`) |
 | `server.py`, `web/index.html` | HTTP API (tiles, masks, tracks) and the page |
 | `comparison.py`, `area.py` | survey comparison and region area calculation |
+| `invoicing.py` | draft invoices for measured areas, using `processing-api/raven_api/` |
 | `design.py` | LandXML lines and meshes |
 | `road_tracking/` | `harness.py` (method contract), `detector.py` (SAM 3, OpenAI Vision), `grid.py` (pieces), `analyzer.py` (queue and cache), `osm_guide.py`, `turns.py` and `tracker.py` (stretch splitting and joining) |
 | `roadgraph/` | batch road graph and OpenStreetMap graph |
