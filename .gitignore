@@ -5,5 +5,5 @@ __pycache__/
 segment-lidar/trial-results/
 tif-loader/out/
 sceibo-data/
-annotation-tool/labels/*.json
+# annotation-tool/labels/*.json
 annotation-tool/labels/*.lock

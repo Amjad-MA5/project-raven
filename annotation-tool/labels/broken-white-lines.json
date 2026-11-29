@@ -1,0 +1,40 @@
+{
+  "image": {
+    "id": "f157029a83fbd9cb182c8e49a785f24debce6c6f1de5d8e500238c432a439a4b",
+    "name": "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff",
+    "width": 110984,
+    "height": 113547
+  },
+  "boxes": [
+    {
+      "id": "ae2e4732-7db3-469e-9b37-1c8014aee747",
+      "x": 42290.65118024279,
+      "y": 56540.01744923526,
+      "width": 24,
+      "height": 140,
+      "class": "broken-white-line",
+      "angle": 323
+    },
+    {
+      "id": "8e099a4a-321c-443a-90e1-9418e15e29f8",
+      "x": 42431,
+      "y": 56732,
+      "width": 24,
+      "height": 140,
+      "class": "broken-white-line",
+      "angle": 322.5
+    },
+    {
+      "id": "06d24254-b35c-40ad-ac89-d15003aeae00",
+      "x": 33574,
+      "y": 33677,
+      "width": 24,
+      "height": 196,
+      "class": "broken-white-line",
+      "angle": 354.2
+    }
+  ],
+  "classes": [
+    "broken-white-line"
+  ]
+}
