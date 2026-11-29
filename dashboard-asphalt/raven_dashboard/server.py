@@ -4,6 +4,7 @@
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
   /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=<registered-id>
+  /api/area/outline          polygon and area of the road between the cuts, from the cached masks
   /api/area/calculate        compare road masks between user-drawn cut lines
   /api/area/status           area-comparison progress and result
                              queue this view for road-area segmentation
@@ -282,19 +283,24 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
         def do_POST(self):
             if not HOST.match(self.headers.get("Host") or ""):
                 return self._error(403, "host not allowed: open the dashboard as localhost or 127.0.0.1")
-            if urlsplit(self.path).path != "/api/area/calculate" or area_calculation is None:
+            path = urlsplit(self.path).path
+            if path not in ("/api/area/calculate", "/api/area/outline") or area_calculation is None:
                 return self._error(404, "not found")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= 100_000:
                     raise ValueError("draw cuts across the road mask and select a side first")
                 payload = json.loads(self.rfile.read(length))
-                status = area_calculation.start(payload.get("cuts"), payload.get("side"),
-                                               payload.get("view"), payload.get("model"),
-                                               payload.get("threshold", 50))
+                outline = path == "/api/area/outline"
+                action = area_calculation.outline if outline else area_calculation.start
+                answer = action(payload.get("cuts"), payload.get("side"), payload.get("view"),
+                                payload.get("model"), payload.get("threshold", 50))
             except (ValueError, TypeError, AttributeError) as exc:
                 return self._error(400, str(exc))
-            return self._send(202, json.dumps(status).encode(), "application/json")
+            except Exception:
+                traceback.print_exc()
+                return self._error(500, "internal error; see the server log")
+            return self._send(200 if outline else 202, json.dumps(answer).encode(), "application/json")
 
         def log_message(self, fmt, *args):
             if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):

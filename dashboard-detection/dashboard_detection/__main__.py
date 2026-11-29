@@ -21,21 +21,22 @@ K158 = DATA / "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.
 K158_EARLIER = DATA / "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
 # road maps of the K158 site: one built here with ``roadgraph build`` wins over the one in the dataset
 K158_ROIS = (DATA.parent / "roadgraph/k158-261105/road_mask.tif", DATA / "roadgraph/k158_261105/road_mask.tif")
-WEIGHTS = DATA.parent / "detection/weights"          # one file per method: <method id>.pt
+ARROWS_WEIGHTS = DATA / "best.pt"                    # run v2_n_bal, from the dataset
+WEIGHTS = DATA.parent / "detection/weights"          # weights that are not in the dataset: <method id>.pt
 
 
 def register_detectors(weights: dict | None = None) -> dict:
     """Built-in method registry. Add a method here and expose its metadata on the model.
 
-    ``weights`` maps method ids to weight files that replace the default ``data/detection/weights/<id>.pt``.
+    ``weights`` maps method ids to weight files that replace the default ones.
     """
     chosen = dict(weights or {})
 
-    def file(method: str) -> Path:
-        return Path(chosen.pop(method, None) or WEIGHTS / f"{method}.pt")
+    def file(method: str, default: Path | None = None) -> Path:
+        return Path(chosen.pop(method, None) or default or WEIGHTS / f"{method}.pt")
 
     detectors = {
-        "arrows-v2": YoloModel(file("arrows-v2"), display_name="Arrows · YOLO11n, 5 cm", gsd=0.05,
+        "arrows-v2": YoloModel(file("arrows-v2", ARROWS_WEIGHTS), display_name="Arrows · YOLO11n, 5 cm", gsd=0.05,
                                description="Road arrows, trained on audited K158 labels (run v2_n_bal)."),
         "arrows-rtm": YoloModel(file("arrows-rtm"), display_name="Arrows · RoadTrafficMARKS, 12.5 cm", gsd=0.125,
                                 description="Road arrows, trained only on public data (run rtm_pre): finds more, "
@@ -71,7 +72,8 @@ def main(argv=None) -> int:
                                       "road_mask.tif under data/); needed for any other raster")
     parser.add_argument("--roi-earlier", help="road map of the earlier survey (default: the latest one's)")
     parser.add_argument("--weights", action="append", metavar="ID=FILE",
-                        help=f"weight file of a method, repeatable (default: {WEIGHTS}/<ID>.pt)")
+                        help=f"weight file of a method, repeatable (default: {ARROWS_WEIGHTS} for arrows-v2, "
+                             f"{WEIGHTS}/<ID>.pt for others)")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)

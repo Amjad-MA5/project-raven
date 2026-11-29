@@ -108,18 +108,24 @@ You select the section with "cuts", lines drawn across the road.
 2. Click **Draw first cut** and drag a line all the way across the mask.
 3. Click inside the mask on the side you want to measure.
 4. Click **Draw second cut** and drag across the road at the far end. **Add another cut** replaces this far boundary.
-5. Click **Finish region**, then **Calculate area in region**.
+5. Click **Measure area**.
+
+A white polygon appears around the road between the cuts, with its area for the latest survey. This is immediate and works at any zoom, because it outlines the mask already on the map and segments nothing. The polygon stays within 0.5 m of the mask edge, and gaps in the mask under 10 m² count as road. The panel also shows the area of the mask pixels, so you can see how closely the polygon fits.
+
+If the road between the cuts reaches a part without a mask, no area is given: clear the region, show the whole section, wait for the mask and redraw. A very wide view over a large mask (more than 144 model pieces) is also refused.
+
+For change since the earlier survey, then click **Compare with earlier survey**.
 
 The edges of the road mask close the sides of the region. The map cannot be moved while cuts exist; **Clear region** releases it.
 
-The selected method then segments both surveys using the current minimum score. The hybrid method fills enclosed vehicle-sized gaps and restores detected vehicle pixels enclosed by the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
+The selected method segments both surveys using the current minimum score. The hybrid method fills enclosed vehicle-sized gaps and restores detected vehicle pixels enclosed by the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
 
 - road area in each survey,
 - newly detected road and road no longer detected,
 - net change,
 - the area covered by both surveys.
 
-If the calculation says the section is too large, zoom in and redraw: the visible area is limited to 16 model pieces.
+The comparison covers the whole visible map and is limited to 16 model pieces. If it says the view is too large, clear the region, zoom in and redraw. Its latest-survey area can differ from **Measure area**, since the two do not always treat vehicle gaps the same way.
 
 Read the result with care. Misalignment between the surveys and differences in segmentation show up as change, especially along road edges, so check with **Swipe**. Resurfacing an existing road does not count as new road.
 

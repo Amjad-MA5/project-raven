@@ -4,8 +4,8 @@
 #   dashboard-detection/scripts/dashboard.sh --port 8098       use existing data and start on port 8098
 #   SKIP_START=1 dashboard-detection/scripts/dashboard.sh --download-data    install and fetch data without starting
 # Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to robotics-action-group/bunte-geotiff.
-# Detections also need model weights in data/detection/weights/<method id>.pt (see ../README.md); without them the
-# dashboard starts and says that they are missing.
+# The default method's weights (best.pt) come with the dataset; without them the dashboard starts and says that they
+# are missing (see ../README.md).
 set -euo pipefail
 
 DOWNLOAD_DATA=0
@@ -30,7 +30,7 @@ FILES=(
   "roadgraph/k158_261105/road_mask.tif"
 )
 BUILT_ROI="data/roadgraph/k158-261105/road_mask.tif"      # a road map built here replaces the downloaded one
-WEIGHTS="data/detection/weights"                           # one <method id>.pt per method
+WEIGHTS="$DATA/best.pt"                                    # weights of the default method
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -73,7 +73,7 @@ elif [[ "${SKIP_START:-0}" != "1" ]]; then
 else
   echo "data download skipped; pass --download-data to fetch the dataset"
 fi
-compgen -G "$WEIGHTS/*.pt" >/dev/null || echo "note: no model weights in $WEIGHTS/ (or pass --weights ID=FILE); see dashboard-detection/README.md"
+[[ -f "$WEIGHTS" ]] || echo "note: no $WEIGHTS; pass --download-data, or --weights ID=FILE (see dashboard-detection/README.md)"
 
 # 5. start
 if [[ "${SKIP_START:-0}" == "1" ]]; then

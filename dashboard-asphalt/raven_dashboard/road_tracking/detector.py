@@ -212,7 +212,7 @@ class OpenAIVisionRoad:
 
     @staticmethod
     def _paint_vehicle_holes(result: RoadSegmentation) -> RoadSegmentation:
-        """Restore vehicle-sized gaps that are fully enclosed by the asphalt mask."""
+        """Restore enclosed vehicle-sized gaps and bridge detected vehicles at road edges."""
         from scipy import ndimage as ndi
 
         vehicles = result.occlusions
@@ -220,19 +220,31 @@ class OpenAIVisionRoad:
         if vehicles is not None:
             road &= ~vehicles
         holes = ndi.binary_fill_holes(road) & ~road
-        if not holes.any():
-            return result
+        fill = np.zeros_like(road)
+        if holes.any():
+            labels, count = ndi.label(holes)
+            sizes = np.bincount(labels.ravel())
+            vehicle_sized = np.zeros(count + 1, dtype=bool)
+            for label, bounds in enumerate(ndi.find_objects(labels), 1):
+                rows, cols = bounds
+                height, width = rows.stop - rows.start, cols.stop - cols.start
+                if sizes[label] <= 3000 and max(height, width) <= 100:
+                    vehicle_sized[label] = True
+                elif sizes[label] <= 7000 and max(height, width) <= 230:
+                    # Test longer gaps in their own orientation so diagonal trucks qualify.
+                    points = np.argwhere(labels[bounds] == label)
+                    _, axes = np.linalg.eigh(np.cov(points, rowvar=False))
+                    short, long = np.ptp(points @ axes, axis=0) + 1
+                    vehicle_sized[label] = (short <= 42 and long <= 230
+                                            and sizes[label] >= 0.68 * short * long)
+            fill = vehicle_sized[labels]
 
-        labels, count = ndi.label(holes)
-        sizes = np.bincount(labels.ravel())
-        small = np.zeros(count + 1, dtype=bool)
-        for label, (rows, cols) in enumerate(ndi.find_objects(labels), 1):
-            height, width = rows.stop - rows.start, cols.stop - cols.start
-            # At the K158 analysis scale this allows gaps up to 30 m² and 10 m long.
-            small[label] = sizes[label] <= 3000 and max(height, width) <= 100
-        fill = small[labels]
-        if vehicles is not None:
-            fill |= holes & vehicles
+        if vehicles is not None and vehicles.any() and road.any():
+            from skimage.morphology import isotropic_closing
+
+            # Keep the extra fill on detected vehicle pixels and within the local road shape.
+            bridged = isotropic_closing(road, radius=25)
+            fill |= vehicles & (holes | bridged)
         if not fill.any():
             return result
 

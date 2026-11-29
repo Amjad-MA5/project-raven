@@ -62,6 +62,9 @@ batch, and completed results are cached by method and chip. No adjacent chips ar
 The dashboard always loads an OSM graph, and every inference provider is restricted to visible chips
 within its 10 m centerline buffer. The graph display is a separate non-inference option.
 
+**Measure area** needs nothing from a provider beyond the map's cached masks: it joins the chips in
+view, takes the road between the cuts and returns a simplified polygon (`/api/area/outline`).
+
 The cut-based area comparison uses the selected inference method on both surveys at the same
 analysis level. It takes the connected road-mask section between the first and latest cut and uses
 the mask edge for its sides; only shared image coverage inside that section is counted. Selecting

@@ -31,7 +31,8 @@ $P evaluate --data $D/datasets/arrows_s2 --weights $D/runs/s2_n/weights/best.pt 
             --out $D/eval/s2_n.json
 $P detect   --ortho $O --roi $R --weights $D/runs/s2_n/weights/best.pt --out $D/detections/s2_n --annotator-image $L
 
-cp $D/runs/s2_n/weights/best.pt $D/weights/arrows-v2.pt         # the weights the dashboard's method `arrows-v2` loads
+# try the new weights in the dashboard (without --weights it loads the dataset's data/bunte-geotiff/best.pt)
+pixi run dashboard-detection --weights arrows-v2=$D/runs/s2_n/weights/best.pt
 ```
 
 The scores below were measured with the road map of the original work (`raven segment`, not in this branch).
@@ -57,7 +58,7 @@ sharing derived models. The converter merges its 8 arrow types into `Arrows` and
 
 ## Model in use
 
-**`v2_n_bal`** (weights not in git or in the dataset): yolo11n at 5 cm (`--scale 2`), balanced training on
+**`v2_n_bal`** (weights: `best.pt` in the dataset, with its training settings in `args.yaml`): yolo11n at 5 cm (`--scale 2`), balanced training on
 76 audited arrows, best confidence about 0.6. On its held-out test area: **AP 0.85, precision 1.00, recall 0.79**
 (11 of 14 arrows, no false alarms). The recall-first alternative for building review queues is `runs/rtm_pre`
 (12.5 cm, `--scale 5`, trained only on RoadTrafficMARKS).

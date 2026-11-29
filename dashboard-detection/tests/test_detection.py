@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from conftest import BOTH, E0, EARLY_ONLY, N0, SIDE, WORLD, RedSquares, analyzer_for, centres, wait_done
 
-from dashboard_detection.__main__ import WEIGHTS, parse_weights, register_detectors
+from dashboard_detection.__main__ import ARROWS_WEIGHTS, WEIGHTS, parse_weights, register_detectors
 from dashboard_detection.object_detection.analyzer import Analyzer, Survey
 from dashboard_detection.object_detection.detector import YoloModel
 from dashboard_detection.object_detection.harness import (Detections, check_model, detect_checked, input_spec,
@@ -50,13 +50,14 @@ def test_check_model_runs_a_method_on_one_tile_of_its_size():
 
 
 # ---------------------------------------------------------------- registry
-def test_registered_methods_have_menu_text_and_their_own_weight_file():
+def test_registered_methods_have_menu_text_and_weight_files():
     detectors = register_detectors()
     assert next(iter(detectors)) == "arrows-v2"
     for key, model in detectors.items():
         assert model.display_name and model.description and model.image_handling in ("local", "remote")
-        assert model.weights == WEIGHTS / f"{key}.pt"
         input_spec(model)
+    assert detectors["arrows-v2"].weights == ARROWS_WEIGHTS                          # from the dataset
+    assert detectors["arrows-rtm"].weights == WEIGHTS / "arrows-rtm.pt"
     other = register_detectors(parse_weights(["arrows-rtm=/somewhere/rtm.pt"]))
     assert str(other["arrows-rtm"].weights) == "/somewhere/rtm.pt"
     with pytest.raises(ValueError, match="unknown detection method: nope"):

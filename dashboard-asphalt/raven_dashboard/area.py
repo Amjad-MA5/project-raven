@@ -1,22 +1,28 @@
-"""On-demand road-area comparison for an earlier/latest survey pair."""
+"""Road area between user-drawn cuts: an outline of the mask on the map, or a two-survey comparison."""
 from __future__ import annotations
 
-import threading
+import io
 import math
+import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 import rasterio
+from affine import Affine
+from PIL import Image
 from rasterio.warp import transform as transform_points
 
 from .road_tracking.analyzer import SCORE_FLOOR
 from .road_tracking.harness import RoadSegmentation
-from .road_tracking.grid import ANALYSIS_LEVEL, CORE, Coverage
+from .road_tracking.grid import ANALYSIS_LEVEL, CORE, Chip, Coverage
 from .roadgraph.mosaic import build_mosaic
 from .roadgraph.raster import Frame
 
 MAX_AREA_CHIPS = 16
+MAX_OUTLINE_CHIPS = 144      # largest mosaic of cached masks to outline (about 900 m square on the K158 imagery)
+OUTLINE_TOLERANCE_M = 0.5    # how far the simplified polygon may leave the mask edge
+MIN_HOLE_M2 = 10.0           # smaller gaps in the mask count as road
 
 
 class RoadOnlySegmenter:
@@ -32,6 +38,57 @@ class RoadOnlySegmenter:
             confidence[result.occlusions] = 0
             return RoadSegmentation(confidence, result.instances, result.occlusions)
         return result
+
+
+def _between_cuts(road: np.ndarray, cut_masks: list, pixel: tuple[int, int]) -> np.ndarray:
+    """The part of a road mask holding ``pixel`` (column, row) once the cuts have severed the road."""
+    from scipy import ndimage as ndi
+
+    eight = np.ones((3, 3), dtype=bool)
+    base_labels, _ = ndi.label(road, structure=eight)
+    for cut_mask in cut_masks:
+        if not np.any(cut_mask & road):
+            raise ValueError("a cut missed the asphalt mask; redraw it across the road")
+        separated = ndi.label(road & ~cut_mask, structure=eight)[0]
+        cut_components = np.unique(base_labels[cut_mask & road])
+        split = any(np.unique(separated[base_labels == component]).size > 2
+                    for component in cut_components if component)
+        if not split:
+            raise ValueError("draw each cut all the way across the road mask so it separates both sides")
+    labels, _ = ndi.label(road & ~np.logical_or.reduce(cut_masks), structure=eight)
+    col, row = pixel
+    if not (0 <= row < road.shape[0] and 0 <= col < road.shape[1]):
+        raise ValueError("selected road-mask side falls outside the analyzed area; zoom in and redraw")
+    selected = int(labels[row, col])
+    if not selected:
+        raise ValueError("click inside the asphalt mask on the side you want to measure")
+    return labels == selected
+
+
+def _ring_area(ring: np.ndarray) -> float:
+    x, y = ring[:, 0], ring[:, 1]
+    return abs(float(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1)))) / 2
+
+
+def _outline(region: np.ndarray, tolerance: float, min_hole: float) -> list[np.ndarray]:
+    """Simplified rings ``(x, y)`` of one connected region, in pixels: the outer edge, then the larger holes."""
+    from skimage.measure import approximate_polygon, find_contours
+
+    rows, cols = np.nonzero(region)
+    top, left = rows.min(), cols.min()
+    crop = np.pad(region[top:rows.max() + 1, left:cols.max() + 1], 1)
+    contours = find_contours(crop.astype(np.uint8), 0.5, fully_connected="high")
+    contours.sort(key=_ring_area, reverse=True)
+    rings = []
+    for k, contour in enumerate(contours):
+        if k and _ring_area(contour) < min_hole:
+            continue
+        simple = approximate_polygon(contour, tolerance)[:-1]        # the last point repeats the first
+        if len(simple) < 3:
+            simple = contour[:-1]
+        # (row, column) of pixel centres in the padded crop -> (x, y) of pixel corners in the region
+        rings.append(simple[:, ::-1] + (left - 0.5, top - 0.5))
+    return rings
 
 
 class RoadAreaCalculation:
@@ -50,7 +107,8 @@ class RoadAreaCalculation:
         self._threshold = 50
         self._status = {"state": "idle", "message": "Ready to calculate road area"}
 
-    def start(self, cuts, side, view, model: str | None = None, threshold: int = 50) -> dict:
+    def _selection(self, cuts, side, view, model, threshold):
+        """Validate what the user drew; return ``(model, cut lines, side point, view)``."""
         model = model or self.analyzer.default_model
         if model not in self.analyzer.segmenters:
             raise ValueError(f"unknown segmentation method: {model}")
@@ -63,12 +121,6 @@ class RoadAreaCalculation:
             raise ValueError("visible map region must have finite increasing bounds")
         if view[0] < 0 or view[1] < 0 or view[2] > self.latest.width or view[3] > self.latest.height:
             raise ValueError("visible map region must stay inside the latest survey")
-        chip_size = CORE * ANALYSIS_LEVEL
-        columns = math.ceil((view[2] - view[0]) / chip_size) + 1
-        rows = math.ceil((view[3] - view[1]) / chip_size) + 1
-        if columns * rows > MAX_AREA_CHIPS:
-            raise ValueError(f"zoom in so the road section fits within {MAX_AREA_CHIPS} analysis chips, then redraw")
-
         lines, point_count = [], 0
         for cut in cuts:
             if not isinstance(cut, list) or not 2 <= len(cut) <= 500:
@@ -96,6 +148,71 @@ class RoadAreaCalculation:
             raise ValueError("the selected side must be inside the visible map region")
         if isinstance(threshold, bool) or not isinstance(threshold, int) or not 0 <= threshold <= 100:
             raise ValueError("mask threshold must be an integer from 0 to 100")
+        return model, lines, side, view
+
+    def outline(self, cuts, side, view, model: str | None = None, threshold: int = 50) -> dict:
+        """Measure the road between the cuts as a simple polygon around the mask already on the map.
+
+        Nothing is segmented: only the latest survey's cached chips are read. Polygons are in its raster pixels.
+        """
+        from rasterio.features import rasterize
+
+        model, lines, side, view = self._selection(cuts, side, view, model, threshold)
+        results = self.analyzer.cached_results(model)
+        shown = {chip: png for chip, png in results.items() if png is not None
+                 and chip.core[0] < view[2] and chip.core[2] > view[0]
+                 and chip.core[1] < view[3] and chip.core[3] > view[1]}
+        if not shown:
+            raise ValueError("there is no road mask here yet; wait for it to appear, then redraw")
+        i0, j0 = min(c.i for c in shown), min(c.j for c in shown)
+        columns, rows = max(c.i for c in shown) - i0 + 1, max(c.j for c in shown) - j0 + 1
+        if columns * rows > MAX_OUTLINE_CHIPS:
+            raise ValueError("the visible road mask is too large to outline; zoom in and redraw")
+
+        road = np.zeros((rows * CORE, columns * CORE), dtype=bool)
+        for chip, png in shown.items():
+            top, left = (chip.j - j0) * CORE, (chip.i - i0) * CORE
+            road[top:top + CORE, left:left + CORE] = np.asarray(Image.open(io.BytesIO(png))) >= threshold
+
+        level = ANALYSIS_LEVEL
+        origin = np.array((i0, j0)) * CORE * level
+        def to_mask(point):
+            return (np.asarray(point, float) - origin) / level
+
+        cut_masks = [rasterize([({"type": "LineString", "coordinates": [tuple(to_mask(p)) for p in cut]}, 1)],
+                               out_shape=road.shape, transform=Affine.identity(), fill=0,
+                               all_touched=True, dtype="uint8").astype(bool)
+                     for cut in (lines[0], lines[-1])]
+        region = _between_cuts(road, cut_masks, tuple(int(v) for v in np.floor(to_mask(side))))
+
+        # A region running into a chip that was never segmented would be measured too small.
+        for chip in shown:
+            top, left = (chip.j - j0) * CORE, (chip.i - i0) * CORE
+            part = region[top:top + CORE, left:left + CORE]
+            for di, dj, edge in ((-1, 0, part[:, 0]), (1, 0, part[:, -1]), (0, -1, part[0]), (0, 1, part[-1])):
+                neighbour = Chip(level, chip.i + di, chip.j + dj)
+                known_empty = neighbour in results and results[neighbour] is None
+                if edge.any() and neighbour not in shown and not known_empty and self.analyzer.needs(neighbour):
+                    raise ValueError("the road between the cuts runs into an area without a mask yet; wait for "
+                                     "the mask to finish, or clear the region, show the whole section and redraw")
+
+        _, to_metres = self.latest.crs.linear_units_factor
+        pixel_m2 = abs(self.latest.transform.determinant) * (level * to_metres) ** 2
+        pixel_m = math.sqrt(pixel_m2)
+        rings = _outline(region, OUTLINE_TOLERANCE_M / pixel_m, MIN_HOLE_M2 / pixel_m2)
+        area = (_ring_area(rings[0]) - sum(map(_ring_area, rings[1:]))) * pixel_m2
+        return {"area_m2": area, "mask_area_m2": int(region.sum()) * pixel_m2,
+                "corners": sum(map(len, rings)),
+                "rings": [(ring * level + origin).round(1).tolist() for ring in rings]}
+
+    def start(self, cuts, side, view, model: str | None = None, threshold: int = 50) -> dict:
+        model, lines, side, view = self._selection(cuts, side, view, model, threshold)
+        chip_size = CORE * ANALYSIS_LEVEL
+        columns = math.ceil((view[2] - view[0]) / chip_size) + 1
+        rows = math.ceil((view[3] - view[1]) / chip_size) + 1
+        if columns * rows > MAX_AREA_CHIPS:
+            raise ValueError(f"to compare surveys the visible map must fit within {MAX_AREA_CHIPS} analysis chips; "
+                             "clear the region, zoom in and redraw")
         with self._lock:
             if self._status["state"] == "running":
                 return dict(self._status)
@@ -171,52 +288,27 @@ class RoadAreaCalculation:
 
     def _selected_region(self, latest_mask: Path, output: Path) -> Path:
         """Select latest-survey road pixels between the first and last cut lines."""
-        from scipy import ndimage as ndi
         from rasterio.features import rasterize
 
         with rasterio.open(latest_mask) as source:
-            world_lines, line_masks = [], []
-            for cut in (self._cuts[0], self._cuts[-1]):
-                points = [self.latest.transform * point for point in cut]
-                eastings, northings = zip(*points)
+            def in_source(points):
+                eastings, northings = zip(*[self.latest.transform * point for point in points])
                 if source.crs != self.latest.crs:
                     eastings, northings = transform_points(self.latest.crs, source.crs, eastings, northings)
-                world_lines.append({"type": "LineString", "coordinates": list(zip(eastings, northings))})
-            road = source.read(1) > 0
-            base_labels, _ = ndi.label(road, structure=np.ones((3, 3), dtype=bool))
-            for line in world_lines:
-                cut_mask = rasterize(
-                    [(line, 1)], out_shape=(source.height, source.width), transform=source.transform,
-                    fill=0, all_touched=True, dtype="uint8",
-                ).astype(bool)
-                if not np.any(cut_mask & road):
-                    raise ValueError("a cut missed the asphalt mask; redraw it across the road")
-                separated = ndi.label(road & ~cut_mask, structure=np.ones((3, 3), dtype=bool))[0]
-                cut_components = np.unique(base_labels[cut_mask & road])
-                split = any(np.unique(separated[base_labels == component]).size > 2
-                            for component in cut_components if component)
-                if not split:
-                    raise ValueError("draw each cut all the way across the road mask so it separates both sides")
-                line_masks.append(cut_mask)
-            barrier = np.logical_or.reduce(line_masks)
-            labels, _ = ndi.label(road & ~barrier, structure=np.ones((3, 3), dtype=bool))
+                return list(zip(eastings, northings))
 
-            side_world = self.latest.transform * self._side
-            east, north = side_world
-            if source.crs != self.latest.crs:
-                east, north = transform_points(self.latest.crs, source.crs, [east], [north])
-                east, north = east[0], north[0]
-            col, row = (~source.transform) * (east, north)
-            col, row = int(math.floor(col)), int(math.floor(row))
-            if not (0 <= row < source.height and 0 <= col < source.width):
-                raise ValueError("selected road-mask side falls outside the analyzed area; zoom in and redraw")
-            selected = int(labels[row, col])
-            if not selected:
-                raise ValueError("click inside the asphalt mask on the side you want to measure")
+            road = source.read(1) > 0
+            cut_masks = [rasterize(
+                [({"type": "LineString", "coordinates": in_source(cut)}, 1)],
+                out_shape=(source.height, source.width), transform=source.transform,
+                fill=0, all_touched=True, dtype="uint8",
+            ).astype(bool) for cut in (self._cuts[0], self._cuts[-1])]
+            col, row = (~source.transform) * in_source([self._side])[0]
+            selected = _between_cuts(road, cut_masks, (int(math.floor(col)), int(math.floor(row))))
             profile = source.profile.copy()
             profile.update(count=1, dtype="uint8", nodata=0, compress="deflate", predictor=1)
             with rasterio.open(output, "w", **profile) as destination:
-                destination.write((labels == selected).astype("uint8"), 1)
+                destination.write(selected.astype("uint8"), 1)
         return output
 
     def _run(self, model: str):

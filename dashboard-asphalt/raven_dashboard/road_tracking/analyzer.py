@@ -196,6 +196,16 @@ class Analyzer:
             value = self._results.get((model, chip))
             return None if value is None else value[1 if instances else 0]
 
+    def cached_results(self, model: str) -> dict:
+        """``chip -> confidence PNG`` of a provider's segmented chips; None where a chip holds no road."""
+        with self._cond:
+            return {chip: None if value is None else value[0]
+                    for (name, chip), value in self._results.items() if name == model}
+
+    def needs(self, chip) -> bool:
+        """Whether the map would segment this chip: it has image data and, if guided, a mapped road."""
+        return self.coverage.has_data(*chip.core) and (self.osm_guide is None or self.osm_guide.has_roads(chip))
+
     def tracker(self, model: str | None = None) -> RoadTracker:
         model = model or self.default_model
         with self._cond:

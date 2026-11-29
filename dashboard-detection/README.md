@@ -22,7 +22,6 @@ Run every command below from the **repository root**.
 - Linux with a CUDA 12+ driver (the Pixi environments require it)
 - [Pixi](https://pixi.sh)
 - a Hugging Face account with access to the [`robotics-action-group/bunte-geotiff`](https://huggingface.co/datasets/robotics-action-group/bunte-geotiff) dataset
-- model weights in `data/detection/weights/` (see [Detection methods](#detection-methods))
 
 **With the helper script:**
 
@@ -53,7 +52,7 @@ By default the dashboard compares the 2026-11-05 survey (latest) with the 2026-0
 ```bash
 pixi run dashboard-detection survey.tif --roi road.tif                       # one raster, no comparison
 pixi run dashboard-detection newer.tif --before older.tif --roi road.tif     # compare two georeferenced rasters
-pixi run dashboard-detection --weights arrows-v2=path/to/best.pt             # weights from another place
+pixi run dashboard-detection --weights arrows-v2=path/to/other.pt            # other weights for a method
 pixi run dashboard-detection --port 8099                                     # another port
 ```
 
@@ -99,13 +98,13 @@ A different count between the surveys can come from the model as well as from th
 
 ## Detection methods
 
-| Method (ID) | Scale | Weights file in `data/detection/weights/` |
+| Method (ID) | Scale | Weights file |
 |---|---|---|
-| **Arrows · YOLO11n, 5 cm** (`arrows-v2`, default) | 5 cm/px | `arrows-v2.pt` |
-| **Arrows · RoadTrafficMARKS, 12.5 cm** (`arrows-rtm`) | 12.5 cm/px | `arrows-rtm.pt` |
+| **Arrows · YOLO11n, 5 cm** (`arrows-v2`, default) | 5 cm/px | `data/bunte-geotiff/best.pt`, from the dataset |
+| **Arrows · RoadTrafficMARKS, 12.5 cm** (`arrows-rtm`) | 12.5 cm/px | `data/detection/weights/arrows-rtm.pt`, **not in the dataset** |
 
-Both run locally. **The weights are not in Git or in the dataset**: copy them there or [train them](TRAINING.md). A
-method without weights shows an error when selected; the others still work.
+Both run locally. A method without weights shows an error when selected; the others still work. To get the
+`arrows-rtm` weights, [train them](TRAINING.md) or copy an existing file there.
 
 To add a method, see [METHODS.md](METHODS.md).
 
