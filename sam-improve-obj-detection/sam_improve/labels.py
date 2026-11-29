@@ -53,7 +53,8 @@ def _distance(a, b) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
-def read_labels(path: str | Path, source, class_name: str | None = None) -> tuple[dict, list[LabelBox]]:
+def read_labels(path: str | Path, source, class_name: str | None = None,
+                *, annotation_image_name: str | None = None) -> tuple[dict, list[LabelBox]]:
     """Read labels after checking they belong to ``source``'s TIFF.
 
     Annotation-tool image IDs are stat-derived IDs, not content hashes. The
@@ -63,8 +64,9 @@ def read_labels(path: str | Path, source, class_name: str | None = None) -> tupl
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
     image = data.get("image", {})
-    if image.get("name") != source.path.name:
-        raise ValueError(f"labels are for {image.get('name')!r}, not {source.path.name!r}")
+    expected_name = annotation_image_name or source.path.name
+    if image.get("name") != expected_name:
+        raise ValueError(f"labels are for {image.get('name')!r}, expected {expected_name!r}")
     if (image.get("width"), image.get("height")) != (source.width, source.height):
         raise ValueError("label dimensions do not match the TIFF")
     if not isinstance(data.get("boxes"), list):

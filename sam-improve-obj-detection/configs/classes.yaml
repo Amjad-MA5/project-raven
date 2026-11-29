@@ -16,3 +16,15 @@ broken-white-line:
     - lane marking dash
     - broken center line
     - white road dash marking
+
+Arrows:
+  kind: count
+  unit: object
+  # Median long and short sides of the 49 Arrows boxes on the November TIFF.
+  nominal_size_m: 5.179
+  nominal_width_m: 1.793
+  default_level: 1
+  prompts:
+    - white directional arrow painted on asphalt
+    - white lane direction arrow
+    - directional road marking arrow

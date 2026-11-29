@@ -4,6 +4,8 @@ Plan for improving SAM 3 object detection on the K158 orthophoto, first with **e
 
 ## Current implementation status · 2026-11-29
 
+See the [arrow experiment](results/arrows/README.md) for `Arrows` commands and results.
+
 The implementation is focused on the existing `broken-white-line` labels. It adds annotation geometry conversion, SAM 3 text/box/text-plus-box inference, a level-1 raster scanner, a raw per-chip cache, duplicate merging, GeoJSON export, a region manifest builder and a region-level evaluation harness. SAM 3 has been run on the three chips containing the current labels; these results are exploratory only.
 
 The three JSON boxes are **positive examples, not exhaustive annotations**. There are no labelled validation or test regions yet, so precision, recall, length error, score threshold selection and Phase 1 Gate A cannot be established. The whole-raster scanner is implemented but has not been run. The measured L4 rate implies about 3.1–4.1 GPU-hours just for 4,028 valid level-1 chips, before raster reads, model startup and result writing.

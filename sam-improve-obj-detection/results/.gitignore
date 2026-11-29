@@ -6,3 +6,6 @@ phase1/raw/
 **/summary.json
 **/detections.json
 **/detections.geojson
+arrows/infer-*/
+arrows/wp1/
+arrows/labels.json

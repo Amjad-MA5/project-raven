@@ -1,4 +1,4 @@
-"""Command-line tools for the K158 broken-white-line experiments."""
+"""Command-line tools for the K158 road-marking experiments."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +21,8 @@ from .tiling import Coverage, chips_for_bbox
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TIFF = REPO_ROOT / "data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
 DEFAULT_LABELS = REPO_ROOT / "annotation-tool/labels/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N-f157029a83fbd9cb.json"
+ARROW_LABELS = REPO_ROOT / "annotation-tool/labels/Arrows_labels.json"
+RESULTS_DIR = REPO_ROOT / "sam-improve-obj-detection/results"
 DEFAULT_CONFIG = REPO_ROOT / "sam-improve-obj-detection/configs/classes.yaml"
 
 
@@ -33,7 +35,10 @@ def _class_spec(config_path: Path, class_name: str) -> dict:
 
 def _source_labels(args):
     source = TifSource(args.tiff)
-    document, labels = read_labels(args.labels, source, args.class_name)
+    label_path = args.labels or (ARROW_LABELS if args.class_name == "Arrows" else DEFAULT_LABELS)
+    document, labels = read_labels(
+        label_path, source, args.class_name, annotation_image_name=args.annotation_image_name,
+    )
     return source, document, labels
 
 
@@ -49,6 +54,14 @@ def cmd_labels(args) -> int:
         "evaluation_status": "not measurable: labels are sparse examples, not exhaustive regions",
     }, indent=2))
     return 0
+
+
+def _inference_output(args):
+    if args.out is not None:
+        return args.out
+    if args.class_name == "Arrows":
+        return RESULTS_DIR / "arrows" / f"{args.command}-{args.mode}"
+    return RESULTS_DIR / "phase1/exploration"
 
 
 def _prompt(args, spec) -> str | None:
@@ -74,7 +87,7 @@ def cmd_infer_label_chips(args) -> int:
     spec = _class_spec(args.config, args.class_name)
     detector = Sam3ObjectDetector(args.model_id, args.device)
     print(detector.load(), flush=True)
-    out = args.out
+    out = _inference_output(args)
     results = infer_label_chips(
         source, labels, detector, out, level=args.level or int(spec.get("default_level", 1)),
         mode=args.mode, text=_prompt(args, spec), floor=args.floor,
@@ -85,7 +98,7 @@ def cmd_infer_label_chips(args) -> int:
                "chips": [_chip_summary(result) for result in results]}
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {len(results)} chip results to {out}")
+    print(f"Wrote {len(summary['chips'])} chip results to {out}")
     return 0
 
 
@@ -104,16 +117,17 @@ def cmd_infer_bbox(args) -> int:
         return 0
     detector = Sam3ObjectDetector(args.model_id, args.device)
     print(f"{detector.load()}; running {len(chips)} chips", flush=True)
+    out = _inference_output(args)
     results = [_chip_summary(result) for result in infer_chips(
-        source, chips, labels, detector, args.out,
+        source, chips, labels, detector, out,
         mode=args.mode, text=_prompt(args, spec), floor=args.floor)]
     summary = {"source": str(source.path), "annotation_image_id": document["image"]["id"],
                "bbox_raster_px": bbox, "class": args.class_name, "mode": args.mode,
                "note": "detections outside exhaustive labelled regions are proposals, not scored results",
                "chips": results}
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {len(results)} chip results to {args.out}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {len(summary['chips'])} chip results to {out}")
     return 0
 
 
@@ -147,11 +161,12 @@ def cmd_build_manifest(args) -> int:
     source, document, labels = _source_labels(args)
     manifest, splits = build_manifest(source, labels, args.regions,
                                       levels=tuple(args.levels))
-    write_manifest(manifest, splits, args.out)
+    out = args.out or (RESULTS_DIR / "arrows/wp1" if args.class_name == "Arrows" else RESULTS_DIR / "wp1")
+    write_manifest(manifest, splits, out)
     print(json.dumps({"chips": len(manifest), "splits": splits["splits"],
                       "annotation_image_id": document["image"]["id"],
-                      "manifest": str(args.out / "manifest.json"),
-                      "splits_file": str(args.out / "splits.json")}, indent=2))
+                      "manifest": str(out / "manifest.json"),
+                      "splits_file": str(out / "splits.json")}, indent=2))
     return 0
 
 
@@ -192,7 +207,9 @@ def cmd_evaluate(args) -> int:
 
 def _common(parser):
     parser.add_argument("--tiff", type=Path, default=DEFAULT_TIFF)
-    parser.add_argument("--labels", type=Path, default=DEFAULT_LABELS)
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--annotation-image-name",
+                        help="expected label image name when the TIFF was renamed")
     parser.add_argument("--class", dest="class_name", default="broken-white-line")
 
 
@@ -203,7 +220,7 @@ def build_parser():
     _common(labels)
     labels.set_defaults(func=cmd_labels)
 
-    label_chips = subparsers.add_parser("infer-label-chips", help="explore chips around labelled dashes")
+    label_chips = subparsers.add_parser("infer-label-chips", help="explore chips around labelled objects")
     _common(label_chips)
     label_chips.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     label_chips.add_argument("--model-id", default="facebook/sam3")
@@ -212,7 +229,7 @@ def build_parser():
     label_chips.add_argument("--mode", choices=("text", "box", "text-box"), default="text-box")
     label_chips.add_argument("--text", help="prompt phrase; defaults to the first class-registry phrase")
     label_chips.add_argument("--floor", type=float, default=0.05)
-    label_chips.add_argument("--out", type=Path, default=REPO_ROOT / "sam-improve-obj-detection/results/phase1/exploration")
+    label_chips.add_argument("--out", type=Path)
     label_chips.set_defaults(func=cmd_infer_label_chips)
 
     bbox = subparsers.add_parser("infer-bbox", help="scan selected raster-pixel bounds")
@@ -228,7 +245,7 @@ def build_parser():
     bbox.add_argument("--floor", type=float, default=0.05)
     bbox.add_argument("--limit", type=int, help="optional chip limit, useful for a small pilot")
     bbox.add_argument("--start", type=int, default=0, help="skip this many chips to split a large bbox scan")
-    bbox.add_argument("--out", type=Path, default=REPO_ROOT / "sam-improve-obj-detection/results/phase1/exploration")
+    bbox.add_argument("--out", type=Path)
     bbox.set_defaults(func=cmd_infer_bbox)
 
     merge = subparsers.add_parser("merge", help="filter and deduplicate cached chip proposals")
@@ -249,7 +266,7 @@ def build_parser():
     _common(manifest)
     manifest.add_argument("--regions", type=Path, required=True)
     manifest.add_argument("--levels", type=int, nargs="+", default=(1, 2, 4))
-    manifest.add_argument("--out", type=Path, default=REPO_ROOT / "sam-improve-obj-detection/results/wp1")
+    manifest.add_argument("--out", type=Path)
     manifest.set_defaults(func=cmd_build_manifest)
 
     evaluate_parser = subparsers.add_parser("evaluate", help="score merged detections on exhaustive regions")
@@ -268,7 +285,7 @@ def build_parser():
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    if hasattr(args, "out"):
+    if getattr(args, "out", None) is not None:
         args.out = args.out.resolve()
     if hasattr(args, "config"):
         args.config = args.config.resolve()
