@@ -4,13 +4,15 @@
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
   /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai|graph
-                             queue this view for road-instance segmentation
+  /api/area/calculate        start an area comparison inside a drawn polygon
+  /api/area/status           area-comparison progress and result
+                             queue this view for road-area segmentation
   /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
   /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
-  /instances/<model>/<level>/<i>/<j>.png instance labels for one chip's core
+  /instances/<model>/<level>/<i>/<j>.png binary road mask for one chip's core
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
-  /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
-                             earlier survey or visual RGB difference, aligned to the latest raster
+  /compare/{earlier,difference,new-road}/<z>/<x>/<y>.jpg
+                             earlier survey, RGB difference or road gain, aligned to the latest raster
   /overview.jpg              the whole raster, small
 
 The server binds to 127.0.0.1 and refuses requests whose Host header is not a
@@ -47,7 +49,7 @@ BACKGROUND = (18, 22, 27)
 OVERVIEW_SIDE = 360
 MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
-COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
+COMPARE_PATH = re.compile(r"^/compare/(earlier|difference|new-road)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MASK_PATH = re.compile(r"^/mask/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 INSTANCE_PATH = re.compile(r"^/instances/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
@@ -146,7 +148,8 @@ def requested_model(query: str, default: str = "sam3") -> str:
 def source_info(source, tiles, design=None, comparison=None) -> dict:
     return {"design": None if design is None else {"name": design["name"]},
             "comparison": None if comparison is None else {
-                "earlier": comparison.earlier.path.name, "latest": source.path.name},
+                "earlier": comparison.earlier.path.name, "latest": source.path.name,
+                **({"road_change": comparison.road_change} if comparison.road_change is not None else {})},
             "name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
             "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
@@ -154,7 +157,7 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None) -> ThreadingHTTPServer:
+                comparison=None, roads=None, area_calculation=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
     ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
@@ -210,6 +213,8 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if url.path == "/api/info":
                     return self._send(200, info, "application/json")
+                if url.path == "/api/area/status" and area_calculation is not None:
+                    return self._send(200, json.dumps(area_calculation.status()).encode(), "application/json")
                 if url.path == "/api/design" and design_body is not None:
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
@@ -267,6 +272,21 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
             except Exception:                    # never send paths or stack frames to the client
                 traceback.print_exc()
                 return self._error(500, "internal error; see the server log")
+
+        def do_POST(self):
+            if not HOST.match(self.headers.get("Host") or ""):
+                return self._error(403, "host not allowed: open the dashboard as localhost or 127.0.0.1")
+            if urlsplit(self.path).path != "/api/area/calculate" or area_calculation is None:
+                return self._error(404, "not found")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= length <= 100_000:
+                    raise ValueError("a drawn region is required")
+                payload = json.loads(self.rfile.read(length))
+                status = area_calculation.start(payload.get("region"))
+            except (ValueError, TypeError, AttributeError) as exc:
+                return self._error(400, str(exc))
+            return self._send(202, json.dumps(status).encode(), "application/json")
 
         def log_message(self, fmt, *args):
             if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):

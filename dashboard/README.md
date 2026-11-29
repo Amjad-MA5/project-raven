@@ -1,6 +1,6 @@
 # dashboard
 
-Navigate the K158 orthophotos in the browser while the selected model proposes **road instances** in the area you are viewing. One instance represents a continuous road stretch; a turn or junction starts a new instance. The rasters are read by window through [`tif-loader`](../tif-loader/README.md).
+Navigate the K158 orthophotos in the browser while the selected model segments the **asphalt road surface** in view. All detected asphalt pixels appear as one combined mask. The rasters are read by window through [`tif-loader`](../tif-loader/README.md).
 
 ```bash
 pixi install -e sam3                  # once: PyTorch + Transformers
@@ -24,11 +24,22 @@ On a remote machine, forward the port (VS Code → **Ports** → `8097`). SAM 3 
 
 ### OpenStreetMap road graph
 
-Build a mapped centerline graph for the November K158 orthophoto and use it to guide SAM 3.
+The OSM guide uses mapped centerlines to focus SAM 3 road-mask segmentation and fill short
+vehicle gaps where image road pixels connect across an OSM corridor. It does not split the
+detected road area into separate stretches.
+
+The workspace already includes an OSM graph for the November K158 survey, so start with:
 
 ```bash
-pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm
-pixi run dashboard --roads data/roadgraph/k158-osm --port 8103
+pixi run -e sam3 dashboard --roads data/roadgraph/k158-osm --port 8103
+```
+
+To create or refresh that reference graph, build the OSM graph only. This does not run the
+road segmentation model:
+
+```bash
+pixi run -e sam3 roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm
+pixi run -e sam3 dashboard --roads data/roadgraph/k158-osm --port 8103
 ```
 
 The builder queries OSM through Overpass, uses OSMnx to preserve road junctions and way IDs,
@@ -44,15 +55,20 @@ pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k15
   --osm-xml data/roadgraph/k158-osm/source.osm
 ```
 
-The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 runs only at 10 cm/px for visible
-chips near OSM roads. It does not analyze coarse zoom levels or adjacent chips ahead of the view.
-It matches detected road stretches to nearby OSM edges and uses those edge IDs to keep matched stretches joined across image chips.
-SAM 3 also detects cars, vans, trucks and buses. Their pixels are removed from the road result,
-then filled as road where the image road mask connects across a short gap inside a matched OSM
-corridor. Choose **OSM reference graph** in the Model menu to inspect mapped centerlines
-and construction ways. The graph can include features outside valid survey imagery and reflects
-OSM coverage and tagging at extraction time. Unmatched image detections are retained. Road width
-and pavement area still come from the imagery segmentation. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
+The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 is prompted for the visible asphalt
+pavement surface and its outer edge; gravel, dirt, concrete, paths, sidewalks and parking areas
+are excluded from the prompt. Segmentation uses a fixed 5 cm/px scale on
+the K158 imagery, regardless of map zoom. When the viewport moves, the dashboard requests the
+visible image chips at that scale and caches each result. Large views are handled in batches, with
+the nearest OSM-guided pieces first; unmapped pieces are included too so newly laid roads can be
+found. SAM 3 processes each selected piece from coarse to fine at about 40, 20, 10 and 5 cm/px.
+While fine results are pending, coarse masks provide a preview. OSM can also fill short gaps beneath
+detected vehicles where the image road mask connects across a mapped corridor. The **minimum
+score** slider filters SAM 3's proposal scores; it is not a calibrated measure of asphalt-edge
+certainty, so inspect the displayed boundary before measuring. Choose **OSM reference graph** in the Model menu to inspect
+mapped centerlines and construction ways. The graph can include features outside valid survey
+imagery and reflects OSM coverage and tagging at extraction time. Image detections remain the
+source of the road mask and area measurement. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
 
 ## Using it
 
@@ -60,9 +76,9 @@ and pavement area still come from the imagery segmentation. [OpenStreetMap attri
 |---|---|
 | Move | drag, arrow keys or `W` `A` `S` `D` (`Shift` for bigger steps), or click the small overview map |
 | Zoom | wheel, double click, `+` `−`; `0` shows the whole raster |
-| Show or hide road instances | the checkbox or `H`; adjust **opacity** with the slider |
+| Show or hide the road mask | the checkbox or `H`; adjust **opacity** with the slider |
 | Filter | the **minimum score** slider (0.30 to 0.95, instant) |
-| Choose a road model | SAM 3 runs locally; OpenAI Vision · GPT-5.4 mini returns polygon proposals |
+| Choose a road model | SAM 3 runs locally; OpenAI Vision · GPT-5.4 mini returns approximate road areas |
 | Compare surveys | choose **Swipe**, **Latest**, **Earlier**, or **Difference**; drag the swipe handle or use its slider |
 | Share a place | the address bar holds `#E=…&N=…&width=…` (EPSG:25832 metres) |
 
@@ -138,3 +154,27 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 ## Files
 
 `raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).
+
+### Measure newly detected road area
+
+Start the dashboard with both orthophotos. In the Survey comparison panel, click
+**Draw region**, click points around the area on the map, then click **Finish
+region** and **Calculate area in region**. SAM 3 segments both surveys at
+10 cm/px. The page shows progress while it builds the two road masks, then
+reports the road area in each survey, newly detected area, area no longer
+detected, net area change and shared image coverage inside the selected region.
+
+```sh
+pixi run -e sam3 dashboard
+```
+
+The **Newly detected road** view highlights pixels classified as road only in the
+latest survey. Both orthophotos must cover a pixel for it to contribute. Swipe
+lets you check apparent additions near existing pavement, where alignment or
+segmentation differences can affect the estimate. Resurfacing an existing road
+does not add to its detected footprint.
+
+For a precomputed comparison, pass `--before-mask` and `--after-mask` when
+starting the dashboard. The default K158 mask paths are
+`data/roadgraph/k158-260115/road_mask.tif` and
+`data/roadgraph/k158-261105/road_mask.tif`.

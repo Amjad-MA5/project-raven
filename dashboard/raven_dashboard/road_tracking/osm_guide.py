@@ -11,7 +11,7 @@ from skimage.morphology import disk
 
 
 class OsmRoadGuide:
-    """Softly associate detected centre lines with mapped edges in the same raster."""
+    """Use nearby OSM centerlines to focus road-mask segmentation and fill short occlusions."""
 
     def __init__(self, roads, source_transform, match_distance_m: float = 8.0):
         self.transform = tuple(source_transform)
@@ -102,6 +102,39 @@ class OsmRoadGuide:
         labels[fill] = nearest_labels[fill]
         confidence[fill] = confidence[nearest[0][fill], nearest[1][fill]]
         return bool(fill.any())
+
+    def fill_semantic_mask_gaps(self, chip, confidence, vehicles, valid, resolution_m: float) -> bool:
+        """Fill a short vehicle occlusion where the road mask and an OSM corridor agree."""
+        if not vehicles.any() or self.tree is None:
+            return False
+        edge_ids = self._nearby_edges(chip, 6.0)
+        corridor = self._corridor(chip, confidence.shape, edge_ids, resolution_m, radius_m=6.0)
+        if not corridor.any():
+            return False
+
+        road = confidence > 0
+        close_radius = min(48, max(1, round(2.5 / (resolution_m * chip.level))))
+        connected = ndi.binary_closing(road, structure=disk(close_radius))
+        fill = vehicles & valid & corridor & connected & ~road
+        if not fill.any():
+            return False
+        distances, nearest = ndi.distance_transform_edt(~road, return_indices=True)
+        fill &= distances <= close_radius * 2
+        confidence[fill] = confidence[nearest[0][fill], nearest[1][fill]]
+        return bool(fill.any())
+
+    def _nearby_edges(self, chip, buffer_m: float) -> list[int]:
+        if self.tree is None:
+            return []
+        x0, y0, x1, y1 = chip.core
+        a, b, c, d, e, f = self.transform
+
+        def world(x, y):
+            return a * x + b * y + c, d * x + e * y + f
+
+        footprint = Polygon([world(x0, y0), world(x1, y0), world(x1, y1), world(x0, y1)])
+        indexes = self.tree.query(footprint.buffer(buffer_m))
+        return [self.edge_ids[int(index)] for index in indexes]
 
     def _corridor(self, chip, shape, edge_ids, resolution_m: float, radius_m: float) -> np.ndarray:
         height, width = shape

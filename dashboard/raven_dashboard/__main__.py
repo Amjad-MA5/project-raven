@@ -9,6 +9,7 @@ import rasterio
 from tif_loader import TifSource
 
 from .road_tracking.analyzer import Analyzer
+from .area import RoadAreaCalculation
 from .design import load_lines
 from .road_tracking.detector import OpenAIVisionRoad, Sam3Road
 from .road_tracking.grid import Coverage
@@ -18,11 +19,14 @@ DEFAULT_PORT = 8097
 DATA = Path(__file__).resolve().parents[2] / "data/bunte-geotiff"
 K158 = DATA / "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
 K158_EARLIER = DATA / "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+K158_ROADS = Path(__file__).resolve().parents[2] / "data/roadgraph"
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="dashboard",
                                      description="Navigate the two default K158 orthophotos while segmenting roads.")
     parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the 2026-11-05 K158 orthophoto in data/bunte-geotiff/)")
     parser.add_argument("--before", help="earlier georeferenced TIFF to compare with the primary raster (defaults to the 2026-01-15 K158 survey)")
+    parser.add_argument("--before-mask", help="road_mask.tif built from the earlier survey")
+    parser.add_argument("--after-mask", help="road_mask.tif built from the latest survey")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
     parser.add_argument("--roads", help="folder of a precomputed road graph; an OSM graph also guides SAM 3")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -34,6 +38,14 @@ def main(argv=None) -> int:
         before_path = args.before
         if before_path is None and source.path == K158.resolve():
             before_path = str(K158_EARLIER)
+        if source.path == K158.resolve() and before_path and Path(before_path).resolve() == K158_EARLIER.resolve():
+            default_before_mask = K158_ROADS / "k158-260115/road_mask.tif"
+            default_after_mask = K158_ROADS / "k158-261105/road_mask.tif"
+            if default_before_mask.is_file() and default_after_mask.is_file():
+                args.before_mask = args.before_mask or str(default_before_mask)
+                args.after_mask = args.after_mask or str(default_after_mask)
+        if (args.before_mask or args.after_mask) and not (before_path and args.before_mask and args.after_mask):
+            parser.error("road change measurement requires both masks and an earlier survey")
         comparison = None
         earlier = None
         if before_path:
@@ -41,6 +53,9 @@ def main(argv=None) -> int:
             earlier = TifSource(before_path)
             comparison = SurveyComparison(source, earlier, 256)
             print(f"comparing {earlier.path.name} with {source.path.name}", flush=True)
+            if args.before_mask:
+                print("measuring newly detected road …", flush=True)
+                comparison.measure_roads(args.before_mask, args.after_mask)
         print(f"reading the coverage of {source.path.name} …", flush=True)
         coverage = Coverage.from_source(source)
         tiles = Tiles(source, coverage)
@@ -56,13 +71,14 @@ def main(argv=None) -> int:
             osm_guide = OsmRoadGuide(roads, source.info["transform"])
             sam3.display_name = "SAM 3 with OSM guide"
         analyzer = Analyzer(source, coverage, sam3,
-                            segmenters={"openai": OpenAIVisionRoad()}, osm_guide=osm_guide)
+                            segmenters={"openai": OpenAIVisionRoad()}, split_turns=False, osm_guide=osm_guide)
+        area_calculation = RoadAreaCalculation(comparison, earlier, source, analyzer) if comparison else None
         design_path = Path(args.design).expanduser() if args.design else None
         design = None
         if design_path is not None:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
-        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads)
+        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, area_calculation)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

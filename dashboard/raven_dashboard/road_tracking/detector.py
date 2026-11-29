@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import threading
 from dataclasses import dataclass
 from io import BytesIO
 from urllib.error import HTTPError, URLError
@@ -19,10 +20,10 @@ from PIL import Image, ImageDraw
 
 MODEL_ID = "facebook/sam3"
 OPENAI_MODEL_ID = "gpt-5.4-mini"
-PROMPT = "road"
-SAM_PROMPT = "road segment: one continuous stretch between turns or junctions"
+SAM_PROMPT = "asphalt road surface"
+PROMPT = SAM_PROMPT
 SAM_VEHICLE_PROMPT = "cars, vans, trucks and buses"
-GRAPH_PROMPT = "road"        # the road graph only uses the union of the instances: a semantic road mask
+GRAPH_PROMPT = SAM_PROMPT     # the road graph uses the union as one semantic asphalt-road mask
 
 
 @dataclass
@@ -63,6 +64,7 @@ class Sam3Road:
         self.device = device
         self.prompt = prompt
         self.detect_vehicles = detect_vehicles
+        self._inference_lock = threading.Lock()
 
     def load(self) -> str:
         try:
@@ -101,6 +103,10 @@ class Sam3Road:
         return self._torch.autocast("cuda" if cuda else "cpu", dtype=self._torch.float16, enabled=cuda)
 
     def segment(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
+        with self._inference_lock:
+            return self._segment(rgb, floor)
+
+    def _segment(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
         torch = self._torch
         inputs = self._processor(images=Image.fromarray(rgb), return_tensors="pt").to(self.device)
         with torch.inference_mode(), self._autocast():
@@ -156,12 +162,14 @@ class OpenAIVisionRoad:
         image.save(buffer, format="JPEG", quality=90)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         prompt = (
-            "Find paved vehicle roads only in this aerial orthophoto. Return separate road "
+            "Find only vehicle roads with a visible asphalt pavement surface in this aerial "
+            "orthophoto. Trace the outer edge of the asphalt itself. Exclude concrete, gravel, "
+            "dirt, cycle paths, sidewalks, parking areas, driveways, roofs, shadows, and bare soil. "
+            "Return road "
             "instances as closed polygon footprints in image pixel coordinates (x,y), with "
             "the origin at the top left and coordinates from 0 to 1007. Each polygon must "
             "cover one continuous road stretch. Split into a new instance after a clear "
             "turn (about 30 degrees or sharper), at a junction, or where one road branches. "
-            "Do not include cycle paths, parking areas, driveways, roofs, shadows, or bare soil. "
             "Use several points to follow curved edges. If there is no visible road, return "
             "an empty segments array. Each segment has polygon (array of [x,y] points) and "
             "confidence (0 to 1)."

@@ -9,7 +9,7 @@
   :root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #12161b; color: #e8eef3; }
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: grid; grid-template-columns: 300px 1fr; overflow: hidden; }
-  aside { display: flex; flex-direction: column; min-height: 0; background: #1a2129; border-right: 1px solid #2c3742; }
+  aside { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: #1a2129; border-right: 1px solid #2c3742; }
   section { padding: 10px 14px; border-bottom: 1px solid #2c3742; }
   h1 { font-size: 16px; margin: 0 0 2px; }
   h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8da2b3; margin: 0 0 8px; }
@@ -25,6 +25,9 @@
   .row { display: flex; gap: 8px; align-items: center; }
   .row[hidden] { display: none; }
   #survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
+  #survey-panel p { line-height: 1.45; }
+  #road-area-summary { border-left: 2px solid #45cf7a; padding-left: 9px; margin: 8px 0; line-height: 1.7; }
+  #calculate-area, #draw-region { width: 100%; margin: 3px 0; }
   #survey-panel label { font-size: 12px; }
   .survey-dates { display: flex; justify-content: space-between; gap: 8px; }
   .survey-dates span { min-width: 0; overflow-wrap: anywhere; }
@@ -40,6 +43,7 @@
   main { position: relative; min-width: 0; min-height: 0; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
   #map.dragging { cursor: grabbing; }
+  #map.drawing-area { cursor: crosshair; }
   .overlay { position: absolute; background: #1a2129e6; border: 1px solid #2c3742; border-radius: 7px; padding: 7px 10px; }
   #banner { top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; }
   #coords { left: 10px; bottom: 10px; font-variant-numeric: tabular-nums; font-size: 12px; }
@@ -59,6 +63,13 @@
   </section>
   <section id="survey-panel" hidden>
     <h2>Survey comparison</h2>
+    <p id="new-road-area" class="muted">Draw a region on the map. SAM 3 will compare both surveys at 10 cm/px and count asphalt-road pixels only inside that region and shared image coverage. Green marks asphalt road detected only in the latest survey.</p>
+    <button id="draw-region" type="button">Draw region</button>
+    <div class="row"><button id="finish-region" type="button" disabled>Finish region</button><button id="clear-region" type="button" disabled>Clear region</button></div>
+    <p id="region-status" class="muted" aria-live="polite">Click Draw region, add points on the map, then finish the polygon.</p>
+    <div id="road-area-summary" class="muted" style="white-space:pre-line;font-variant-numeric:tabular-nums" hidden></div>
+    <button id="calculate-area" type="button" disabled>Calculate area in region</button>
+    <p id="area-calculation-status" class="muted" aria-live="polite" hidden></p>
     <label for="survey-mode">View</label>
     <select id="survey-mode">
       <option value="swipe">Swipe</option><option value="latest">Latest</option>
@@ -79,22 +90,21 @@
     <h2><span class="swatch"></span>Road segmentation</h2>
     <label for="segmenter">Model</label>
     <select id="segmenter" style="display:block;width:100%;margin:4px 0 9px"></select>
-    <div class="muted" id="provider-note">One instance per continuous road stretch; turns and junctions split instances.</div>
+    <div class="muted" id="provider-note">SAM 3 segments asphalt road surfaces into one mask.</div>
     <label class="row"><input type="checkbox" id="show" checked> <span id="show-road-label">show road mask (H)</span></label>
     <label class="row" id="onDesignRow" hidden><input type="checkbox" id="onDesign"> only roads on the planned pavement</label>
     <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
     <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.50</span></div>
     <input type="range" id="score" min="0.3" max="0.95" step="0.01" value="0.5" aria-label="Minimum score">
-    <div class="row" style="margin-top:10px"><span style="flex:1">Detail</span>
-      <select id="level" aria-label="Detail level"><option value="auto">auto (by zoom)</option></select></div>
+    <div class="muted" id="segmentation-scale" style="margin-top:10px">Fixed segmentation scale</div>
   </section>
   <section id="designPanel" hidden>
     <h2><span class="swatch design"></span>Design (planned)</h2>
     <label class="row"><input type="checkbox" id="showDesign" checked> show design lines (O)</label>
     <div class="muted" id="designName" style="margin-top:6px"></div>
   </section>
-  <section class="muted">Road-only instance proposals. Turns and junctions start a new instance. Results are unchecked model output.</section>
+  <section class="muted">The colored overlay shows the asphalt road surface detected by the selected model.</section>
 </aside>
 <main>
   <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
@@ -114,6 +124,7 @@ let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
 let activeSegmenter = 'sam3';
 let stretches = null;                    // road graph mode: stretch id -> quantities
+let areaPolygon = [], areaDrawing = false, areaReady = false, areaCursor = null;
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -172,31 +183,32 @@ function drawTiles(layerPath, left, right, need) {
 
 // ---------------------------------------------------------------- road masks
 // A mask is a grey image of one chip's core: the value is the score (in percent) of the road found there.
-const masks = new Map();                 // id -> {id, level, core, grey, labels, canvas, score}
+const masks = new Map();                 // id -> {id, level, core, grey, optional graph labels, canvas, score}
 const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 const minScore = () => Math.round(+$('#score').value * 100);
 async function fetchMask(m) {
-  const entry = { ...m, grey: null, labels: null, canvas: null, score: -1, tracks: m.tracks || {}, trackKey: JSON.stringify(m.tracks || {}) };
+  const entry = { ...m, grey: null, labels: null, canvas: null, score: -1 };
   masks.set(m.id, entry);
   try {
     const root = m.segmenter || result.segmenter || activeSegmenter;
-    const [scoreResponse, instanceResponse] = await Promise.all([
-      fetch(`/mask/${root}/${m.id}.png`), fetch(`/instances/${root}/${m.id}.png`)
-    ]);
-    if (!scoreResponse.ok || !instanceResponse.ok) throw new Error('mask unavailable');
-    const [scoreBitmap, instanceBitmap] = await Promise.all([
-      createImageBitmap(await scoreResponse.blob(), { colorSpaceConversion: 'none' }),
-      createImageBitmap(await instanceResponse.blob(), { colorSpaceConversion: 'none' })
-    ]);
+    const scoreResponse = await fetch(`/mask/${root}/${m.id}.png`);
+    if (!scoreResponse.ok) throw new Error('road mask unavailable');
+    const scoreBitmap = await createImageBitmap(await scoreResponse.blob(), { colorSpaceConversion: 'none' });
     const c = document.createElement('canvas'); c.width = scoreBitmap.width; c.height = scoreBitmap.height;
     const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(scoreBitmap, 0, 0);
     const scores = g.getImageData(0, 0, c.width, c.height).data;
-    g.clearRect(0, 0, c.width, c.height); g.drawImage(instanceBitmap, 0, 0);
-    const ids = g.getImageData(0, 0, c.width, c.height).data;
-    entry.grey = new Uint8Array(c.width * c.height); entry.labels = new Uint16Array(c.width * c.height);
-    const wide = root === 'graph';     // the road graph's ids exceed 255: red + 256 * green
-    entry.graph = wide;
-    for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i] + (wide ? 256 * ids[4 * i + 1] : 0); }
+    entry.grey = new Uint8Array(c.width * c.height);
+    for (let i = 0; i < entry.grey.length; i++) entry.grey[i] = scores[4 * i];
+    if (root === 'graph') {
+      const response = await fetch(`/instances/${root}/${m.id}.png`);
+      if (!response.ok) throw new Error('road graph labels unavailable');
+      const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+      g.clearRect(0, 0, c.width, c.height); g.drawImage(bitmap, 0, 0);
+      const labels = g.getImageData(0, 0, c.width, c.height).data;
+      entry.labels = new Uint16Array(c.width * c.height);
+      for (let i = 0; i < entry.labels.length; i++) entry.labels[i] = labels[4 * i] + 256 * labels[4 * i + 1];
+      entry.graph = true;
+    }
     entry.canvas = c; draw();
   } catch { masks.delete(m.id); }
 }
@@ -207,8 +219,6 @@ function loadMasks() {
     if (!entry) fetchMask(m);
     else {
       masks.delete(m.id); masks.set(m.id, entry);                    // most recently used last
-      const key = JSON.stringify(m.tracks || {});
-      if (entry.trackKey !== key) { entry.tracks = m.tracks || {}; entry.trackKey = key; entry.score = -1; }   // a road joined another across a chip edge
     }
   }
   for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
@@ -217,28 +227,36 @@ function offDesign(entry, id) {          // road graph with a design: is this st
   if (!$('#onDesign').checked || !stretches || !entry.graph) return false;
   return !(stretches.get(id)?.design_share >= 0.5);
 }
-function paint(entry) {                  // colour each preserved model instance; its rim is brighter
+function paint(entry) {
   const threshold = minScore(), key = `${threshold}/${$('#onDesign').checked && !!stretches}`;
   if (entry.score === key) return entry.canvas;
   const { width: w, height: h } = entry.canvas, g = entry.canvas.getContext('2d'), image = g.createImageData(w, h), grey = entry.grey;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-    const id = entry.labels[i];
+    const id = entry.graph ? entry.labels[i] : 1;
     if (!id || grey[i] < threshold || offDesign(entry, id)) continue;
     const rim = (x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
                 (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold);
-    const hue = (((entry.tracks[id] ?? id) * 137.508) % 360), p = 4 * i;   // one colour per road track, shared across chips
-    // Convert HSL to RGB without allocating a CSS colour parser for every pixel.
-    const chroma = (rim ? 0.72 : 0.55), sectorX = chroma * (1 - Math.abs((hue / 60) % 2 - 1)), m = 0.5 - chroma / 2;
-    const rgb = hue < 60 ? [chroma, sectorX, 0] : hue < 120 ? [sectorX, chroma, 0] : hue < 180 ? [0, chroma, sectorX] :
-      hue < 240 ? [0, sectorX, chroma] : hue < 300 ? [sectorX, 0, chroma] : [chroma, 0, sectorX];
-    image.data[p] = Math.round((rgb[0] + m) * 255); image.data[p + 1] = Math.round((rgb[1] + m) * 255);
-    image.data[p + 2] = Math.round((rgb[2] + m) * 255); image.data[p + 3] = 255;
+    const p = 4 * i;
+    image.data[p] = rim ? 112 : 0; image.data[p + 1] = rim ? 238 : 220;
+    image.data[p + 2] = 255; image.data[p + 3] = 255;
   }
   g.putImageData(image, 0, 0); entry.score = key; return entry.canvas;
 }
 function visibleMasks() {                // [mask, clip] pairs; clip limits a stand-in from another level to a pending chip
   if (!result) return [];
   const ready = [...masks.values()].filter(m => m.grey);
+  if (result.fixedLevel !== undefined) {
+    const out = ready.filter(m => m.level === result.fixedLevel).map(m => [m, null]);
+    for (const chip of result.chips) {
+      const own = masks.get(chip.id);
+      if (own?.grey || chip.state === 'done') continue;
+      const [x0, y0, x1, y1] = chip.core;
+      for (const m of ready)
+        if (m.level !== result.fixedLevel && m.core[0] < x1 && m.core[2] > x0 && m.core[1] < y1 && m.core[3] > y0)
+          out.push([m, chip.core]);
+    }
+    return out;
+  }
   if (result.mode === 'overview' || result.mode === 'zoom-in') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
   const out = [];
   for (const chip of result.chips) {
@@ -397,15 +415,40 @@ function frame() {
   } else {
     drawTiles('tiles', 0, s.w, need); drawMasks(); drawDesign(); drawPending();
   }
+  drawAreaPolygon();
   wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
   pumpTiles(); drawMini();
+}
+function drawAreaPolygon() {
+  if (!areaPolygon.length) return;
+  const points = [...areaPolygon];
+  if (areaDrawing && areaCursor) points.push(areaCursor);
+  ctx.save();
+  ctx.beginPath();
+  points.forEach(([x, y], index) => {
+    const screen = toScreen(x, y);
+    if (index) ctx.lineTo(...screen); else ctx.moveTo(...screen);
+  });
+  if (areaReady && points.length >= 3) {
+    ctx.closePath(); ctx.fillStyle = '#ffc85725'; ctx.fill();
+  }
+  ctx.strokeStyle = areaReady ? '#45cf7a' : '#ffc857';
+  ctx.lineWidth = 2.5; ctx.setLineDash(areaReady ? [] : [7, 5]); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const [x, y] of areaPolygon) {
+    const [sx, sy] = toScreen(x, y);
+    ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#18212a'; ctx.fill(); ctx.strokeStyle = areaReady ? '#45cf7a' : '#ffc857'; ctx.stroke();
+  }
+  ctx.restore();
 }
 function drawMini() {
   if (!miniImage) return;
   const k = mini.width / info.width, [x0, y0, x1, y1] = visible();
   mctx.drawImage(miniImage, 0, 0);
   if ($('#show').checked)                            // every road found so far
-    for (const m of masks.values()) if (m.grey) mctx.drawImage(paint(m), m.core[0] * k, m.core[1] * k, (m.core[2] - m.core[0]) * k, (m.core[3] - m.core[1]) * k);
+    for (const m of masks.values()) if (m.grey && (result?.fixedLevel === undefined || m.level === result.fixedLevel))
+      mctx.drawImage(paint(m), m.core[0] * k, m.core[1] * k, (m.core[2] - m.core[0]) * k, (m.core[3] - m.core[1]) * k);
   const w = Math.max(5, (x1 - x0) * k), h = Math.max(5, (y1 - y0) * k);
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.strokeRect(view.x * k - w / 2, view.y * k - h / 2, w, h);
 }
@@ -420,7 +463,8 @@ async function segment() {
   if (inFlight) { again = true; return; }
   inFlight = true; lastAsk = performance.now();
   const asked = ++generation;
-  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: $('#level').value, model: activeSegmenter });
+  const detail = activeSegmenter === 'graph' ? 'auto' : info.levels[0];
+  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: detail, model: activeSegmenter });
   let next = null;
   try {
     const response = await fetch(`/api/segment?${q}`);
@@ -445,21 +489,22 @@ function status() {
   if (result.error) return banner(result.error);
   if (result.mode === 'vector') return banner(
     `${result.summary.count} mapped road edges · ${result.summary.length_m} m of centerline · dashed lines show mapped construction`);
-  if (result.mode === 'zoom-in') return banner('Zoom in to run SAM 3 at 10 cm/px');
-  if (result.mode === 'empty') return banner('No mapped road near this view');
-  if (result.mode === 'overview') return banner($('#level').value === 'auto'
-    ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
+  if (result.mode === 'zoom-in') return banner('The visible region is too large to analyze at once; zoom in or pan to process a piece');
+  if (result.mode === 'empty') return banner('No visible image data here');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
-  if (!result.chips.length) return banner('No image data here');
-  if (result.segmenter === 'graph') {
-    const d = result.summary.design;
-    return banner(`Road graph: ${result.summary.count} stretches, ${result.summary.length_m} m of centre line, ${result.summary.area_m2} m² of road mask` +
-      (d ? ` · ${(100 * d.share_seen).toFixed(0)} % of planned pavement seen as road` : ''));
-  }
+  if (!result.chips.length && !result.masks.length && !result.pending) return banner('No image coverage here');
+  if (result.segmenter === 'graph') return banner(`Precomputed road mask · ${result.summary.area_m2} m²`);
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
+  if (result.pyramid) {
+    const stage = result.pyramid.find(item => item.done < item.total);
+    if (!stage && result.more) return banner(`Current pieces refined at ${cm} cm/px · loading the next visible pieces`);
+    if (!stage) return banner(`Visible road mask cached at ${cm} cm/px`);
+    const stageCm = (stage.level * info.resolution[0] * 100).toFixed(0);
+    return banner(`OSM-guided refinement at ${stageCm} cm/px: ${stage.done} of ${stage.total} map areas`);
+  }
   const done = result.chips.filter(c => c.state === 'done').length;
-  const found = result.summary?.count ? ` · ${result.summary.count} road instances, ${result.summary.length_m} m of centre line so far` : '';
-  banner((result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`) + found);
+  banner(result.pending ? `Segmenting visible pieces at fixed ${cm} cm/px: ${done} of ${result.chips.length} areas` :
+    `Visible road mask cached at fixed ${cm} cm/px`);
 }
 let hashTimer = null;
 function showCoords(x, y) {
@@ -487,9 +532,25 @@ function zoomBy(factor, sx = size().w / 2, sy = size().h / 2) {
 function fit() { view = { x: info.width / 2, y: info.height / 2, scale: fitScale() }; moved(); }
 let drag = null;
 const local = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-map.addEventListener('pointerdown', e => { map.focus(); drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging'); });
+map.addEventListener('pointerdown', e => {
+  map.focus();
+  if (areaDrawing) {
+    if (e.button !== 0) return;
+    const [x, y] = toRaster(...local(e));
+    areaPolygon.push([Math.max(0, Math.min(info.width, x)), Math.max(0, Math.min(info.height, y))]);
+    areaCursor = areaPolygon.at(-1);
+    $('#finish-region').disabled = areaPolygon.length < 3;
+    $('#clear-region').disabled = false;
+    $('#region-status').textContent = `${areaPolygon.length} points. Add more points or finish the region.`;
+    draw();
+    e.preventDefault();
+    return;
+  }
+  drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging');
+});
 map.addEventListener('pointermove', e => {
   const [sx, sy] = local(e);
+  if (areaDrawing) { areaCursor = toRaster(sx, sy); showCoords(...areaCursor); draw(); return; }
   if (drag) { view.x -= (sx - drag.at[0]) * view.scale; view.y -= (sy - drag.at[1]) * view.scale; drag.at = [sx, sy]; moved(); }
   showCoords(...toRaster(sx, sy));
   tooltip(sx, sy);
@@ -498,7 +559,7 @@ map.addEventListener('pointerleave', () => { $('#tip').hidden = true; });
 map.addEventListener('pointerup', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('pointercancel', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0025), ...local(e)); }, { passive: false });
-map.addEventListener('dblclick', e => zoomBy(0.5, ...local(e)));
+map.addEventListener('dblclick', e => { if (!areaDrawing) zoomBy(0.5, ...local(e)); else e.preventDefault(); });
 window.addEventListener('keydown', e => {
   if (!info || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -520,7 +581,6 @@ $('#in').onclick = () => zoomBy(1 / 1.6);
 $('#out').onclick = () => zoomBy(1.6);
 $('#fit').onclick = fit;
 for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
-$('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
 $('#onDesign').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
@@ -536,7 +596,6 @@ function providerNote() {
   const mapped = osmMode();
   $('#show-road-label').textContent = mapped ? 'show mapped roads (H)' : 'show road mask (H)';
   $('#score').disabled = mapped;
-  $('#level').disabled = mapped;
   if (mapped) {
     const attribution = document.createElement('a');
     attribution.href = info.graph.osm.license_url;
@@ -545,13 +604,13 @@ function providerNote() {
     return;
   }
   if (activeSegmenter === 'sam3' && info.graph?.osm) {
-    $('#provider-note').textContent = 'SAM 3 runs on visible 10 cm/px chips near OSM roads. OSM links matching stretches across chips and guides short fills beneath vehicles.';
+    $('#provider-note').textContent = `SAM 3 targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px, regardless of map zoom, and caches each visible piece. OSM-guided areas run first; mapped centerlines can also fill short connected gaps.`;
     return;
   }
   $('#provider-note').textContent = {
-    openai: 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.',
-    graph: 'Precomputed over the whole raster. Hover a road for its stretch; the score filter uses each stretch\'s mean score.',
-  }[activeSegmenter] || 'SAM 3 runs locally. One instance represents a continuous stretch; turns and junctions split it.';
+    openai: `GPT-5.4 mini targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px. Selected image chips are sent to OpenAI.`,
+    graph: 'Precomputed road mask for the whole raster.',
+  }[activeSegmenter] || `SAM 3 targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px, regardless of map zoom, and caches visible pieces.`;
 }
 window.addEventListener('resize', () => info && moved());
 
@@ -585,9 +644,108 @@ function startComparison(pair) {
     divider.hidden = $('#swipe-controls').hidden = !swipe;
     $('#change-key').hidden = surveyMode !== 'difference';
     $('#coverage-key').hidden = surveyMode === 'latest';
-    $('#coverage-key span').textContent = surveyMode === 'difference' ? 'No shared imagery' : 'No earlier imagery';
+    $('#coverage-key span').textContent = surveyMode === 'new-road' ? 'No comparable coverage' :
+      surveyMode === 'difference' ? 'No shared imagery' : 'No earlier imagery';
     draw();
   }
+  function areaControls(busy = false) {
+    $('#draw-region').disabled = busy;
+    $('#finish-region').disabled = busy || !areaDrawing || areaPolygon.length < 3;
+    $('#clear-region').disabled = busy || !areaPolygon.length;
+    $('#calculate-area').disabled = busy || !areaReady;
+  }
+  function clearAreaResult() {
+    $('#road-area-summary').hidden = true;
+    $('#area-calculation-status').hidden = true;
+    const addedMode = mode.querySelector('[value="new-road"]');
+    if (addedMode) addedMode.remove();
+    if (surveyMode === 'new-road') { mode.value = 'latest'; changeMode(); }
+  }
+  function showRoadArea(change) {
+    if (!mode.querySelector('[value="new-road"]')) mode.add(new Option('Newly detected asphalt road', 'new-road'));
+    mode.value = 'new-road';
+    const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
+    const {earlier_area_m2, latest_area_m2, added_area_m2, removed_area_m2,
+      net_change_m2, compared_area_m2} = change;
+    $('#road-area-summary').textContent = [
+      `${earlier} asphalt-road area  ${format.format(earlier_area_m2)} m²`,
+      `${latest} asphalt-road area  ${format.format(latest_area_m2)} m²`,
+      `Newly detected asphalt road  ${format.format(added_area_m2)} m²`,
+      `No longer detected  ${format.format(removed_area_m2)} m²`,
+      `Net area change  ${net_change_m2 >= 0 ? '+' : ''}${format.format(net_change_m2)} m²`,
+      `Shared coverage in region  ${format.format(compared_area_m2)} m²`
+    ].join('\n');
+    $('#road-area-summary').hidden = false;
+    $('#calculate-area').textContent = 'Recalculate area in region';
+    changeMode();
+  }
+  async function pollAreaCalculation() {
+    try {
+      const response = await fetch('/api/area/status');
+      const status = await response.json();
+      if (!response.ok) throw new Error(status.error || response.statusText);
+      const message = $('#area-calculation-status');
+      message.hidden = false;
+      message.textContent = status.message;
+      if (status.state === 'done') {
+        showRoadArea(status.road_change);
+        areaControls(false);
+      } else if (status.state === 'error') {
+        areaControls(false);
+      } else {
+        setTimeout(pollAreaCalculation, 1000);
+      }
+    } catch (error) {
+      $('#area-calculation-status').hidden = false;
+      $('#area-calculation-status').textContent = `Area calculation status unavailable: ${error.message}`;
+      areaControls(false);
+    }
+  }
+  const resolutionCm = (info.resolution[0] * 4 * 100).toFixed(0);
+  $('#new-road-area').textContent = `Calculate asphalt-road area by running SAM 3 on both surveys at ${resolutionCm} cm/px. The comparison counts asphalt-road pixels covered by both TIFFs. Green marks asphalt road detected only in the latest survey.`;
+  $('#draw-region').onclick = () => {
+    areaPolygon = []; areaReady = false; areaDrawing = true; areaCursor = null;
+    map.classList.add('drawing-area');
+    clearAreaResult(); areaControls(false);
+    $('#draw-region').textContent = 'Drawing region…';
+    $('#region-status').textContent = 'Click points around the new road area, then select Finish region.';
+    draw();
+  };
+  $('#finish-region').onclick = () => {
+    if (!areaDrawing || areaPolygon.length < 3) return;
+    areaDrawing = false; areaReady = true; areaCursor = null;
+    map.classList.remove('drawing-area');
+    $('#draw-region').textContent = 'Redraw region';
+    $('#region-status').textContent = `Region ready with ${areaPolygon.length} points. Area will be counted only inside it.`;
+    areaControls(false); draw();
+  };
+  $('#clear-region').onclick = () => {
+    areaPolygon = []; areaReady = false; areaDrawing = false; areaCursor = null;
+    map.classList.remove('drawing-area');
+    $('#draw-region').textContent = 'Draw region';
+    $('#region-status').textContent = 'Click Draw region, add points on the map, then finish the polygon.';
+    clearAreaResult(); areaControls(false); draw();
+  };
+  $('#calculate-area').onclick = async () => {
+    const button = $('#calculate-area');
+    areaControls(true);
+    $('#area-calculation-status').hidden = false;
+    $('#area-calculation-status').textContent = 'Starting SAM 3 on both surveys inside the selected region…';
+    try {
+      const response = await fetch('/api/area/calculate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({region: areaPolygon})
+      });
+      const status = await response.json();
+      if (!response.ok) throw new Error(status.error || response.statusText);
+      $('#area-calculation-status').textContent = status.message;
+      pollAreaCalculation();
+    } catch (error) {
+      $('#area-calculation-status').textContent = `Could not start area calculation: ${error.message}`;
+      areaControls(false);
+    }
+  }
+  if (pair.road_change) showRoadArea(pair.road_change);
   slider.oninput = () => setSplit(slider.value);
   function dragDivider(event) {
     const bounds = map.getBoundingClientRect();
@@ -614,7 +772,7 @@ async function start() {
     $('#segmenter').add(new Option(provider.name, provider.id));
   activeSegmenter = $('#segmenter').value || 'sam3';
   if (info.graph) { providerNote(); loadStretches().then(draw).catch(error => banner(error.message)); }
-  for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
+  $('#segmentation-scale').textContent = `Fixed segmentation scale · ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px`;
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);
   const image = new Image();
