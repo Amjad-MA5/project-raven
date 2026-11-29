@@ -107,3 +107,24 @@ def test_pavement_gate_moves_unpaved_rise_to_base_and_counts_covered_material():
     assert np.allclose(covered[0], 0.09, atol=1e-5)
     assert np.allclose(gated["asphalt"][1], 0.0) and np.allclose(moved[1], 0.20, atol=1e-5)   # not paved: base
     assert np.allclose(gated["unbound_base"][1], cake["unbound_base"][1] + 0.20, atol=1e-5)
+
+
+def test_road_area_decides_per_piece_not_per_cell():
+    """V7: a road sitting at OKD - 7 cm with +-3 cm ripple is 'below design' as a whole piece (no striping);
+    a piece at OKD is 'at design'; paved far below the package is a review cell; built before stays apart."""
+    from raven.road_area import CLASS, area_classes
+    code = {v: k for k, v in CLASS.items()}
+    rng = np.random.default_rng(0)
+    H, W, k = 40, 80, 40                                     # 10 m x 20 m at 0.25 m: two 10 m pieces
+    road = np.ones((H, W), bool)
+    dokd = np.where(np.arange(W) < 40, -0.07, 0.0)[None, :] + rng.uniform(-0.03, 0.03, (H, W))
+    built_B = np.ones((H, W), bool); built_A = np.zeros((H, W), bool)
+    built_A[:4, 60:] = True                                  # an old paved patch already at design level
+    outside = np.zeros((H, W), bool)
+    built_B[-2:, :2] = False; outside[-2:, :2] = True        # paved but far below the package
+    new = built_B & ~built_A
+    cls, med = area_classes(road, built_A, built_B, new, outside, dokd, k, tol=0.05)
+    left, right = cls[:, :40], cls[:, 40:]
+    assert set(np.unique(left)) == {code["new_below_design"], code["paved_outside_package"]}
+    assert (right[4:] == code["new_at_design"]).all() and (right[:4, 20:] == code["built_before"]).all()
+    assert (dokd[:, :40] >= -0.05).any()                     # a per-cell rule would have striped this piece

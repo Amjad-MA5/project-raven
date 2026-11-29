@@ -94,6 +94,12 @@ def run(cfg, out_dir: Path | None = None, force_ingest: bool = False,
         items, extra = quantities.interval(surfaces[A], surfaces[B], bias, model, bridge, grid, cfg,
                                            export_breakdowns=evidence_hook is not None,
                                            paved_A=paved_mask(cfg, grid, A), paved_B=paved_mask(cfg, grid, B))
+        from raven import road_area   # V7: orthophoto road area, skipped without a fusion run for B
+        ra = road_area.interval_area(cfg, grid, model, surfaces, A, B, bridge)
+        if ra is not None:
+            items += ra["items"]
+            ra["grid"].write(out / "rasters" / f"road_area_{A}_{B}.tif", ra["raster"], nodata=255,
+                             classes=json.dumps(road_area.CLASS))
         z_out, _ = flags.outside_design(surfaces[A], surfaces[B], bias["bias_m"], model, grid, cfg)
         (out / "zones" / f"outside_design_{A}_{B}.geojson").write_text(json.dumps(z_out))
         for name, arr in extra["rasters"].items():
@@ -104,7 +110,8 @@ def run(cfg, out_dir: Path | None = None, force_ingest: bool = False,
                                      billable=False, assumptions=["D3"], note=f"{len(od)} zones to review"))
         items.append(quantities.item("Change OUTSIDE design area – cut", "m3", sum(f["properties"]["cut_m3"] for f in od),
                                      billable=False, assumptions=["D3"]))
-        report["intervals"][key] = dict(items=items, **extra["info"], outside_design_zones=len(od))
+        report["intervals"][key] = dict(items=items, **extra["info"], outside_design_zones=len(od),
+                                        road_area=None if ra is None else ra["info"])
         rows += [dict(interval=key, **{k: (json.dumps(v) if isinstance(v, list) else v) for k, v in it.items()}) for it in items]
         log.info("interval %s done: bias %.3f m", key, bias["bias_m"])
     if evidence_hook is not None:
