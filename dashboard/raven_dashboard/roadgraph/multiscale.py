@@ -2,8 +2,10 @@
 
 The coarse mosaic gives a high-recall candidate area; fine chips run only where their core
 meets that area plus a buffer. A pixel is road when the fine confidence reaches ``t_fine``
-*and* the coarse confidence reaches ``t_coarse_low``, so isolated fine detections without
-any coarse support are vetoed. There are no labels: the figures here are agreement between
+*and* the coarse confidence reaches ``t_coarse_low``, so fine detections without any coarse
+support are vetoed. That "pixel" veto also cuts real road the coarse level cannot see (a lane
+in shadow); the "component" veto instead keeps or drops each connected fine piece as a whole,
+and "none" trusts the fine level wherever it ran. There are no labels: the figures here are agreement between
 levels, not accuracy.
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ from .clean import EIGHT, clean_mask
 from .raster import Frame
 
 BLOCK = 1024
+VETOES = ("pixel", "component", "none")
 
 
 def candidate_area(coarse: np.ndarray, resolution: float, *, t_coarse_low: float = 0.25,
@@ -65,8 +68,15 @@ def _blocks(shape):
 
 
 def fuse(fine: np.ndarray, fine_frame: Frame, coarse: np.ndarray, coarse_frame: Frame, *,
-         t_fine: float = 0.5, t_coarse_low: float = 0.25) -> tuple[np.ndarray, dict]:
-    """The vetoed road pixels (bool, fine frame) and how well the two levels agree."""
+         t_fine: float = 0.5, t_coarse_low: float = 0.25, veto: str = "pixel",
+         min_support: float = 0.25) -> tuple[np.ndarray, dict]:
+    """The road pixels left after the veto (bool, fine frame) and how well the two levels agree.
+
+    ``min_support`` is the share of a fine piece that needs coarse support to survive the
+    "component" veto.
+    """
+    if veto not in VETOES:
+        raise ValueError(f"veto must be one of {', '.join(VETOES)}")
     ratio = _ratio(coarse_frame, fine_frame)
     out = np.zeros(fine.shape, bool)
     fine_road = supported = coarse_road = confirmed = 0
@@ -85,7 +95,17 @@ def fuse(fine: np.ndarray, fine_frame: Frame, coarse: np.ndarray, coarse_frame: 
         supported += int(keep.sum())
         coarse_road += int(strong.sum())
         confirmed += int((strong & road).sum())
-    return out, {"fine_road_pixels": fine_road, "fine_with_coarse_support": _share(supported, fine_road),
+    if veto != "pixel":
+        road = fine >= round(t_fine * 100)
+        if veto == "component":
+            labels, n = ndi.label(road, structure=EIGHT, output=np.int32)
+            size = np.bincount(labels[road], minlength=n + 1)
+            backed = np.bincount(labels[out], minlength=n + 1)
+            keep = backed >= min_support * np.maximum(size, 1)
+            keep[0] = False
+            road[road] = keep[labels[road]]
+        out = road
+    return out, {"veto": veto, "kept_pixels": int(out.sum()), "fine_road_pixels": fine_road, "fine_with_coarse_support": _share(supported, fine_road),
                  "coarse_road_pixels": coarse_road, "coarse_confirmed_by_fine": _share(confirmed, coarse_road)}
 
 

@@ -409,6 +409,24 @@ def test_fusion_keeps_weakly_supported_fine_road_and_vetoes_unsupported_detectio
     assert multiscale.agreement([(coarse, coarse_frame), (fine, fine_frame)], fine_frame)[110, 400] == 2
 
 
+def test_the_component_veto_keeps_a_half_supported_road_whole_and_still_drops_loners():
+    fine_frame, coarse_frame = Frame(0, 0, 800, 400, 4), Frame(0, 0, 200, 100, 16)
+    fine = np.zeros(fine_frame.shape, np.uint8)
+    coarse = np.zeros(coarse_frame.shape, np.uint8)
+    fine[100:140, 40:760] = 90
+    coarse[25:30, 10:190] = 90                  # the coarse level sees only the upper half (the rest lies in shadow)
+    fine[300:340, 300:340] = 95
+    settings = dict(t_fine=0.5, t_coarse_low=0.25)
+    pixel = multiscale.fuse(fine, fine_frame, coarse, coarse_frame, **settings)[0]
+    piece, metrics = multiscale.fuse(fine, fine_frame, coarse, coarse_frame, veto="component", **settings)
+    everything = multiscale.fuse(fine, fine_frame, coarse, coarse_frame, veto="none", **settings)[0]
+    assert pixel[110, 400] and not pixel[135, 400] and not pixel[320, 320]
+    assert piece[110, 400] and piece[135, 400] and not piece[320, 320] and metrics["veto"] == "component"
+    assert np.array_equal(everything, fine >= 50)
+    with pytest.raises(ValueError):
+        multiscale.fuse(fine, fine_frame, coarse, coarse_frame, veto="maybe")
+
+
 def test_fine_chips_run_only_near_coarse_roads(tmp_path):
     coarse_frame = Frame(0, 0, 4000, 2000, 16)
     coarse = np.zeros(coarse_frame.shape, np.uint8)

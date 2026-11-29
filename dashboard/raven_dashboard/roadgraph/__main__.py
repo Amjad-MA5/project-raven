@@ -33,6 +33,8 @@ def parser() -> argparse.ArgumentParser:
     build.add_argument("--level", type=int, choices=(2, 4, 8), help="the fine level (replaces the finest of --levels)")
     build.add_argument("--threshold", type=float, default=0.5, help="road confidence threshold at the fine level")
     build.add_argument("--t-coarse-low", type=float, default=0.25, help="coarse support a fine road pixel needs")
+    build.add_argument("--veto", choices=("pixel", "component", "none"), default="pixel",
+                       help="how coarse support filters fine road: per pixel (default), per connected piece, or not")
     build.add_argument("--buffer-m", type=float, default=30.0, help="how far around coarse roads the fine chips run")
     build.add_argument("--single-pass", action="store_true", help="one chip grid only (half the inference)")
     build.add_argument("--window", type=lambda t: _numbers(t, 4), metavar="x0,y0,x1,y1",
@@ -61,7 +63,7 @@ def main(argv=None) -> int:
     from .pipeline import build
     try:
         build(args.src, args.out, levels=levels, threshold=args.threshold, t_coarse_low=args.t_coarse_low,
-              buffer_m=args.buffer_m, offsets=((0, 0),) if args.single_pass else ((0, 0), (0.5, 0.5)),
+              veto=args.veto, buffer_m=args.buffer_m, offsets=((0, 0),) if args.single_pass else ((0, 0), (0.5, 0.5)),
               window=args.window, min_area_m2=args.min_area_m2, min_width_m=args.min_width_m, close_m=args.close_m,
               hole_m2=args.hole_m2, turn=TurnConfig(turn_deg=args.turn_deg), trace=args.trace,
               trace_config=TraceConfig(threshold=args.threshold, turn_deg=args.turn_deg, max_chips=args.trace_max_chips,

@@ -135,7 +135,7 @@ def _coarse_metrics(coarse_conf, coarse_frame, fine_mask_unvetoed, fused, frame,
 
 def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offsets=OFFSETS,
           turn: TurnConfig | None = None, resume: bool = False, segmenter=None, progress=print,
-          window=None, t_coarse_low: float = 0.25, buffer_m: float = 30.0, floor: float = SCORE_FLOOR,
+          window=None, t_coarse_low: float = 0.25, veto: str = "pixel", buffer_m: float = 30.0, floor: float = SCORE_FLOOR,
           min_area_m2: float = 50, min_width_m: float = 1.5, close_m: float = 1.0, hole_m2: float = 200,
           trace: bool = True, trace_config: TraceConfig | None = None, ram_gb: float | None = None,
           readers: int = 6) -> RoadGraph:
@@ -147,6 +147,8 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
     """
     started = time.monotonic()
     say = progress or (lambda message: None)
+    if veto not in multiscale.VETOES:
+        raise ValueError(f"veto must be one of {', '.join(multiscale.VETOES)}")
     levels = tuple(sorted({int(v) for v in levels}, reverse=True))
     if not levels or any(v not in LEVELS for v in levels):
         raise ValueError(f"levels must be among {', '.join(map(str, LEVELS))}")
@@ -204,7 +206,7 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
         metrics: dict = {}
         if len(levels) > 1:
             raw, metrics["fusion"] = multiscale.fuse(confidence, frame, coarse_conf, frames[coarse_level],
-                                                     t_fine=threshold, t_coarse_low=t_coarse_low)
+                                                     t_fine=threshold, t_coarse_low=t_coarse_low, veto=veto)
             agree = multiscale.agreement([(read_tif(mosaic_path(v))[0], frames[v]) for v in levels], frame, threshold)
             write_tif(out_dir / "agreement.tif", agree, frame.transform(source.transform), source.crs)
             del agree
@@ -214,6 +216,10 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
 
         valid = Validity(source.path, frame)
         mask = clean_mask(raw, resolution, valid=valid, **clean)
+        pixel = resolution * resolution
+        metrics["cleaning"] = {"before_m2": round(float(np.count_nonzero(raw)) * pixel, 1),
+                               "added_by_filling_and_closing_m2": round(float(np.count_nonzero(mask & ~raw)) * pixel, 1),
+                               "removed_by_opening_size_and_data_m2": round(float(np.count_nonzero(raw & ~mask)) * pixel, 1)}
         del raw
         timed("clean")
         graph, stretches, nodes, labels = _graph_stage(mask, resolution, confidence, turn)
@@ -223,6 +229,7 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
             unvetoed = clean_mask(confidence >= round(threshold * 100), resolution, valid=valid, **clean)
             metrics["levels"] = _coarse_metrics(coarse_conf, frames[coarse_level], unvetoed, mask, frame, graph,
                                                 stretches, source, threshold, clean)
+            coarse_support = coarse_conf >= round(t_coarse_low * 100)
             del unvetoed, coarse_conf
             timed("metrics")
 
@@ -235,6 +242,16 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
                                   confidence=confidence, progress=say, min_len_m=turn.min_len_m)
             trace_report = {"enabled": True, "config": asdict(cfg), **result.summary(), "before": before}
             (out_dir / "trace_log.json").write_text(json.dumps(result.log, indent=1) + "\n")
+            added = result.added
+            if added.any():                                    # how much of it the global passes had seen
+                observed = read_tif(mosaic_path(level))[0][added] >= round(threshold * 100)
+                trace_report["added_seen_by_fine_mosaic"] = round(float(observed.mean()), 3)
+                if len(levels) > 1:
+                    rows, cols = np.nonzero(added)
+                    ratio = coarse_level // level
+                    support = coarse_support[np.minimum(rows // ratio, coarse_support.shape[0] - 1),
+                                             np.minimum(cols // ratio, coarse_support.shape[1] - 1)]
+                    trace_report["added_with_coarse_support"] = round(float(support.mean()), 3)
             if result.added.any() or result.bridged.any():
                 bridged = result.bridged & ~result.added
                 mask = mask | result.added | bridged
@@ -262,7 +279,7 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
             "note": NOTE, "accuracy": "not measured: no hand labels exist",
             "source": {"name": source.path.name, "width": source.width, "height": source.height},
             "parameters": {"levels": list(levels), "threshold": threshold, "t_coarse_low": t_coarse_low,
-                           "buffer_m": buffer_m, "offsets": [list(o) for o in offsets], "score_floor": floor,
+                           "veto": veto if len(levels) > 1 else None, "buffer_m": buffer_m, "offsets": [list(o) for o in offsets], "score_floor": floor,
                            **clean, "turn": asdict(turn), "window": list(window) if window else None},
             "model": model_name(segmenter), "software_commit": _commit(),
             "resolution_m": resolution, "totals": totals(stretches, nodes),
