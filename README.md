@@ -42,7 +42,7 @@ Raven measures from the air and keeps the paper trail:
 
 ```mermaid
 flowchart LR
-  F["Drone flights<br/>previous + current"] --> P["Processing<br/>align · ground · detect · measure<br/>(separate service, simulated here)"]
+  F["Drone flights as GeoTIFF<br/>previous + current"] --> P["Processing<br/>align · ground · detect · measure<br/>(separate service, simulated here)"]
   P -- "measured quantities" --> R["Raven<br/>15 checks · review per section"]
   C["Contract bill<br/>GAEB X83 / X84 / X86"] --> R
   R --> X31["X31 takeoff"]
@@ -51,8 +51,10 @@ flowchart LR
   R --> CSV["CSV for Excel"]
 ```
 
-1. **Import the flights.** Choose the point clouds of the previous and the current flight (LAS or
-   LAZ). The contract bill is loaded from the company's GAEB file.
+1. **Import the flights.** Choose the GeoTIFFs of the previous and the current flight: the
+   elevation model (*Höhenmodell*) for volumes and layer areas, and the orthophoto (*Orthofoto*) for
+   manholes, gullies and kerbs. Both flights need an elevation model; the orthophoto is needed from
+   the current flight. The contract bill is loaded from the company's GAEB file.
 2. **Measure.** The processing aligns the two flights, keeps only the ground, detects manholes,
    gullies and kerbs, compares the surface with the design, and measures every contract item per
    road section.
@@ -106,7 +108,7 @@ check both.
 
 | Works today | Not yet |
 | --- | --- |
-| Reading the contract bill (GAEB DA XML 3.2 and 3.3: X83, X84, X86) | The point-cloud processing is a separate service. Here its eight steps are simulated, and the results come from a prepared measurement file. |
+| Reading the contract bill (GAEB DA XML 3.2 and 3.3: X83, X84, X86) | The processing of the GeoTIFFs is a separate service. Here its eight steps are simulated, and the results come from a prepared measurement file. |
 | Reading measured quantities (JSON or CSV), 15 checks, review per section | The invoice as an e-invoice (XRechnung), which public clients usually require; Raven's files go with it as supporting documents |
 | Exports X31, X89, PDF and CSV; screens and PDF in German and English | Evidence images inside the PDF; for now the sheets it names are attached by hand |
 | Billing rules per trade (VOB/C) shown and checked | A first test import of X31 and X89 into the company's billing software |
@@ -191,8 +193,8 @@ Trade standards (ATV) Raven knows, assigned from each item's text and its sectio
 ## For developers
 
 This repository holds **Raven**, the billing front end of Project Raven, in [`frontend/`](frontend/).
-It is a static React app with no backend. The processing of point clouds is built separately and
-hands over one file ([format below](#input-format-for-the-processing-team)).
+It is a static React app with no backend. The processing of the flights' GeoTIFFs is built
+separately and hands over one file ([format below](#input-format-for-the-processing-team)).
 
 ### Run it
 
@@ -209,10 +211,15 @@ npm run build      # static site in frontend/dist
 
 The app opens on a start page with the example contract loaded (`frontend/public/example/`).
 
-- **Import point clouds** walks through a takeoff: choose the previous and the current flight (LAS or
-  LAZ), watch the processing steps, then open the bill. Only the file headers are read (point
-  count, area, software, coordinate system, date from the file name), so 1 GB files open instantly.
-  **Use the K158 example flights** fills in the two hackathon flights without the files.
+- **Import GeoTIFFs** walks through a takeoff: choose or drop the GeoTIFFs of the previous and the
+  current flight, watch the processing steps, then open the bill. Raven tells the elevation model
+  (one band of heights) from the orthophoto (colour) by the file's header; a second file of the
+  same kind replaces the first. Only the TIFF tags are read (size, pixel size, area, format,
+  compression, coordinate system, software, date from the file name), wherever they sit in the
+  file, so files of many GB open instantly. Classic TIFF, BigTIFF and Cloud Optimized GeoTIFF are
+  read in either byte order. **Use the K158 example flights** fills in the hackathon flights
+  without the files: the orthophoto of 05.11.2026 as the data set describes it, and an elevation
+  model per flight as rasterising its point cloud at 20 cm would give it (the data set has none).
 - **Load data** opens a **contract bill** (GAEB DA XML 3.x: X86, or X83/X84) or **measured
   quantities** as JSON or CSV, which go straight to the bill.
 
@@ -231,7 +238,8 @@ thousandths and money in cents, as integers, so totals never drift.
 | [`App.tsx`](frontend/src/App.tsx) | Views (start, import, processing, bill) and tabs |
 | [`components/`](frontend/src/components/) | The screens; `Term.tsx` sets a German term with its English explanation |
 | [`lib/gaeb/readBoQ.ts`](frontend/src/lib/gaeb/readBoQ.ts) | Reads the contract bill (GAEB DA XML) |
-| [`lib/lasHeader.ts`](frontend/src/lib/lasHeader.ts) | Reads LAS and LAZ headers |
+| [`lib/geotiff.ts`](frontend/src/lib/geotiff.ts) | Reads GeoTIFF headers (TIFF and BigTIFF) |
+| [`lib/flights.ts`](frontend/src/lib/flights.ts) | A flight's GeoTIFFs, and the K158 example flights |
 | [`lib/measurements.ts`](frontend/src/lib/measurements.ts) | Reads the processing output (JSON or CSV) |
 | [`lib/risks.ts`](frontend/src/lib/risks.ts) | The checks before billing |
 | [`lib/norms.ts`](frontend/src/lib/norms.ts) | The ATV of each item, and the standards per step |

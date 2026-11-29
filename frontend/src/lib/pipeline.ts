@@ -9,7 +9,7 @@
  * through the same `onProgress` callback and resolves with the service's measurement file.
  */
 import { flattenItems } from './gaeb/readBoQ.ts';
-import type { FlightFile } from './lasHeader.ts';
+import { flightRasters, type Flight } from './flights.ts';
 import { normalizeUnit } from './numbers.ts';
 import type { ContractBoQ, MeasurementSet, Risk } from './types.ts';
 
@@ -39,8 +39,8 @@ export interface Progress {
 }
 
 export interface Flights {
-  previous: FlightFile;
-  current: FlightFile;
+  previous: Flight;
+  current: Flight;
 }
 
 /** Plays the steps; returns a function that stops the run. */
@@ -82,8 +82,8 @@ export type StageResults = Record<
 >;
 
 /**
- * The step results, taken from the flights' headers and from the measurements and risks the bill
- * is built on, so the numbers shown during processing are the ones in the bill.
+ * The step results, taken from the headers of the flights' GeoTIFFs and from the measurements and
+ * risks the bill is built on, so the numbers shown during processing are the ones in the bill.
  */
 export function stageResults(
   flights: Flights,
@@ -111,11 +111,16 @@ export function stageResults(
   const to = Math.max(...set.measurements.map((m) => m.stationTo));
   const matched = [...totals.keys()].filter((oz) => items.has(oz)).length;
   const q = set.quality ?? {};
+  const rasters = [...flightRasters(flights.previous), ...flightRasters(flights.current)];
 
   return {
     read: {
       key: 'resRead',
-      params: { points: flights.previous.pointCount + flights.current.pointCount, gb: (flights.previous.sizeBytes + flights.current.sizeBytes) / 1e9 },
+      params: {
+        files: rasters.length,
+        mpx: rasters.reduce((sum, r) => sum + r.width * r.height, 0) / 1e6,
+        gb: rasters.reduce((sum, r) => sum + r.sizeBytes, 0) / 1e9,
+      },
     },
     align: q.alignmentOffsetM !== undefined
       ? { key: 'resAlign', params: { offset: (q.alignmentOffsetM ?? 0) * 100, noise: (q.alignmentNoiseM ?? 0) * 100 } }

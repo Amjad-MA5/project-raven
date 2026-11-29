@@ -1504,6 +1504,59 @@ thead th.num {
   color: var(--warning);
 }
 
+/* One GeoTIFF of a flight: its elevation model or its orthophoto. */
+.rasters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.raster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  min-width: 0;
+}
+
+.raster:first-child {
+  padding-top: 0;
+}
+
+.raster + .raster {
+  border-top: 1px solid var(--hairline);
+}
+
+.raster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.raster-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.raster-missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--warning);
+  font-size: 0.9rem;
+}
+
+.raster-missing svg {
+  flex: none;
+  margin-top: 3px;
+}
+
 .flight-date {
   max-width: 200px;
 }

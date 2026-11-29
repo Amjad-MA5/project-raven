@@ -1,21 +1,23 @@
-import { ArrowLeft, ArrowRight, FileCode2, ScanLine, TriangleAlert, Upload } from 'lucide-react';
-import { useRef, useState, type DragEvent } from 'react';
+import { ArrowLeft, ArrowRight, FileCode2, Image as ImageIcon, Images, Mountain, TriangleAlert, Upload, X } from 'lucide-react';
+import { useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from 'react';
 import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
+import { addRaster, EXAMPLE_FLIGHTS, flightRasters, removeRaster, type Flight } from '../lib/flights.ts';
 import { flattenItems } from '../lib/gaeb/readBoQ.ts';
-import { areaKm2, EXAMPLE_FLIGHTS, readFlightFile, type FlightFile } from '../lib/lasHeader.ts';
+import { readRasterFile, type RasterFile, type RasterKind } from '../lib/geotiff.ts';
 import type { ContractBoQ } from '../lib/types.ts';
+import { Term } from './Term.tsx';
 
 export interface FlightSelection {
-  previous?: FlightFile;
-  current?: FlightFile;
+  previous?: Flight;
+  current?: Flight;
 }
 
 interface Props {
   contract: ContractBoQ | null;
   flights: FlightSelection;
   fmt: Format;
-  onFlights: (flights: FlightSelection) => void;
+  onFlights: Dispatch<SetStateAction<FlightSelection>>;
   onContractFile: (file: File) => void;
   onError: (text: string) => void;
   onStart: () => void;
@@ -24,11 +26,58 @@ interface Props {
 
 type Slot = 'previous' | 'current';
 
-function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
+function RasterCard({ raster, fmt, onRemove }: { raster: RasterFile; fmt: Format; onRemove: () => void }) {
+  const { t } = useI18n();
+  const elevation = raster.kind === 'elevation';
+  const container = raster.georeferenced ? (raster.bigTiff ? 'GeoTIFF (BigTIFF)' : 'GeoTIFF') : raster.bigTiff ? 'BigTIFF' : 'TIFF';
+  const sample = elevation
+    ? t(raster.sampleFormat === 'float' ? 'sampleFloat' : 'sampleInt', { bits: raster.bits })
+    : t('sampleBands', {
+        bands: raster.bands === 1 ? t('bandsGrey') : raster.bands === 3 ? 'RGB' : raster.bands === 4 ? 'RGBA' : t('bandsN', { n: raster.bands }),
+        bits: raster.bits,
+      });
+  const size = [
+    `${fmt.num(raster.width, 0)} × ${fmt.num(raster.height, 0)} px`,
+    raster.areaKm2 > 0 ? t('fileArea', { km2: fmt.num(raster.areaKm2, raster.areaKm2 < 1 ? 2 : 1) }) : '',
+    raster.sizeBytes >= 1e9 ? `${fmt.num(raster.sizeBytes / 1e9, 2)} GB` : `${fmt.num(raster.sizeBytes / 1e6, 0)} MB`,
+  ].filter(Boolean);
+  return (
+    <li className="raster enter">
+      <div className="raster-head">
+        <span className="raster-kind">
+          {elevation ? <Mountain size={16} aria-hidden /> : <ImageIcon size={16} aria-hidden />}
+          <Term text={t(elevation ? 'rasterElevation' : 'rasterOrthophoto')} />
+        </span>
+        <button type="button" className="btn icon-btn" aria-label={t('removeFile', { file: raster.fileName })} onClick={onRemove}>
+          <X size={14} aria-hidden />
+        </button>
+      </div>
+      <div className="flight-name mono">{raster.fileName}</div>
+      {raster.pixelSizeM > 0 && (
+        <div className="flight-points">{t('filePixelSize', { cm: fmt.num(raster.pixelSizeM * 100, 1) })}</div>
+      )}
+      <ul className="flight-facts">
+        <li>{size.join(' · ')}</li>
+        <li>{[container, sample, raster.compression === 'none' ? t('uncompressed') : raster.compression].join(', ')}</li>
+        {raster.software && <li>{t('fileSoftware', { software: raster.software })}</li>}
+        {raster.georeferenced ? (
+          <li className={raster.crsName ? '' : 'warn'}>
+            {raster.crsName ? t('fileCrs', { crs: raster.crsName }) : t('fileCrsMissing')}
+          </li>
+        ) : (
+          <li className="warn">{t('fileNoGeoref')}</li>
+        )}
+      </ul>
+    </li>
+  );
+}
+
+function FlightSlot({ slot, flight, fmt, onFiles, onRemove, onDate }: {
   slot: Slot;
-  flight?: FlightFile;
+  flight?: Flight;
   fmt: Format;
-  onFile: (file: File) => void;
+  onFiles: (files: File[]) => void;
+  onRemove: (kind: RasterKind) => void;
   onDate: (date: string) => void;
 }) {
   const { t } = useI18n();
@@ -37,9 +86,14 @@ function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) onFile(file);
+    const files = [...(e.dataTransfer.files ?? [])];
+    if (files.length) onFiles(files);
   };
+  // Volumes need the elevation models of both flights; detection needs the current orthophoto.
+  const missing = flight && [
+    !flight.elevation && 'missingElevation',
+    slot === 'current' && !flight.orthophoto && 'missingOrthophoto',
+  ].filter((k): k is 'missingElevation' | 'missingOrthophoto' => Boolean(k));
   return (
     <section
       className={`flight${over ? ' is-over' : ''}${flight ? ' has-file' : ''}`}
@@ -54,24 +108,22 @@ function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
         </div>
         {flight && (
           <button type="button" className="btn" onClick={() => input.current?.click()}>
-            {t('replaceFile')}
+            {t('addFiles')}
           </button>
         )}
       </header>
       {flight ? (
-        <div key={flight.fileName} className="flight-card enter">
-          <div className="flight-name">
-            <ScanLine size={16} aria-hidden /> <span className="mono">{flight.fileName}</span>
-          </div>
-          <div className="flight-points">{t('filePoints', { n: fmt.num(flight.pointCount, 0) })}</div>
-          <ul className="flight-facts">
-            <li>{t('fileArea', { km2: fmt.num(areaKm2(flight), 1) })} · {fmt.num(flight.sizeBytes / 1e9, 2)} GB</li>
-            <li>{t('fileFormat', { version: flight.version, kind: t(flight.compressed ? 'compressedLaz' : 'uncompressedLas') })}</li>
-            {flight.software && <li>{t('fileSoftware', { software: flight.software })}</li>}
-            <li className={flight.crsName ? '' : 'warn'}>
-              {flight.crsName ? t('fileCrs', { crs: flight.crsName }) : t('fileCrsMissing')}
-            </li>
+        <div className="flight-card">
+          <ul className="rasters">
+            {flightRasters(flight).map((r) => (
+              <RasterCard key={`${r.kind}-${r.fileName}`} raster={r} fmt={fmt} onRemove={() => onRemove(r.kind)} />
+            ))}
           </ul>
+          {missing?.map((key) => (
+            <p key={key} className="raster-missing">
+              <TriangleAlert size={14} aria-hidden /> {t(key)}
+            </p>
+          ))}
           <label className="field flight-date">
             <span>{t('flightDate')}</span>
             <input id={`date-${slot}`} type="date" value={flight.date} onChange={(e) => onDate(e.target.value)} />
@@ -81,17 +133,18 @@ function FlightSlot({ slot, flight, fmt, onFile, onDate }: {
         <button type="button" className="dropzone" onClick={() => input.current?.click()}>
           <Upload size={22} aria-hidden />
           <strong>{t('chooseFile')}</strong>
-          <span className="muted">{t('dropHint')}</span>
+          <span className="muted">{t(slot === 'previous' ? 'dropHintPrevious' : 'dropHintCurrent')}</span>
         </button>
       )}
       <input
         ref={input}
         type="file"
-        accept=".las,.laz,.LAS,.LAZ"
+        accept=".tif,.tiff,.TIF,.TIFF,image/tiff"
+        multiple
         hidden
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onFile(file);
+          const files = [...(e.target.files ?? [])];
+          if (files.length) onFiles(files);
           e.target.value = '';
         }}
       />
@@ -103,18 +156,23 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
   const { t } = useI18n();
   const contractInput = useRef<HTMLInputElement>(null);
 
-  const setFile = async (slot: Slot, file: File) => {
-    try {
-      const flight = await readFlightFile(file);
-      onFlights({ ...flights, [slot]: flight });
-    } catch {
-      onError(t('err_las', { file: file.name }));
-    }
+  const addFiles = async (slot: Slot, files: File[]) => {
+    const read = await Promise.all(files.map((file) => readRasterFile(file).catch(() => file)));
+    const rasters = read.filter((r): r is RasterFile => !(r instanceof File));
+    const failed = read.filter((r): r is File => r instanceof File);
+    if (failed.length) onError(t('err_tiff', { file: failed.map((f) => f.name).join(', ') }));
+    if (rasters.length) onFlights((f) => ({ ...f, [slot]: rasters.reduce(addRaster, f[slot]) }));
   };
-  const setDate = (slot: Slot, date: string) => {
-    const flight = flights[slot];
-    if (flight) onFlights({ ...flights, [slot]: { ...flight, date } });
-  };
+  const remove = (slot: Slot, kind: RasterKind) =>
+    onFlights((f) => {
+      const flight = f[slot];
+      return flight ? { ...f, [slot]: removeRaster(flight, kind) } : f;
+    });
+  const setDate = (slot: Slot, date: string) =>
+    onFlights((f) => {
+      const flight = f[slot];
+      return flight ? { ...f, [slot]: { ...flight, date } } : f;
+    });
 
   const ready = Boolean(flights.previous && flights.current && contract);
   const reversed = Boolean(
@@ -133,13 +191,22 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
       </div>
 
       <div className="flights stagger">
-        <FlightSlot slot="previous" flight={flights.previous} fmt={fmt} onFile={(f) => setFile('previous', f)} onDate={(d) => setDate('previous', d)} />
-        <FlightSlot slot="current" flight={flights.current} fmt={fmt} onFile={(f) => setFile('current', f)} onDate={(d) => setDate('current', d)} />
+        {(['previous', 'current'] as Slot[]).map((slot) => (
+          <FlightSlot
+            key={slot}
+            slot={slot}
+            flight={flights[slot]}
+            fmt={fmt}
+            onFiles={(files) => void addFiles(slot, files)}
+            onRemove={(kind) => remove(slot, kind)}
+            onDate={(d) => setDate(slot, d)}
+          />
+        ))}
       </div>
 
       <div className="import-foot">
         <button type="button" className="btn" onClick={() => onFlights({ ...EXAMPLE_FLIGHTS })}>
-          <ScanLine size={15} aria-hidden /> {t('useExampleFlights')}
+          <Images size={15} aria-hidden /> {t('useExampleFlights')}
         </button>
         <div className="contract-line">
           <FileCode2 size={16} aria-hidden />

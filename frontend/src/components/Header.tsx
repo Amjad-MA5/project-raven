@@ -1,4 +1,4 @@
-import { ChevronDown, Database, FileCode2, FileSpreadsheet, Monitor, Moon, ScanLine, Sun, Upload } from 'lucide-react';
+import { ChevronDown, Database, FileCode2, FileSpreadsheet, Images, Monitor, Moon, Sun, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RavenMark } from '../brand.tsx';
 import { useI18n, type Lang } from '../i18n.ts';
@@ -14,7 +14,7 @@ interface Props {
   onMeasurementFile: (file: File) => void;
   onExample: () => void;
   onLang: (lang: Lang) => void;
-  /** Starts a takeoff from point clouds; hidden while one is being set up or processed. */
+  /** Starts a takeoff from the flights' GeoTIFFs; hidden while one is being set up or processed. */
   onImport?: () => void;
   onHome: () => void;
 }
@@ -104,7 +104,7 @@ export function Header({ contract, set, fmt, onContractFile, onMeasurementFile, 
               <div className="menu-list" role="menu">
                 {onImport && (
                   <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); onImport(); }}>
-                    <ScanLine size={16} aria-hidden /> {t('importPointClouds')}
+                    <Images size={16} aria-hidden /> {t('importFlights')}
                   </button>
                 )}
                 <button type="button" role="menuitem" className="menu-item" onClick={() => pick(contractInput.current)}>
@@ -121,7 +121,7 @@ export function Header({ contract, set, fmt, onContractFile, onMeasurementFile, 
           </div>
           {onImport && (
             <button type="button" className="btn btn-primary" onClick={onImport}>
-              <ScanLine size={15} aria-hidden /> {t('importPointClouds')}
+              <Images size={15} aria-hidden /> {t('importFlights')}
             </button>
           )}
           <input

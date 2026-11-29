@@ -1,4 +1,4 @@
-import { FileCheck2, ScanLine, Sparkles } from 'lucide-react';
+import { FileCheck2, Images, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { RavenMark } from '../brand.tsx';
 import { useI18n } from '../i18n.ts';
@@ -26,7 +26,7 @@ export function StartScreen({ onImport, onExample }: Props) {
   }, []);
 
   const steps = [
-    { icon: <ScanLine size={22} aria-hidden />, title: t('startStep1'), desc: t('startStep1Desc') },
+    { icon: <Images size={22} aria-hidden />, title: t('startStep1'), desc: t('startStep1Desc') },
     { icon: <Sparkles size={22} aria-hidden />, title: t('startStep2'), desc: t('startStep2Desc') },
     { icon: <FileCheck2 size={22} aria-hidden />, title: t('startStep3'), desc: t('startStep3Desc') },
   ];
@@ -42,7 +42,7 @@ export function StartScreen({ onImport, onExample }: Props) {
           <p className="lead">{t('startLead')}</p>
           <div className="actions">
             <button type="button" className="btn btn-primary btn-large" onClick={onImport}>
-              <ScanLine size={18} aria-hidden /> {t('importPointClouds')}
+              <Images size={18} aria-hidden /> {t('importFlights')}
             </button>
             <button type="button" className="link" onClick={onExample}>
               {t('openExampleBill')}
