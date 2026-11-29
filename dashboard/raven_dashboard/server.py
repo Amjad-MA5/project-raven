@@ -3,8 +3,9 @@
   /                          the page (web/index.html)
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
-  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai
+  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai|graph
                              queue this view for road-instance segmentation
+  /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
   /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
   /instances/<model>/<level>/<i>/<j>.png instance labels for one chip's core
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
@@ -16,6 +17,10 @@ The server binds to 127.0.0.1 and refuses requests whose Host header is not a
 loopback name (any port, so a forwarded port works). Tiles and masks live in
 memory only. If OpenAI Vision is selected, analyzed image chips are sent to the
 OpenAI API; SAM 3 runs locally.
+
+With a precomputed road graph (``--roads``) the model "graph" answers from it: its
+instance PNGs hold stretch ids as red + 256 * green, and it is the default model.
+Nothing is written to disk in either mode.
 """
 from __future__ import annotations
 
@@ -128,14 +133,14 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
         raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
     model = params.get("model", ["sam3"])[0]
-    if model not in {"sam3", "openai"}:
-        raise BadRequest("model must be sam3 or openai")
+    if model not in {"sam3", "openai", "graph"}:
+        raise BadRequest("model must be sam3, openai or graph")
     return view, None if raw_level == "auto" else int(raw_level)
 
 
-def requested_model(query: str) -> str:
+def requested_model(query: str, default: str = "sam3") -> str:
     params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
-    return params.get("model", ["sam3"])[0]
+    return params.get("model", [default])[0]
 
 
 def source_info(source, tiles, design=None, comparison=None) -> dict:
@@ -149,11 +154,24 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None) -> ThreadingHTTPServer:
-    """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None."""
+                comparison=None, roads=None) -> ThreadingHTTPServer:
+    """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
+
+    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
+    """
     facts = source_info(source, tiles, design, comparison)
-    facts["segmenters"] = [{"id": key, "name": "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini"}
-                           for key in analyzer.segmenters]
+    facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
+        "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
+        for key, seg in analyzer.segmenters.items()]
+    default_model = "sam3"
+    if roads is not None:
+        if (roads.source["width"], roads.source["height"]) != (source.width, source.height) or \
+                not np.allclose(roads.source["transform"], source.info["transform"][:6]):
+            raise ValueError(f"the road graph was built for {roads.source['name']}, which does not match "
+                             f"{source.path.name}")
+        default_model = "graph"
+        facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
+        facts["graph"] = roads.summary()
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
@@ -193,20 +211,40 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     return self._send(200, design_body, "application/json")
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
+                if url.path in ("/api/tracks", "/api/tracks.geojson"):
+                    model = requested_model(url.query, default_model)
+                    if model == "graph" and roads is not None:
+                        body = roads.geojson() if url.path.endswith("geojson") else {
+                            "segmenter": model, "summary": roads.summary(), "tracks": roads.tracks()}
+                    elif model in analyzer.segmenters:
+                        body = analyzer.geojson(model) if url.path.endswith("geojson") else {
+                            "segmenter": model, "summary": analyzer.tracker(model).summary(),
+                            "tracks": analyzer.tracks(model)}
+                    else:
+                        raise BadRequest(f"unknown segmenter: {model}")
+                    return self._send(200, json.dumps(body).encode(), "application/json")
                 if url.path == "/api/segment":
                     view, level = parse_segment(url.query)
-                    result = analyzer.request(view, level, requested_model(url.query))
+                    model = requested_model(url.query, default_model)
+                    if model == "graph" and roads is not None:
+                        result = roads.request(view, tiles.coverage, level)
+                    elif model in analyzer.segmenters:
+                        result = analyzer.request(view, level, model)
+                    else:
+                        raise BadRequest(f"unknown segmenter: {model}")
                     return self._send(200, json.dumps(result).encode(), "application/json")
-                match = MASK_PATH.match(url.path)
-                if match:
+                for pattern, instances in ((MASK_PATH, False), (INSTANCE_PATH, True)):
+                    match = pattern.match(url.path)
+                    if not match:
+                        continue
                     model, level, i, j = match.groups()
-                    body = analyzer.mask(grid.Chip(int(level), int(i), int(j)), model or "sam3")
-                    if body is not None:
-                        return self._send(200, body, "image/png")
-                match = INSTANCE_PATH.match(url.path)
-                if match:
-                    model, level, i, j = match.groups()
-                    body = analyzer.mask(grid.Chip(int(level), int(i), int(j)), model or "sam3", instances=True)
+                    chip = grid.Chip(int(level), int(i), int(j))
+                    body = None
+                    if model == "graph":
+                        if roads is not None and chip.level in grid.LEVELS:
+                            body = roads.labels_png(chip) if instances else roads.confidence_png(chip)
+                    else:
+                        body = analyzer.mask(chip, model or "sam3", instances=instances)
                     if body is not None:
                         return self._send(200, body, "image/png")
                 match = COMPARE_PATH.fullmatch(url.path)

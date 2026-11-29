@@ -15,15 +15,43 @@ import numpy as np
 from PIL import Image
 
 from . import grid
+from .tracker import RoadTracker
+from .turns import TurnConfig, split_at_turns
 
 SCORE_FLOOR = 0.3            # kept in the masks; the page's slider filters above this
 MIN_VALID = 0.002            # a chip with less valid data than this is not segmented
 RETRY_SECONDS = 30.0
 
 
+def read_chip(source, chip) -> tuple[np.ndarray, np.ndarray]:
+    """``(rgb, valid)`` of a chip's window at model size; pixels outside the raster or without data are black."""
+    x0, y0, x1, y1 = chip.window
+    rgb = np.zeros((grid.CHIP, grid.CHIP, 3), dtype=np.uint8)
+    valid = np.zeros((grid.CHIP, grid.CHIP), dtype=bool)
+    cx0, cy0 = max(x0, 0), max(y0, 0)
+    cx1, cy1 = min(x1, source.width), min(y1, source.height)
+    if cx0 >= cx1 or cy0 >= cy1:
+        return rgb, valid
+    left, top = (cx0 - x0) // chip.level, (cy0 - y0) // chip.level
+    width = max(1, min(grid.CHIP - left, round((cx1 - cx0) / chip.level)))
+    height = max(1, min(grid.CHIP - top, round((cy1 - cy0) / chip.level)))
+    batch = source.pixel_window(cy0, cx0, cy1 - cy0, cx1 - cx0, out_shape=(height, width))
+    bands = batch.array[:3] if batch.count >= 3 else np.repeat(batch.array[:1], 3, axis=0)
+    part = np.where(batch.mask[None], bands, 0)
+    rgb[top:top + height, left:left + width] = np.moveaxis(part, 0, -1)
+    valid[top:top + height, left:left + width] = batch.mask
+    return rgb, valid
+
+
 class Analyzer:
-    def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000):
+    def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000,
+                 split_turns: bool = True, turn_config: TurnConfig | None = None):
         self.source, self.coverage = source, coverage
+        self.split_turns, self.turn_config = split_turns, turn_config or TurnConfig()
+        info = getattr(source, "info", None) or {}
+        self.resolution = float((info.get("resolution") or [0.025])[0])
+        self._transform = info.get("transform")
+        self._trackers: dict[str, RoadTracker] = {}
         self.segmenters = {"sam3": segmenter}
         self.segmenters.update(segmenters or {})
         self.cache_entries = cache_entries
@@ -64,7 +92,8 @@ class Analyzer:
             if used is None:
                 self._queue = []
                 return {"mode": "overview", "level": None, "chips": [], "pending": 0,
-                        "masks": self._cached_in(view, model), "segmenter": model, **self._status(model)}
+                        "masks": self._cached_in(view, model), "segmenter": model,
+                        "summary": self.tracker(model).summary(), **self._status(model)}
 
             wanted = [c for c in chips if self._todo(c, model)]
             ahead = [c for c in grid.ring(chips, self.coverage) if self._todo(c, model)]
@@ -78,13 +107,14 @@ class Analyzer:
                     state = "done"
                     self._results.move_to_end(key)
                     if self._results[key] is not None:
-                        masks.append(self._describe(chip))
+                        masks.append(self._describe(chip, model))
                 else:
                     state = "failed" if key in self._failed else "pending"
                 states.append({"id": chip.id, "core": chip.core, "state": state})
             return {"mode": "detail", "level": used, "chips": states,
                     "pending": len(wanted) if self.model_state != "error" else 0,
-                    "masks": masks, "segmenter": model, **self._status(model)}
+                    "masks": masks, "segmenter": model,
+                    "summary": self.tracker(model).summary(), **self._status(model)}
 
     def _todo(self, chip, model: str) -> bool:
         """Not segmented yet, and not failed a moment ago. The caller holds the lock."""
@@ -98,15 +128,29 @@ class Analyzer:
             value = self._results.get((model, chip))
             return None if value is None else value[1 if instances else 0]
 
-    @staticmethod
-    def _describe(chip) -> dict:
-        return {"id": chip.id, "level": chip.level, "core": chip.core}
+    def tracker(self, model: str) -> RoadTracker:
+        with self._cond:
+            if model not in self._trackers:
+                self._trackers[model] = RoadTracker(grid.CORE, self.resolution, self._transform,
+                                                    self.turn_config.turn_deg)
+            return self._trackers[model]
+
+    def tracks(self, model: str = "sam3") -> list[dict]:
+        return self.tracker(model).tracks()
+
+    def geojson(self, model: str = "sam3") -> dict:
+        info = getattr(self.source, "info", None) or {}
+        return self.tracker(model).geojson(str(info.get("crs") or "") or None)
+
+    def _describe(self, chip, model: str = "sam3") -> dict:
+        return {"id": chip.id, "level": chip.level, "core": chip.core, "segmenter": model,
+                "tracks": self.tracker(model).track_map(chip)}
 
     def _cached_in(self, view, model: str) -> list[dict]:
         x0, y0, x1, y1 = view
         found = [chip for (name, chip), png in self._results.items() if name == model and png is not None
                  and chip.core[0] < x1 and chip.core[2] > x0 and chip.core[1] < y1 and chip.core[3] > y0]
-        return [self._describe(c) for c in sorted(found, key=lambda c: -c.level)]
+        return [self._describe(c, model) for c in sorted(found, key=lambda c: -c.level)]
 
     def _status(self, model: str | None = None) -> dict:
         name = model or self.active_model
@@ -164,7 +208,7 @@ class Analyzer:
                     if self.active_model == model:
                         self.model_state, self.model_message = "ready", message
             try:
-                png = self._segment(chip, segmenter)
+                png = self._segment(chip, segmenter, model)
             except Exception as exc:
                 traceback.print_exc()
                 with self._cond:
@@ -182,24 +226,9 @@ class Analyzer:
 
     def read_chip(self, chip) -> tuple[np.ndarray, np.ndarray]:
         """``(rgb, valid)`` at model size; pixels outside the raster or without data are black."""
-        x0, y0, x1, y1 = chip.window
-        rgb = np.zeros((grid.CHIP, grid.CHIP, 3), dtype=np.uint8)
-        valid = np.zeros((grid.CHIP, grid.CHIP), dtype=bool)
-        cx0, cy0 = max(x0, 0), max(y0, 0)
-        cx1, cy1 = min(x1, self.source.width), min(y1, self.source.height)
-        if cx0 >= cx1 or cy0 >= cy1:
-            return rgb, valid
-        left, top = (cx0 - x0) // chip.level, (cy0 - y0) // chip.level
-        width = max(1, min(grid.CHIP - left, round((cx1 - cx0) / chip.level)))
-        height = max(1, min(grid.CHIP - top, round((cy1 - cy0) / chip.level)))
-        batch = self.source.pixel_window(cy0, cx0, cy1 - cy0, cx1 - cx0, out_shape=(height, width))
-        bands = batch.array[:3] if batch.count >= 3 else np.repeat(batch.array[:1], 3, axis=0)
-        part = np.where(batch.mask[None], bands, 0)
-        rgb[top:top + height, left:left + width] = np.moveaxis(part, 0, -1)
-        valid[top:top + height, left:left + width] = batch.mask
-        return rgb, valid
+        return read_chip(self.source, chip)
 
-    def _segment(self, chip, segmenter=None) -> tuple[bytes, bytes] | None:
+    def _segment(self, chip, segmenter=None, model: str | None = None) -> tuple[bytes, bytes] | None:
         rgb, valid = self.read_chip(chip)
         if valid.mean() < MIN_VALID:
             return None
@@ -215,6 +244,10 @@ class Analyzer:
         labels = np.where(kept > 0, instances[core, core], 0).astype(np.uint8)
         if not kept.any():
             return None
+        if self.split_turns:                              # every turn and junction starts a new instance
+            split = split_at_turns(labels, kept, self.resolution * chip.level, self.turn_config)
+            labels = split.labels
+            self.tracker(model or self.active_model).ingest(chip, split)
         out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
         Image.fromarray(labels).save(instance_out, format="PNG")

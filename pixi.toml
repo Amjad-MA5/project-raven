@@ -5,6 +5,7 @@
 #   pixi run ll plan ...       python -m laz_loader ...   (works from any directory)
 #   pixi run -e torch ...      PyTorch environment (only needed for laz_loader.torch)
 #   pixi run -e sam3 ...       PyTorch + Transformers for segment-lidar's SAM 3 navigation
+#   pixi run roadgraph build   offline road graph of a whole orthophoto (SAM 3, sam3 environment)
 #   pixi run dashboard         orthophoto map with live SAM 3 road segmentation (dashboard/, uses the sam3 environment)
 #   pixi run viz add ...       python -m viz.ingest ...
 #   pixi run hf download ...   the Hugging Face command line
@@ -17,7 +18,7 @@ version = "0.1.0"
 
 # viz/, laz-loader/, tif-loader/ and dashboard/ are packages inside the repository: put them on the import path, so the tasks work from any directory
 [activation.env]
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard:$PIXI_PROJECT_ROOT/sam-improve-obj-detection"
 
 [dependencies]
 python = "3.13.*"
@@ -32,6 +33,8 @@ playwright-python = ">=1.50"  # headless Chromium checks (the Python bindings)
 pillow = ">=11"
 pdal = ">=2.10.2,<3"            # PDAL: filters, COPC, independent oracle in the tests
 python-pdal = ">=3.5"           # PDAL from Python (batches go through pipelines in memory)
+scikit-image = ">=0.26.0,<0.27"
+pyogrio = ">=0.10"
 
 # PyTorch for the data example and SAM 3 live outside the base environment (CUDA 12.x build for the T4).
 [feature.torch.dependencies]
@@ -40,13 +43,25 @@ pytorch-gpu = ">=2.8"
 [feature.sam3.dependencies]
 torchvision = ">=0.21,<1"
 flash-attn = ">=2.8.3,<3"       # used on Ampere and newer GPUs (L4); older ones (T4) fall back to PyTorch's SDPA
+shapely = ">=2.0"
+scipy = ">=1.14"
 
 [feature.sam3.pypi-dependencies]
 transformers = ">=5.0,<6"
+pyyaml = ">=6"
 
 [feature.sam3.tasks.dashboard]
 cmd = "python -m raven_dashboard"
 description = "K158 orthophoto map with SAM 3 or OpenAI Vision road instances (pixi run dashboard [raster.tif] --port 8097)"
+
+[feature.sam3.tasks.roadgraph]
+cmd = "python -m raven_dashboard.roadgraph"
+description = "build one road graph for an orthophoto (pixi run roadgraph build <ortho.tif> --out data/roadgraph/<name>)"
+
+[feature.sam3.tasks.sam-improve]
+cmd = "python -m sam_improve"
+cwd = "."
+description = "SAM 3 broken-white-line detection experiments"
 
 [environments]
 torch = { features = ["torch"], solve-group = "torch" }

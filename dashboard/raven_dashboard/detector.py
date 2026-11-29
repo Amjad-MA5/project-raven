@@ -21,6 +21,7 @@ MODEL_ID = "facebook/sam3"
 OPENAI_MODEL_ID = "gpt-5.4-mini"
 PROMPT = "road"
 SAM_PROMPT = "road segment: one continuous stretch between turns or junctions"
+GRAPH_PROMPT = "road"        # the road graph only uses the union of the instances: a semantic road mask
 
 
 @dataclass
@@ -51,9 +52,10 @@ def use_flash_attention(model, device: str) -> bool:
 
 
 class Sam3Road:
-    def __init__(self, model_id: str = MODEL_ID, device: str | None = None):
+    def __init__(self, model_id: str = MODEL_ID, device: str | None = None, prompt: str = SAM_PROMPT):
         self.model_id = model_id
         self.device = device
+        self.prompt = prompt
 
     def load(self) -> str:
         try:
@@ -75,7 +77,7 @@ class Sam3Road:
         self._torch, self._processor = torch, processor
         self._model = model.to(self.device).eval()
         flash = use_flash_attention(self._model, self.device)
-        tokens = processor(text=SAM_PROMPT, return_tensors="pt").to(self.device)
+        tokens = processor(text=self.prompt, return_tensors="pt").to(self.device)
         with torch.inference_mode(), self._autocast():
             self._text = self._model.get_text_features(**tokens, return_dict=True)
         self._attention = tokens["attention_mask"]
