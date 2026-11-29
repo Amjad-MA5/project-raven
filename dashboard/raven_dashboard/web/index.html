@@ -23,6 +23,7 @@
   button { cursor: pointer; } button:hover { background: #31404e; }
   input[type=range] { padding: 0; border: 0; background: none; width: 100%; }
   .row { display: flex; gap: 8px; align-items: center; }
+  .row[hidden] { display: none; }
   #survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
   #survey-panel label { font-size: 12px; }
   .survey-dates { display: flex; justify-content: space-between; gap: 8px; }
@@ -80,6 +81,7 @@
     <select id="segmenter" style="display:block;width:100%;margin:4px 0 9px"></select>
     <div class="muted" id="provider-note">One instance per continuous road stretch; turns and junctions split instances.</div>
     <label class="row"><input type="checkbox" id="show" checked> show road mask (H)</label>
+    <label class="row" id="onDesignRow" hidden><input type="checkbox" id="onDesign"> only roads on the planned pavement</label>
     <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
     <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.50</span></div>
@@ -193,6 +195,7 @@ async function fetchMask(m) {
     const ids = g.getImageData(0, 0, c.width, c.height).data;
     entry.grey = new Uint8Array(c.width * c.height); entry.labels = new Uint16Array(c.width * c.height);
     const wide = root === 'graph';     // the road graph's ids exceed 255: red + 256 * green
+    entry.graph = wide;
     for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i] + (wide ? 256 * ids[4 * i + 1] : 0); }
     entry.canvas = c; draw();
   } catch { masks.delete(m.id); }
@@ -210,13 +213,17 @@ function loadMasks() {
   }
   for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
 }
+function offDesign(entry, id) {          // road graph with a design: is this stretch filtered out?
+  if (!$('#onDesign').checked || !stretches || !entry.graph) return false;
+  return !(stretches.get(id)?.design_share >= 0.5);
+}
 function paint(entry) {                  // colour each preserved model instance; its rim is brighter
-  const threshold = minScore();
-  if (entry.score === threshold) return entry.canvas;
+  const threshold = minScore(), key = `${threshold}/${$('#onDesign').checked && !!stretches}`;
+  if (entry.score === key) return entry.canvas;
   const { width: w, height: h } = entry.canvas, g = entry.canvas.getContext('2d'), image = g.createImageData(w, h), grey = entry.grey;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
     const id = entry.labels[i];
-    if (!id || grey[i] < threshold) continue;
+    if (!id || grey[i] < threshold || offDesign(entry, id)) continue;
     const rim = (x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
                 (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold);
     const hue = (((entry.tracks[id] ?? id) * 137.508) % 360), p = 4 * i;   // one colour per road track, shared across chips
@@ -227,7 +234,7 @@ function paint(entry) {                  // colour each preserved model instance
     image.data[p] = Math.round((rgb[0] + m) * 255); image.data[p + 1] = Math.round((rgb[1] + m) * 255);
     image.data[p + 2] = Math.round((rgb[2] + m) * 255); image.data[p + 3] = 255;
   }
-  g.putImageData(image, 0, 0); entry.score = threshold; return entry.canvas;
+  g.putImageData(image, 0, 0); entry.score = key; return entry.canvas;
 }
 function visibleMasks() {                // [mask, clip] pairs; clip limits a stand-in from another level to a pending chip
   if (!result) return [];
@@ -286,7 +293,7 @@ function stretchAt(x, y) {               // the stretch drawn at a raster positi
     const [x0, y0, x1, y1] = clip || m.core;
     if (x < x0 || x >= x1 || y < y0 || y >= y1 || x < m.core[0] || x >= m.core[2] || y < m.core[1] || y >= m.core[3]) continue;
     const w = m.canvas.width, i = Math.floor((y - m.core[1]) / m.level) * w + Math.floor((x - m.core[0]) / m.level);
-    if (m.labels[i] && m.grey[i] >= minScore()) return stretches.get(m.labels[i]) || null;
+    if (m.labels[i] && m.grey[i] >= minScore() && !offDesign(m, m.labels[i])) return stretches.get(m.labels[i]) || null;
   }
   return null;
 }
@@ -296,7 +303,8 @@ function tooltip(sx, sy) {
   if (!s) return;
   tip.textContent = `Stretch ${s.id}\nlength ${s.length_m.toFixed(1)} m\nmean width ${s.width_m.toFixed(1)} m\n` +
     `area ${s.area_m2.toFixed(0)} m²\nscore ${s.mean_score.toFixed(2)}` +
-    (s.bridged_length_m ? `\nbridged ${s.bridged_length_m.toFixed(1)} m (not seen)` : '');
+    (s.bridged_length_m ? `\nbridged ${s.bridged_length_m.toFixed(1)} m (not seen)` : '') +
+    (s.design_share === undefined ? '' : `\non planned pavement ${(100 * s.design_share).toFixed(0)} %`);
   tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
   tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
 }
@@ -401,7 +409,11 @@ function status() {
     ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
   if (!result.chips.length) return banner('No image data here');
-  if (result.segmenter === 'graph') return banner(`Road graph: ${result.summary.count} stretches, ${result.summary.length_m} m of centre line, ${result.summary.area_m2} m² of road mask`);
+  if (result.segmenter === 'graph') {
+    const d = result.summary.design;
+    return banner(`Road graph: ${result.summary.count} stretches, ${result.summary.length_m} m of centre line, ${result.summary.area_m2} m² of road mask` +
+      (d ? ` · ${(100 * d.share_seen).toFixed(0)} % of planned pavement seen as road` : ''));
+  }
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
   const done = result.chips.filter(c => c.state === 'done').length;
   const found = result.summary?.count ? ` · ${result.summary.count} road instances, ${result.summary.length_m} m of centre line so far` : '';
@@ -468,6 +480,7 @@ $('#fit').onclick = fit;
 for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
+$('#onDesign').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 $('#segmenter').onchange = () => {
   activeSegmenter = $('#segmenter').value;
@@ -477,6 +490,7 @@ $('#segmenter').onchange = () => {
 };
 function providerNote() {
   $('#tip').hidden = true;
+  $('#onDesignRow').hidden = !(activeSegmenter === 'graph' && info.graph?.design);
   $('#provider-note').textContent = {
     openai: 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.',
     graph: 'Precomputed over the whole raster. Hover a road for its stretch; the score filter uses each stretch\'s mean score.',
@@ -542,7 +556,7 @@ async function start() {
   for (const provider of info.segmenters || [{ id: 'sam3', name: 'SAM 3' }])
     $('#segmenter').add(new Option(provider.name, provider.id));
   activeSegmenter = $('#segmenter').value || 'sam3';
-  if (info.graph) { providerNote(); loadStretches().catch(error => banner(error.message)); }
+  if (info.graph) { providerNote(); loadStretches().then(draw).catch(error => banner(error.message)); }
   for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);

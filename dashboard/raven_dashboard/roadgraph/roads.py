@@ -36,6 +36,7 @@ class RoadGraph:
         self.source = document["source"]
         self.frame = Frame(**document["frame"])
         self.note = document.get("note", "")
+        self.design = document.get("design")
         a, b, c, d, e, f = self.source["transform"]
         x0, y0, level = self.frame.x0, self.frame.y0, self.frame.level
         self.transform = (a * level, b * level, a * x0 + b * y0 + c, d * level, e * level, d * x0 + e * y0 + f)
@@ -43,7 +44,8 @@ class RoadGraph:
         self.stretches = [Stretch(
             r["id"], r["edge_id"], r["index"], r["component"], r["from_node"], r["to_node"],
             np.asarray(r["path"], float).reshape(-1, 2), np.zeros((0, 2)), r["length_m"], r["mean_width_m"],
-            r["mean_score"], r["pixel_count"], r["area_m2"], r["bridged_length_m"], r["bridged_area_m2"])
+            r["mean_score"], r["pixel_count"], r["area_m2"], r["bridged_length_m"], r["bridged_area_m2"],
+            r.get("design_share"), r.get("design_area_m2"))
             for r in document["stretches"]]
         self.nodes = [Node(n["id"], n["x"], n["y"], n["kind"], n["component"]) for n in document["nodes"]]
         if self.stretches and max(s.id for s in self.stretches) > MAX_ID:
@@ -184,17 +186,21 @@ class RoadGraph:
                 "id": s.id, "chips": self._chips_of(s.path), "pieces": 1, "length_m": s.length_m,
                 "area_m2": s.area_m2, "mean_score": round(s.score, 3),
                 "lines": [self._world(s.path)] if len(s.path) > 1 else [],
-                "width_m": s.width_m, "bridged_length_m": s.bridged_length_m} for s in self.stretches]
+                "width_m": s.width_m, "bridged_length_m": s.bridged_length_m,
+                **({} if s.design_share is None else {"design_share": s.design_share})} for s in self.stretches]
         return self._tracks
 
     def summary(self) -> dict:
-        return {"count": len(self.stretches), "length_m": round(sum(s.length_m for s in self.stretches), 1),
-                "area_m2": round(sum(s.area_m2 for s in self.stretches), 1)}
+        found = {"count": len(self.stretches), "length_m": round(sum(s.length_m for s in self.stretches), 1),
+                 "area_m2": round(sum(s.area_m2 for s in self.stretches), 1)}
+        if self.design:
+            found["design"] = self.design
+        return found
 
     def geojson(self) -> dict:
         keys = ("id", "pieces", "length_m", "area_m2", "mean_score", "chips", "width_m", "bridged_length_m")
         document = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "properties": {k: t[k] for k in keys},
+            {"type": "Feature", "properties": {k: t[k] for k in (*keys, "design_share") if k in t},
              "geometry": {"type": "MultiLineString", "coordinates": t["lines"]}} for t in self.tracks() if t["lines"]]}
         if self.source.get("crs"):
             document["crs"] = {"type": "name", "properties": {"name": self.source["crs"]}}

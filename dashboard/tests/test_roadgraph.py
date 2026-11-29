@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import math
+import shutil
 import threading
 
 import numpy as np
@@ -18,7 +19,7 @@ from tif_loader import TifSource
 from raven_dashboard import grid
 from raven_dashboard.analyzer import Analyzer
 from raven_dashboard.grid import CORE, Chip, Coverage
-from raven_dashboard.roadgraph import RoadGraph, build, multiscale
+from raven_dashboard.roadgraph import RoadGraph, build, multiscale, planned
 from raven_dashboard.roadgraph.assign import assign_labels, quantify
 from raven_dashboard.roadgraph.clean import clean_mask, road_mask
 from raven_dashboard.roadgraph.graph import build_graph
@@ -523,3 +524,89 @@ def test_ends_at_the_data_edge_are_left_alone(tmp_path):
     result, _, _ = followed(tmp_path, L_ROAD, FIRST_LEG, valid=(780, 0, 3230, 8000))
     assert result.chips == 0 and {e["outcome"] for e in result.log} == {"stopped-edge"}
     assert not result.added.any()
+
+
+# ---------------------------------------------------------------- design surfaces (LandXML)
+def design_file(path, boxes, faces=None):
+    """A LandXML mesh of flat rectangles given in raster pixels, written as northing easting elevation."""
+    points, triangles = [], []
+    for x0, y0, x1, y1 in boxes:
+        first = len(points) + 1
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            E, north = TRANSFORM @ (x, y)
+            points.append(f'<P id="{len(points) + 1}">{north:.4f} {E:.4f} 2.5</P>')
+        triangles += [f"<F>{first} {first + 1} {first + 2}</F>", f"<F>{first} {first + 2} {first + 3}</F>"]
+    triangles += faces or []
+    path.write_text('<?xml version="1.0"?><LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2"><Surfaces>'
+                    f'<Surface name="s"><Definition surfType="TIN"><Pnts>{"".join(points)}</Pnts>'
+                    f'<Faces>{"".join(triangles)}</Faces></Definition></Surface></Surfaces></LandXML>')
+    return path
+
+
+PLAN = (500, 1400, 5200, 2600)                 # holds the west-east road, half of the leg south, and bare ground
+
+
+def test_a_design_mesh_is_read_without_its_hidden_faces(built, tmp_path):
+    from raven_dashboard.design import load_triangles
+    source = TifSource(built[0])
+    path = design_file(tmp_path / "d.xml", [PLAN], faces=['<F i="1">1 2 4</F>'])
+    mesh = load_triangles(path, source)
+    assert mesh.shape == (2, 3, 3)
+    assert mesh[0, 0] == pytest.approx([*(TRANSFORM @ PLAN[:2]), 2.5], abs=1e-3)
+    for content, message in (("<LandXML/>", "no triangle mesh"), ("<LandXML", "not readable")):
+        (tmp_path / "bad.xml").write_text(content)
+        with pytest.raises(ValueError, match=message):
+            load_triangles(tmp_path / "bad.xml", source)
+    with pytest.raises(ValueError, match="outside the raster"):
+        load_triangles(design_file(tmp_path / "far.xml", [(10 ** 7, 10 ** 7, 10 ** 7 + 9, 10 ** 7 + 9)]), source)
+    with pytest.raises(ValueError, match="three of its points"):
+        load_triangles(design_file(tmp_path / "broken.xml", [PLAN], faces=["<F>1 2 99</F>"]), source)
+    source.close()
+
+
+def test_annotating_a_graph_reports_what_is_on_the_design_and_what_is_missing(built, tmp_path):
+    path, out = built
+    folder = tmp_path / "copy"
+    shutil.copytree(out, folder)
+    labels_before = read_tif(folder / "labels.tif")[0]
+    source = TifSource(path)
+    totals = planned.annotate(folder, source, design_file(tmp_path / "d.xml", [PLAN]))
+    source.close()
+    metre = lambda px: px * RES
+    assert totals["planned_pavement_m2"] == pytest.approx(metre(4700) * metre(1200), rel=0.01)
+    on_plan = 4400 * 200 + 200 * 900                                      # road pixels inside the rectangle
+    assert totals["planned_seen_as_road_m2"] == pytest.approx(on_plan * RES ** 2, rel=0.03)
+    assert totals["planned_seen_as_road_m2"] + totals["planned_not_seen_m2"] == pytest.approx(
+        totals["planned_with_imagery_m2"], rel=0.001)
+    assert totals["road_outside_design_m2"] == pytest.approx((200 * 800 + 2400 * 200) * RES ** 2, rel=0.03)
+    roads = RoadGraph.load(folder)
+    shares = sorted(s.design_share for s in roads.stretches)
+    assert shares[0] == 0 and shares[2] > 0.99 and 0.4 < shares[1] < 0.65
+    assert totals["stretches_on_design"] + totals["stretches_elsewhere"] == 3
+    assert roads.summary()["design"]["file"] == "d.xml" and "design_share" in roads.tracks()[0]
+    codes = read_tif(folder / "design.tif")[0]
+    assert set(np.unique(codes)) == {0, 1, 2, 3}
+    assert np.array_equal(read_tif(folder / "labels.tif")[0], labels_before)            # annotating changes no road
+    meta, _, geometry, fields = pyogrio.raw.read(folder / "road_graph.gpkg", layer="design_not_seen")
+    assert len(geometry) >= 1 and dict(zip(meta["fields"], fields))["area_m2"].max() > 500
+    assert "design_share" in pyogrio.raw.read(folder / "road_graph.gpkg", layer="stretches")[0]["fields"]
+    assert json.loads((folder / "stats.json").read_text())["design"] == roads.design
+    roads.close()
+
+
+def test_a_build_can_be_clipped_to_a_design_and_compared_with_it(built, tmp_path):
+    design = design_file(tmp_path / "d.xml", [PLAN])
+    roads = build(built[0], tmp_path / "clipped", segmenter=Red(), levels=(16, 4), progress=None,
+                  design=design, clip_to=design, clip_buffer_m=0)
+    labels = read_tif(tmp_path / "clipped" / "labels.tif")[0]
+    rows, cols = np.nonzero(labels)
+    assert cols.max() < PLAN[2] // 4 + 1 and rows.max() < PLAN[3] // 4 + 1
+    assert all(s.design_share > 0.99 for s in roads.stretches) and roads.design["road_outside_design_m2"] < 2
+    stats = json.loads((tmp_path / "clipped" / "stats.json").read_text())
+    assert stats["parameters"]["clip_to"] == "d.xml" and stats["proxy_metrics"]["clip"]["removed_m2"] > 300
+    grown = build(built[0], tmp_path / "grown", segmenter=Red(), levels=(4,), progress=None, clip_to=design,
+                  clip_buffer_m=10)
+    assert grown.summary()["area_m2"] > roads.summary()["area_m2"] + 30 and "design" not in grown.summary()
+    with pytest.raises(ValueError, match="no triangle mesh"):
+        (tmp_path / "empty.xml").write_text("<LandXML/>")
+        build(built[0], tmp_path / "bad", segmenter=Red(die_after=0), design=tmp_path / "empty.xml", progress=None)

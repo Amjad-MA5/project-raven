@@ -58,7 +58,7 @@ LandXML 1.2, exported from RIB Civil CAD 27.2. Each file holds a main TIN surfac
 - **Coordinate order inside `<P>` and `<PntList3D>` is `Northing Easting Elevation`** (LandXML convention) — *not* X Y Z. Swap before using with the point clouds.
 - `EP`: 118,641 points, 39,547 faces, 1,438 breaklines; N 5,881,871.5–5,884,282.1, E 389,817.0–391,650.6, Z −3.21…11.84.
 - `OKD`: 17,331 points, 5,777 faces, 126 breaklines; N 5,881,871.5–5,884,282.0, E 389,818.9–391,649.5, Z 1.05…12.11.
-- The README does not define what `EP` and `OKD` mean; do not assume (which layer of the new road each surface represents is **unverified**).
+- The README does not define what `EP` and `OKD` mean. **(checked on the VM, files `K158N-DGM-OKD-V2.xml` and `K158N-EP-V31.xml` from `svaichu/bunte-geotiff`)** The OKD mesh covers 72,394 m2, 99.9 % of it sloping under 9 %; the EP mesh covers 179,289 m2 including embankments and lies a median 0.50 m below OKD where both exist; the OKD outline follows the new pavement edges in the 2026-11-05 orthophoto. Reading OKD as the finished pavement and EP as the earthwork formation is an inference from this, not confirmed by the supplier. No alignment elements or named lines were found. `pixi run roadgraph design` compares a road graph with such a mesh (`dashboard/README.md`).
 
 ## 3. Open questions / risks
 1. Do the point clouds, orthophoto and design share the same vertical datum and horizontal registration? Not verified — check with stable features (existing road, buildings) before computing volumes.
