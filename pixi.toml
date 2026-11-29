@@ -18,7 +18,7 @@ version = "0.1.0"
 
 # viz/, laz-loader/, tif-loader/ and dashboard/ are packages inside the repository: put them on the import path, so the tasks work from any directory
 [activation.env]
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard:$PIXI_PROJECT_ROOT/sam-improve-obj-detection"
 
 [dependencies]
 python = "3.13.*"
@@ -43,9 +43,12 @@ pytorch-gpu = ">=2.8"
 [feature.sam3.dependencies]
 torchvision = ">=0.21,<1"
 flash-attn = ">=2.8.3,<3"       # used on Ampere and newer GPUs (L4); older ones (T4) fall back to PyTorch's SDPA
+shapely = ">=2.0"
+scipy = ">=1.14"
 
 [feature.sam3.pypi-dependencies]
 transformers = ">=5.0,<6"
+pyyaml = ">=6"
 
 [feature.sam3.tasks.dashboard]
 cmd = "python -m raven_dashboard"
@@ -54,6 +57,11 @@ description = "K158 orthophoto map with SAM 3 or OpenAI Vision road instances (p
 [feature.sam3.tasks.roadgraph]
 cmd = "python -m raven_dashboard.roadgraph"
 description = "build one road graph for an orthophoto (pixi run roadgraph build <ortho.tif> --out data/roadgraph/<name>)"
+
+[feature.sam3.tasks.sam-improve]
+cmd = "python -m sam_improve"
+cwd = "."
+description = "SAM 3 broken-white-line detection experiments"
 
 [environments]
 torch = { features = ["torch"], solve-group = "torch" }

@@ -1,0 +1,8 @@
+phase1/exploration-*/
+phase1/merged/
+phase1/raw/
+**/raw/
+**/qualitative/
+**/summary.json
+**/detections.json
+**/detections.geojson

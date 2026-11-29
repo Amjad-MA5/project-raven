@@ -2,9 +2,36 @@
 
 Plan for improving SAM 3 object detection on the K158 orthophoto, first with **exemplar prompting** (no training), then with **few-shot fine-tuning**.
 
+## Current implementation status · 2026-11-29
+
+The implementation is focused on the existing `broken-white-line` labels. It adds annotation geometry conversion, SAM 3 text/box/text-plus-box inference, a level-1 raster scanner, a raw per-chip cache, duplicate merging, GeoJSON export, a region manifest builder and a region-level evaluation harness. SAM 3 has been run on the three chips containing the current labels; these results are exploratory only.
+
+The three JSON boxes are **positive examples, not exhaustive annotations**. There are no labelled validation or test regions yet, so precision, recall, length error, score threshold selection and Phase 1 Gate A cannot be established. The whole-raster scanner is implemented but has not been run. The measured L4 rate implies about 3.1–4.1 GPU-hours just for 4,028 valid level-1 chips, before raster reads, model startup and result writing.
+
+The code was developed in the isolated worktree `/root/project-raven-sam-improve` on branch `vaish/sam-improve-obj-detection` (commit `c681a5b`), then copied into this checkout. The TIFF and ignored annotation JSON remain local files.
+
+### Run it
+
+From the repository root:
+
+```bash
+pixi run -e sam3 sam-improve labels
+pixi run -e sam3 sam-improve infer-label-chips --mode text --level 1
+pixi run -e sam3 sam-improve infer-label-chips --mode text-box --level 1
+pixi run -e sam3 sam-improve merge \
+  --raw sam-improve-obj-detection/results/phase1/exploration-text-box \
+  --score 0.05 --out sam-improve-obj-detection/results/phase1/merged
+```
+
+`infer-label-chips` runs only the chips containing the annotated examples. To propose detections over raster bounds, use `infer-bbox --bbox X0 Y0 X1 Y1`; the whole TIFF is `--bbox 0 0 110984 113547`. Level 1 is the native 2.49 cm/pixel scale needed for these 0.6 m-wide marks. Each scan streams through chips and caches raw output by TIFF identity, chip, level and prompt configuration, so reruns resume. `merge` keeps detections whose centroids land in their chip core and suppresses overlaps in map coordinates; optional size bounds are available, but need validation labels before they can be trusted.
+
+Before tuning or making billing claims, draw exhaustive 200 m corridor regions in `sam-improve-obj-detection/configs/regions.template.geojson` and set each feature's `properties` to `{"id":"...", "block_id":"...", "split":"train|val|test"}`. Keep test regions unprompted and separate from train/val. Then build `manifest.json`/`splits.json` with `build-manifest`, merge a scan's raw chip caches, select a threshold only on `val` with `evaluate --choose-threshold`, and apply that frozen threshold once on `test`. The proposed minimum is 50 labelled instances on validation and 100 on test across at least three regions each.
+
+The exploratory measurements and current environment are in [`results/wp0_env.md`](results/wp0_env.md) and [`results/phase1/exploratory.md`](results/phase1/exploratory.md). Raw caches and preview images are local artifacts and are git-ignored.
+
 - Audience: an implementing agent. Written 2026-11-29 on the `science-colab` VM, repo `/root/project-raven` (remote `Amjad-MA5/project-raven`).
 - Base: the pushed head of `vaish/road-tracking`. At the start of writing it was `83a00b8` and local only; by the end it was `b5e49d9` and tracked `origin/vaish/road-tracking`. **Another agent was editing the same checkout at that time** (uncommitted changes in `dashboard/raven_dashboard/{analyzer,detector,grid}.py`, `pixi.toml`, `pixi.lock`, and new `roadgraph/` files). Re-read `detector.py` and `grid.py` before reusing them: section 3 below describes them as they were on 2026-11-29 and may be out of date.
-- **Work in a separate git worktree on a new branch**, so you neither pick up that agent's uncommitted edits nor disturb them: `cd /root/project-raven && git worktree add ../project-raven-sam-improve -b vaish/sam-improve-obj-detection <pushed commit>`; then copy this folder in (it is untracked in the shared checkout and has not been committed). The git-ignored `data/` lives in the main checkout: symlink it or pass absolute paths. Run `pixi install` once in the worktree.
+- The implementation was first built in a separate worktree to avoid disturbing the dashboard work, then copied into this checkout at the user's request. Keep future changes additive under this folder; the TIFF and annotation labels remain local/ignored inputs. Run `pixi install` after changing the environment.
 - Tags follow `AGENT.md`: **(read)** = read from the repo or its docs while writing this plan, **(source)** = from a cited paper or doc, **(proposal)** = a default chosen here, change it if the user says so, **(unverified)** = not checked, check before relying on it.
 
 | File | Content |

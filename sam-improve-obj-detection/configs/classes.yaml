@@ -1,0 +1,18 @@
+broken-white-line:
+  kind: length
+  unit: m
+  # Median of the three annotation-tool boxes on the 2026-11-05 TIFF.
+  nominal_size_m: 3.486
+  nominal_width_m: 0.598
+  default_level: 1
+  prompts:
+    - dashed white road marking
+    - broken white road marking
+    - white dashed lane marking
+    - broken white line on road
+    - dashed white line painted on asphalt
+    - white lane divider marking
+    - short white road marking
+    - lane marking dash
+    - broken center line
+    - white road dash marking
