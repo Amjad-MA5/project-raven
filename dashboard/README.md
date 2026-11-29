@@ -38,6 +38,48 @@ On a remote machine, forward the port (VS Code → **Ports** → `8097`). SAM 3 
 
 Dashed squares are areas still being segmented; until one is ready, it shows what another detail level found there. Masks stay in memory, so going back to a place is immediate. The overview map shows road found so far.
 
+## Road graph (precomputed)
+
+Instead of segmenting the area in view, one batch run can build a **road graph of the whole orthophoto**: stable *stretches* (cut at junctions and turns) with a length, mean width, area and score each, no dependence on chip edges, and kept on disk.
+
+```bash
+O=data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff
+X=data/bunte-geotiff/K158N-DGM-OKD-V2.xml
+pixi run roadgraph build $O --out data/roadgraph/k158 --design $X    # GPU; about 12 minutes on an L4
+pixi run roadgraph design $O data/roadgraph/k158 --design $X         # add the design comparison to a built graph (no GPU, 1 minute)
+pixi run dashboard --roads data/roadgraph/k158 --design $X
+```
+
+| Option of `build` | Effect |
+|---|---|
+| `--levels 16,4`, `--level 2\|4\|8` | coarse level finds roads, fine level draws them |
+| `--veto pixel\|component\|none` | how coarse support filters fine road (default: per pixel) |
+| `--no-trace` | do not follow roads from open ends |
+| `--close-m`, `--hole-m2`, `--min-width-m`, `--min-area-m2` | mask cleaning |
+| `--design FILE.xml` | compare with the planned pavement (below) |
+| `--clip-to FILE.xml`, `--clip-buffer-m` | keep only road within a design mesh: quantities of the project alone |
+| `--window x0,y0,x1,y1`, `--resume` | part of the raster; continue an interrupted run |
+
+Output folder: `graph.json` (read by the dashboard), `road_graph.gpkg` (layers `stretches`, `centrelines`, `nodes`, in EPSG:25832), `labels.tif`, `road_mask.tif` (2 = bridged gap), `confidence*.tif`, `agreement.tif`, `stats.json`, `trace_log.json`.
+
+### Design surfaces (LandXML from RIB Civil CAD)
+
+`--design` takes the mesh of the **finished pavement**, for K158 `K158N-DGM-OKD-V2.xml`. The road graph is not changed; added are:
+
+- per stretch `design_share` (part lying on the planned pavement) and `design_area_m2`;
+- totals in `stats.json`: planned pavement, how much is seen as road, road outside the design;
+- `design.tif` (1 planned and seen, 2 planned and not seen, 3 road outside) and the GeoPackage layer `design_not_seen`;
+- in the dashboard, the share in the banner and hover text and the filter **only roads on the planned pavement**.
+
+"Not seen" mixes unbuilt pavement with pavement the model missed (narrow paths, shadows); "seen" does not mean paved or accepted, and a bridge deck counts as road for a planned road below it. The K158 OKD mesh does not cover the bridge deck itself, so `--clip-to` with it cuts the road on the bridge.
+
+That OKD is the pavement surface and EP the earthwork formation is inferred from the meshes, not documented by the supplier: 99.9 % of OKD slopes under 9 %, EP includes embankments and lies a median 0.50 m below OKD, and the OKD outline follows the new pavement edges in the 2026-11-05 orthophoto. Neither file holds alignments or named lines.
+
+### Road graph limits
+
+- Model output measured on a mask, not surveyed quantities; accuracy has not been measured.
+- On the full K158 run with default settings: bare fields and the railway are detected as road; a narrow verge between road and cycle path gets filled in (`--close-m`, `--hole-m2`), which breaks some straight roads into short stretches; the pixel veto drops road the coarse level cannot see.
+
 ## How it works
 
 - SAM 3 uses the prompt `road segment: one continuous stretch between turns or junctions` and preserves its returned instance masks. The OpenAI option asks GPT-5.4 mini for one polygon per road stretch, splitting at turns and junctions, then rasterizes those polygons. The OpenAI polygons are approximate; this model is not a pixel-mask segmenter.
@@ -55,12 +97,12 @@ Dashed squares are areas still being segmented; until one is ready, it shows wha
 - Model instance IDs are local to each chip; the tracker joins them across edges only within one detail level, and judges a bend spread over a chip edge only by the heading at the edge. Results can still step at square edges.
 - Cycle paths and side tracks may be missed; coarse levels can miss narrow roads. Vehicles, shadows, and trees can obscure road surfaces.
 - OpenAI Vision uses approximate polygon coordinates. Selecting it sends the analyzed image chips to OpenAI. SAM 3 keeps imagery local.
-- Results are lost when the server stops. There is no export or area figure.
+- Live results are lost when the server stops, with no export; use the road graph for files and area figures.
 - One viewer at a time: with two tabs, the latest request steers the analysis.
 - 8-bit rasters only. Without a GPU, SAM 3 runs on the CPU, which is far slower (not tried).
 
-The server binds to `127.0.0.1`, refuses other Host names, loads no outside scripts and writes no files.
+The server binds to `127.0.0.1`, refuses other Host names, loads no outside scripts and writes no files (only the `roadgraph` command writes).
 
 ## Files
 
-`raven_dashboard/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model), `design.py` (optional LandXML lines), `server.py` (tiles, masks and API), `web/index.html` (the page).
+`raven_dashboard/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model), `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).

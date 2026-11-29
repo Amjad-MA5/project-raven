@@ -13,12 +13,13 @@ from scipy.spatial import cKDTree
 from tif_loader import TifSource
 
 from ..analyzer import SCORE_FLOOR
+from ..design import load_triangles
 from ..detector import GRAPH_PROMPT, Sam3Road
 from ..grid import LEVELS, Coverage
 from ..turns import TurnConfig
-from . import multiscale
+from . import multiscale, planned
 from .assign import assign_labels, outlines, quantify
-from .clean import clean_mask
+from .clean import clean_mask, drop_small_components
 from .export import NOTE, write_gpkg, write_graph_json, write_stats
 from .graph import build_graph
 from .mosaic import OFFSETS, build_mosaic, model_name
@@ -31,7 +32,7 @@ from .trace import TraceConfig, trace as follow_roads
 BYTES_PER_PIXEL = 16         # rough peak of the full-frame arrays at the finest level
 MATCH_M = 5.0                # a coarse centre line this close to a fine one belongs to the same road
 OUTPUTS = ("graph.json", "stats.json", "road_graph.gpkg", "labels.tif", "road_mask.tif", "agreement.tif",
-           "trace_log.json")
+           "trace_log.json", "design.tif")
 
 
 def _commit() -> str | None:
@@ -109,16 +110,18 @@ def _length_agreement(coarse_graph, coarse_frame, graph, stretches, frame, resol
 
 
 def _coarse_metrics(coarse_conf, coarse_frame, fine_mask_unvetoed, fused, frame, graph, stretches,
-                    source, threshold, clean) -> dict:
+                    source, threshold, clean, area=None) -> dict:
     """Proxy figures comparing the two levels. They measure agreement, not accuracy."""
     res_coarse = source.info["resolution"][0] * coarse_frame.level
     res_fine = source.info["resolution"][0] * frame.level
     valid = Validity(source.path, coarse_frame)
     coarse_mask = clean_mask(coarse_conf >= round(threshold * 100), res_coarse, valid=valid, **clean)
     valid.close()
+    ratio = coarse_frame.level // frame.level
+    if area is not None:                                      # a clipped build: compare inside the clip only
+        coarse_mask &= area[::ratio, ::ratio][:coarse_frame.height, :coarse_frame.width]
     coarse_graph = build_graph(coarse_mask, res_coarse, coarse_conf)
 
-    ratio = coarse_frame.level // frame.level
     fine_any = np.zeros(coarse_frame.shape, bool)             # coarse cells holding any fine road
     rows, cols = np.nonzero(fused)
     fine_any[np.minimum(rows // ratio, coarse_frame.height - 1), np.minimum(cols // ratio, coarse_frame.width - 1)] = True
@@ -138,12 +141,16 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
           window=None, t_coarse_low: float = 0.25, veto: str = "pixel", buffer_m: float = 30.0, floor: float = SCORE_FLOOR,
           min_area_m2: float = 50, min_width_m: float = 1.5, close_m: float = 1.0, hole_m2: float = 200,
           trace: bool = True, trace_config: TraceConfig | None = None, ram_gb: float | None = None,
-          readers: int = 6) -> RoadGraph:
+          readers: int = 6, design=None, clip_to=None, clip_buffer_m: float = 2.0) -> RoadGraph:
     """Build the road graph of one orthophoto into ``out_dir`` and return it loaded.
 
     ``levels`` are raster pixels per model pixel; the coarsest finds the roads, the finest draws
     them (one level alone skips the fusion). ``window`` (x0, y0, x1, y1 in raster pixels) limits
     the area. Only the local model sees the imagery.
+
+    ``design`` (LandXML of the finished pavement) records how the roads relate to it without
+    changing them; ``clip_to`` (any LandXML mesh) keeps only road within its footprint grown
+    by ``clip_buffer_m``.
     """
     started = time.monotonic()
     say = progress or (lambda message: None)
@@ -180,6 +187,9 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
         for name in OUTPUTS:                                   # never leave an older graph looking current
             (out_dir / name).unlink(missing_ok=True)
         resolution = source.info["resolution"][0] * level
+        for path in (design, clip_to):                         # a bad design file should fail before the model runs
+            if path is not None:
+                load_triangles(path, source)
         coverage = Coverage.from_source(source)
         segmenter = segmenter or Sam3Road(prompt=GRAPH_PROMPT)
         say(segmenter.load())
@@ -221,14 +231,24 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
                                "added_by_filling_and_closing_m2": round(float(np.count_nonzero(mask & ~raw)) * pixel, 1),
                                "removed_by_opening_size_and_data_m2": round(float(np.count_nonzero(raw & ~mask)) * pixel, 1)}
         del raw
+        area = None
+        if clip_to is not None:
+            area = planned.footprint(clip_to, source, frame, clip_buffer_m)
+            before_clip = int(np.count_nonzero(mask))
+            mask &= area
+            drop_small_components(mask, min_area_m2 / pixel)
+            metrics["clip"] = {"file": Path(clip_to).name, "buffer_m": clip_buffer_m,
+                               "removed_m2": round((before_clip - int(np.count_nonzero(mask))) * pixel, 1)}
         timed("clean")
         graph, stretches, nodes, labels = _graph_stage(mask, resolution, confidence, turn)
         timed("graph")
 
         if len(levels) > 1:
             unvetoed = clean_mask(confidence >= round(threshold * 100), resolution, valid=valid, **clean)
+            if area is not None:
+                unvetoed &= area
             metrics["levels"] = _coarse_metrics(coarse_conf, frames[coarse_level], unvetoed, mask, frame, graph,
-                                                stretches, source, threshold, clean)
+                                                stretches, source, threshold, clean, area)
             coarse_support = coarse_conf >= round(t_coarse_low * 100)
             del unvetoed, coarse_conf
             timed("metrics")
@@ -240,6 +260,9 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
             before = totals(stretches, nodes)
             result = follow_roads(graph, mask, frame, source, segmenter, valid, resolution, cfg,
                                   confidence=confidence, progress=say, min_len_m=turn.min_len_m)
+            if area is not None:
+                result.added &= area
+                result.bridged &= area
             trace_report = {"enabled": True, "config": asdict(cfg), **result.summary(), "before": before}
             (out_dir / "trace_log.json").write_text(json.dumps(result.log, indent=1) + "\n")
             added = result.added
@@ -280,7 +303,9 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
             "source": {"name": source.path.name, "width": source.width, "height": source.height},
             "parameters": {"levels": list(levels), "threshold": threshold, "t_coarse_low": t_coarse_low,
                            "veto": veto if len(levels) > 1 else None, "buffer_m": buffer_m, "offsets": [list(o) for o in offsets], "score_floor": floor,
-                           **clean, "turn": asdict(turn), "window": list(window) if window else None},
+                           **clean, "turn": asdict(turn), "window": list(window) if window else None,
+                           "clip_to": Path(clip_to).name if clip_to else None,
+                           "clip_buffer_m": clip_buffer_m if clip_to else None},
             "model": model_name(segmenter), "software_commit": _commit(),
             "resolution_m": resolution, "totals": totals(stretches, nodes),
             "road_mask_area_m2": round(float(np.count_nonzero(mask)) * resolution ** 2, 1),
@@ -291,6 +316,10 @@ def build(source_path, out_dir, *, levels=(16, 4), threshold: float = 0.5, offse
             "wall_time_s": round(seconds, 1),
             "peak_ram_gb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2, 2)})
         write_graph_json(out_dir, source, frame, stretches, nodes)     # last: it marks the graph complete
+        if design is not None:
+            del mask, labels, confidence, graph
+            planned.annotate(out_dir, source, design, progress=say)
+            timed("design")
         say(f"[{seconds:7.0f} s] {len(stretches)} stretches, "
             f"{totals(stretches, nodes)['centre_line_m']} m of centre line -> {out_dir}")
     finally:

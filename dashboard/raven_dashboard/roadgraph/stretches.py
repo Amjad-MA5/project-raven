@@ -40,6 +40,8 @@ class Stretch:
     area_m2: float = 0.0
     bridged_length_m: float = 0.0
     bridged_area_m2: float = 0.0
+    design_share: float | None = None       # of the observed area, the part on the planned pavement
+    design_area_m2: float | None = None
 
 
 def _degrees(edges) -> dict[int, list]:

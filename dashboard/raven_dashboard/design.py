@@ -1,4 +1,4 @@
-"""The lines of a LandXML design surface, in raster pixel coordinates.
+"""LandXML design surfaces: their lines in raster pixel coordinates, and their triangle meshes.
 
 LandXML stores each point as ``northing easting elevation``. The file is assumed
 to use the raster's coordinate system: the K158 files declare none.
@@ -56,3 +56,39 @@ def load_lines(path, source) -> list[dict]:
     if not any(0 <= x <= source.width and 0 <= y <= source.height for line in lines for x, y in line["points"]):
         raise ValueError(f"{path.name} lies entirely outside the raster: is it in the same coordinate system?")
     return lines
+
+
+def load_triangles(path, source) -> np.ndarray:
+    """The triangle meshes of a LandXML file as ``(n, 3, 3)``: corners of easting, northing, elevation.
+
+    Faces marked invisible (``i="1"``) are left out. As for the lines, the file is assumed to
+    use the raster's coordinate system.
+    """
+    path = Path(path)
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as exc:
+        raise ValueError(f"{path.name} is not readable XML: {exc}") from None
+    triangles = []
+    for definition in (e for e in root.iter() if _local(e) == "Definition"):
+        points, faces = {}, []
+        for element in definition.iter():
+            if _local(element) == "P":
+                values = (element.text or "").split()
+                if len(values) != 3:
+                    raise ValueError(f"{path.name}: a mesh point is not a 'northing easting elevation' triple")
+                points[element.get("id")] = (float(values[1]), float(values[0]), float(values[2]))
+            elif _local(element) == "F" and element.get("i") != "1":
+                faces.append((element.text or "").split())
+        try:
+            triangles.extend([points[a], points[b], points[c]] for a, b, c in faces)
+        except (KeyError, ValueError):
+            raise ValueError(f"{path.name}: a mesh face does not name three of its points") from None
+    if not triangles:
+        raise ValueError(f"{path.name} holds no triangle mesh")
+    mesh = np.array(triangles, float)
+    left, bottom, right, top = source.bounds
+    low, high = mesh[..., :2].min(axis=(0, 1)), mesh[..., :2].max(axis=(0, 1))
+    if low[0] > right or high[0] < left or low[1] > top or high[1] < bottom:
+        raise ValueError(f"{path.name} lies entirely outside the raster: is it in the same coordinate system?")
+    return mesh

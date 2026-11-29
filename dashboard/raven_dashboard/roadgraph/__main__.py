@@ -52,11 +52,38 @@ def parser() -> argparse.ArgumentParser:
                        help="ends this close to missing imagery are not followed")
     build.add_argument("--resume", action="store_true", help="continue an interrupted run with the same settings")
     build.add_argument("--ram-gb", type=float, help="memory budget (default: what is available now)")
+    build.add_argument("--design", help="LandXML mesh of the finished pavement: record how the roads relate to it")
+    build.add_argument("--clip-to", help="LandXML mesh: keep only road within its footprint (project quantities)")
+    build.add_argument("--clip-buffer-m", type=float, default=2.0, help="growth of the --clip-to footprint")
+    design = commands.add_parser("design", help="compare an already built graph with a design (no model needed)")
+    design.add_argument("src", help="the orthophoto the graph was built from")
+    design.add_argument("graph", help="road graph folder")
+    design.add_argument("--design", required=True, help="LandXML mesh of the finished pavement")
     return main
+
+
+def _design(args) -> int:
+    import json
+
+    from tif_loader import TifSource
+
+    from .planned import annotate
+    try:
+        source = TifSource(args.src)
+        totals = annotate(args.graph, source, args.design, progress=lambda message: print(message, flush=True))
+    except Exception as exc:
+        traceback.print_exc()
+        print(f"FAILED: {exc}", flush=True)
+        return 1
+    print(json.dumps(totals, indent=2))
+    print("DONE", flush=True)
+    return 0
 
 
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
+    if args.command == "design":
+        return _design(args)
     levels = list(args.levels)
     if args.level:
         levels = [v for v in levels if v > args.level and v != min(levels)] + [args.level]
@@ -68,7 +95,8 @@ def main(argv=None) -> int:
               hole_m2=args.hole_m2, turn=TurnConfig(turn_deg=args.turn_deg), trace=args.trace,
               trace_config=TraceConfig(threshold=args.threshold, turn_deg=args.turn_deg, max_chips=args.trace_max_chips,
                                        gap_max_m=args.trace_gap_m, edge_margin_m=args.trace_edge_margin_m),
-              resume=args.resume, ram_gb=args.ram_gb,
+              resume=args.resume, ram_gb=args.ram_gb, design=args.design, clip_to=args.clip_to,
+              clip_buffer_m=args.clip_buffer_m,
               progress=lambda message: print(message, flush=True))
     except KeyboardInterrupt:
         print("FAILED: interrupted (continue with --resume)", flush=True)
