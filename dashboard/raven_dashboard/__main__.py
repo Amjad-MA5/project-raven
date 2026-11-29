@@ -1,4 +1,5 @@
-"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder] [--port 8097]``"""
+"""``python -m raven_dashboard [raster.tif] [--before earlier.tif] [--design surface.xml] [--roads folder]
+[--marks-weights best.pt --marks-roi road.tif [--marks-roi-earlier road.tif] --roadmarks detection/] [--port 8097]``"""
 from __future__ import annotations
 
 import argparse
@@ -25,6 +26,15 @@ def main(argv=None) -> int:
     parser.add_argument("--before", help="earlier georeferenced TIFF to compare with the primary raster (defaults to the 2026-01-15 K158 survey)")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
     parser.add_argument("--roads", help="folder of a precomputed road graph; an OSM graph also guides SAM 3")
+    marks = parser.add_argument_group("road-marking detector (always runs in the background when weights are given)")
+    marks.add_argument("--marks-weights", help="YOLO weights of the roadmarks detector (e.g. v2_n_bal/weights/best.pt)")
+    marks.add_argument("--marks-roi", help="road map of the latest survey: raster (>0 = road) or polygons")
+    marks.add_argument("--marks-roi-earlier", help="road map of the earlier survey (default: the latest one's)")
+    marks.add_argument("--roadmarks", help="folder that contains the roadmarks package (<raven checkout>/detection)")
+    marks.add_argument("--marks-gsd", type=float, default=0.05,
+                       help="metres per model pixel the detector was trained at; each raster is downsampled to it")
+    marks.add_argument("--marks-scale", type=float, help="fixed downsampling for every raster instead of --marks-gsd")
+    marks.add_argument("--marks-conf", type=float, default=0.25, help="lowest detection score kept")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
@@ -62,11 +72,21 @@ def main(argv=None) -> int:
         if design_path is not None:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
-        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads)
+        detector = None
+        if args.marks_weights:
+            from .marks import MarkingDetector
+            surveys = {"latest": (source.path, args.marks_roi, source.path.name)}
+            if earlier is not None:
+                surveys["earlier"] = (earlier.path, args.marks_roi_earlier or args.marks_roi, earlier.path.name)
+            detector = MarkingDetector(surveys, args.marks_weights, roadmarks_path=args.roadmarks,
+                                       scale=args.marks_scale, gsd=args.marks_gsd, conf=args.marks_conf)
+        server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, marks=detector)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     analyzer.start()                              # loads SAM 3 in the background; the map is usable at once
+    if detector is not None:
+        detector.start()                          # scans every survey's road map in the background, view first
     print(f"dashboard: http://127.0.0.1:{args.port}/   (forward this port to open it remotely; Ctrl-C stops)",
           flush=True)
     try:
@@ -76,6 +96,8 @@ def main(argv=None) -> int:
     finally:
         server.server_close()
         analyzer.stop()
+        if detector is not None:
+            detector.stop()
         if roads:
             roads.close()
         source.close()

@@ -16,6 +16,10 @@
   .muted { color: #8da2b3; font-size: 12px; overflow-wrap: anywhere; }
   .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: #00dcff; margin-right: 8px; }
   .swatch.design { background: #ff9d00; }
+  .swatch.marks { background: none; border: 2px solid #ff4fd8; }
+  .swatch.marks.earlier { border-color: #ffd23d; }
+  #marksStatus { margin-top: 8px; display: grid; gap: 6px; }
+  #marksStatus b { font-weight: 600; color: #e8eef3; }
   .value { color: #8da2b3; font-variant-numeric: tabular-nums; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #e8b93c; }
   .dot.ready { background: #45cf7a; } .dot.error { background: #ef5b5b; }
@@ -88,6 +92,13 @@
     <input type="range" id="score" min="0.3" max="0.95" step="0.01" value="0.5" aria-label="Minimum score">
     <div class="row" style="margin-top:10px"><span style="flex:1">Detail</span>
       <select id="level" aria-label="Detail level"><option value="auto">auto (by zoom)</option></select></div>
+  </section>
+  <section id="marksPanel" hidden>
+    <h2><span class="swatch marks"></span>Road markings</h2>
+    <label class="row"><input type="checkbox" id="showMarks" checked> show boxes (M)</label>
+    <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="markScoreValue">0.60</span></div>
+    <input type="range" id="markScore" min="0.25" max="0.95" step="0.01" value="0.6" aria-label="Minimum marking score">
+    <div id="marksStatus" class="muted"></div>
   </section>
   <section id="designPanel" hidden>
     <h2><span class="swatch design"></span>Design (planned)</h2>
@@ -333,6 +344,15 @@ function stretchAt(x, y) {               // the stretch drawn at a raster positi
   return null;
 }
 function tooltip(sx, sy) {
+  const mark = drag ? null : markAt(sx, sy);
+  if (mark) {
+    const tip = $('#tip');
+    tip.hidden = false;
+    tip.textContent = `${mark.cls}\nscore ${mark.score.toFixed(2)}\n${surveyLabel(marks[mark.date].label)}`;
+    tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
+    return;
+  }
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
   tip.hidden = !s;
   if (!s) return;
@@ -374,6 +394,77 @@ function drawDesign() {
   }
 }
 
+// ---------------------------------------------------------------- road markings (always detected in the background)
+const marks = {};                        // survey key (latest / earlier) -> last /api/marks answer
+const markColour = { latest: '#ff4fd8', earlier: '#ffd23d' };
+let marksTimer = null, marksBusy = false, marksAgain = false;
+function askMarks(delay = 0) { clearTimeout(marksTimer); marksTimer = setTimeout(pollMarks, delay); }
+async function pollMarks() {
+  if (!info?.marks) return;
+  if (marksBusy) { marksAgain = true; return; }
+  marksBusy = true;
+  const base = { view: visible().map(v => v.toFixed(0)).join(), score: (+$('#markScore').value).toFixed(2) };
+  let next = null;
+  try {
+    for (const date of Object.keys(info.marks.surveys)) {
+      const response = await fetch(`/api/marks?${new URLSearchParams({ ...base, date })}`);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || response.statusText);
+      marks[date] = body;
+      if (body.state === 'loading' || body.state === 'scanning') next = 1000;   // keep the counts moving
+    }
+    marksStatus(); draw();
+  } catch (error) {
+    $('#marksStatus').textContent = `Marking detector not reachable: ${error.message}`; next = 3000;
+  }
+  marksBusy = false;
+  if (marksAgain) { marksAgain = false; askMarks(0); } else if (next !== null) askMarks(next);
+}
+function marksStatus() {
+  const rows = Object.keys(info.marks.surveys).map(date => {
+    const m = marks[date], row = document.createElement('div');
+    if (!m) return row;
+    const head = document.createElement('b'), swatch = document.createElement('span');
+    swatch.className = `swatch marks ${date}`;
+    head.append(swatch, surveyLabel(m.label));
+    const classes = m.classes.length ? m.classes : Object.keys(m.counts);
+    const counts = classes.map(c => `${m.counts[c] || 0} ${c} (${m.counts_in_view[c] || 0} in view${m.view_done ? '' : ', still scanning here'})`);
+    const progress = m.state === 'error' ? m.message
+      : m.state === 'loading' ? m.message
+      : `${m.tiles_done.toLocaleString()} of ${m.tiles_total.toLocaleString()} areas scanned${m.state === 'done' ? '' : '…'}`;
+    row.append(head, document.createElement('br'), counts.join(' · ') || 'nothing found yet', document.createElement('br'), progress);
+    return row;
+  });
+  $('#marksStatus').replaceChildren(...rows);
+}
+function drawMarks(date, left, right, dashed = false) {
+  const m = marks[date];
+  if (!m || !$('#showMarks').checked || left >= right) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, right - left, size().h); ctx.clip();
+  ctx.setLineDash(dashed ? [5, 3] : []);
+  for (const b of m.boxes) {
+    const [ax, ay] = toScreen(b.x0, b.y0), [bx, by] = toScreen(b.x1, b.y1);
+    const w = Math.max(bx - ax, 5), h = Math.max(by - ay, 5), x = (ax + bx - w) / 2, y = (ay + by - h) / 2;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000000a0'; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 2; ctx.strokeStyle = markColour[date] || '#fff'; ctx.strokeRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+function shownMarks(sx) {                // which surveys' boxes are drawn at screen column sx
+  if (!info.comparison) return ['latest'];
+  if (surveyMode === 'swipe') return [sx < size().w * split ? 'earlier' : 'latest'];
+  if (surveyMode === 'difference') return ['latest', 'earlier'];
+  return [surveyMode];
+}
+function markAt(sx, sy) {
+  if (!info?.marks || !$('#showMarks').checked) return null;
+  const [x, y] = toRaster(sx, sy), pad = 3 * view.scale;
+  for (const date of shownMarks(sx))
+    for (const b of marks[date]?.boxes || [])
+      if (x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad) return { ...b, date };
+  return null;
+}
+
 // ---------------------------------------------------------------- drawing
 let framePending = false;
 function draw() { if (!framePending) { framePending = true; requestAnimationFrame(frame); } }
@@ -394,8 +485,11 @@ function frame() {
     } else {
       drawTiles('compare/' + surveyMode, 0, s.w, need);
     }
+    if (surveyMode === 'swipe') { drawMarks('earlier', 0, divider); drawMarks('latest', divider, s.w); }
+    else if (surveyMode === 'difference') { drawMarks('earlier', 0, s.w, true); drawMarks('latest', 0, s.w); }
+    else drawMarks(surveyMode, 0, s.w);
   } else {
-    drawTiles('tiles', 0, s.w, need); drawMasks(); drawDesign(); drawPending();
+    drawTiles('tiles', 0, s.w, need); drawMasks(); drawDesign(); drawPending(); drawMarks('latest', 0, s.w);
   }
   wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
   pumpTiles(); drawMini();
@@ -471,6 +565,7 @@ function moved() {
   clampView(); showCoords(view.x, view.y); draw();
   // While moving, ask at most every 600 ms; once the view rests, ask soon after.
   ask(performance.now() - lastAsk > 600 ? 0 : 200);
+  if (info.marks) askMarks(250);
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => {
     const [E, N] = toWorld(view.x, view.y), width = size().w * view.scale * info.resolution[0];
@@ -509,6 +604,7 @@ window.addEventListener('keydown', e => {
   else if (key === '-') zoomBy(1.4);
   else if (key === '0') fit();
   else if (key === 'h') { $('#show').checked = !$('#show').checked; draw(); }
+  else if (key === 'm' && info.marks) { $('#showMarks').checked = !$('#showMarks').checked; $('#showMarks').onchange(); }
   else if (key === 'o' && info.design) { $('#showDesign').checked = !$('#showDesign').checked; $('#showDesign').onchange(); }
   else return;
   e.preventDefault();
@@ -522,6 +618,8 @@ $('#fit').onclick = fit;
 for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
+$('#showMarks').onchange = () => { save('marks', $('#showMarks').checked); $('#tip').hidden = true; draw(); };
+$('#markScore').oninput = () => { $('#markScoreValue').textContent = (+$('#markScore').value).toFixed(2); save('markScore', $('#markScore').value); askMarks(0); };
 $('#onDesign').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 $('#segmenter').onchange = () => {
@@ -630,6 +728,12 @@ async function start() {
     await loadDesign();
   }
   if (info.comparison) startComparison(info.comparison);
+  if (info.marks) {
+    $('#marksPanel').hidden = false;
+    $('#showMarks').checked = load('marks', true) !== false;
+    $('#markScore').value = load('markScore', '0.6'); $('#markScoreValue').textContent = (+$('#markScore').value).toFixed(2);
+    askMarks(0);
+  }
 }
 window.addEventListener('hashchange', () => { if (info && fromHash()) moved(); });
 start().catch(error => banner(`Could not start: ${error.message}`));

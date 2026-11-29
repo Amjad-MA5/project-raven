@@ -12,6 +12,9 @@
   /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
                              earlier survey or visual RGB difference, aligned to the latest raster
   /overview.jpg              the whole raster, small
+  /api/marks?date=latest|earlier&view=x0,y0,x1,y1[&score=0.6]
+                             road-marking boxes and counts of one survey (marks.py, always running in the
+                             background); view and boxes in pixels of the latest raster
 
 The server binds to 127.0.0.1 and refuses requests whose Host header is not a
 loopback name (any port, so a forwarded port works). Tiles and masks live in
@@ -37,6 +40,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 from PIL import Image
+
+from affine import Affine
 
 from .road_tracking import grid
 from .road_tracking.detector import PROMPT
@@ -138,6 +143,41 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     return view, None if raw_level == "auto" else int(raw_level)
 
 
+def parse_marks(query: str) -> tuple[str, tuple, float]:
+    """``(date, view in raster pixels, minimum score)`` of a /api/marks request."""
+    try:
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
+    except ValueError:
+        raise BadRequest("too many parameters") from None
+    extra = set(params) - {"date", "view", "score"}
+    if extra:
+        raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
+    date = params.get("date", ["latest"])[0]
+    if date not in {"latest", "earlier"}:
+        raise BadRequest("date must be latest or earlier")
+    try:
+        view = tuple(float(v) for v in params["view"][0].split(","))
+        score = float(params.get("score", ["0"])[0])
+    except (KeyError, ValueError):
+        raise BadRequest("view=x0,y0,x1,y1 (raster pixels) is required; score is a number") from None
+    if len(view) != 4 or not all(map(math.isfinite, view)) or view[0] >= view[2] or view[1] >= view[3]:
+        raise BadRequest("view must be four finite numbers with x0 < x1 and y0 < y1")
+    if not 0 <= score <= 1:
+        raise BadRequest("score must be between 0 and 1")
+    return date, view, score
+
+
+def marks_in_pixels(result: dict, transform: Affine) -> dict:
+    """Replace each box's world bounds with ``x0, y0, x1, y1`` in pixels of the raster with ``transform``."""
+    inverse = ~transform
+    boxes = []
+    for b in result["boxes"]:
+        (xa, ya), (xb, yb) = inverse * (b["left"], b["top"]), inverse * (b["right"], b["bottom"])
+        boxes.append({"cls": b["cls"], "score": b["score"], "x0": round(min(xa, xb), 1),
+                      "y0": round(min(ya, yb), 1), "x1": round(max(xa, xb), 1), "y1": round(max(ya, yb), 1)})
+    return {**result, "boxes": boxes}
+
+
 def requested_model(query: str, default: str = "sam3") -> str:
     params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     return params.get("model", [default])[0]
@@ -154,12 +194,16 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None) -> ThreadingHTTPServer:
+                comparison=None, roads=None, marks=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
-    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
+    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``marks`` is a started
+    ``marks.MarkingDetector`` with the surveys ``latest`` and optionally ``earlier``, or None.
     """
     facts = source_info(source, tiles, design, comparison)
+    raster = Affine(*source.info["transform"][:6])
+    facts["marks"] = None if marks is None else {
+        "surveys": {key: scan.label for key, scan in marks.scans.items()}}
     facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
         "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
         for key, seg in analyzer.segmenters.items()]
@@ -226,6 +270,14 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     else:
                         raise BadRequest(f"unknown segmenter: {model}")
                     return self._send(200, json.dumps(body).encode(), "application/json")
+                if url.path == "/api/marks":
+                    date, (x0, y0, x1, y1), score = parse_marks(url.query)
+                    if marks is None or date not in marks.scans:
+                        return self._error(404, f"no marking detection for the {date} survey")
+                    corners = [raster * p for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))]
+                    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+                    result = marks.request(date, (min(xs), min(ys), max(xs), max(ys)), score)
+                    return self._send(200, json.dumps(marks_in_pixels(result, raster)).encode(), "application/json")
                 if url.path == "/api/segment":
                     view, level = parse_segment(url.query)
                     model = requested_model(url.query, default_model)
