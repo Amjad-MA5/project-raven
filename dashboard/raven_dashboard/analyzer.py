@@ -22,13 +22,19 @@ RETRY_SECONDS = 30.0
 
 
 class Analyzer:
-    def __init__(self, source, coverage, segmenter, *, cache_entries: int = 5000):
-        self.source, self.coverage, self.segmenter = source, coverage, segmenter
+    def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000):
+        self.source, self.coverage = source, coverage
+        self.segmenters = {"sam3": segmenter}
+        self.segmenters.update(segmenters or {})
         self.cache_entries = cache_entries
+        self.active_model = "sam3"
+        self._states = {name: {"state": "loading", "message": f"loading {name}"}
+                        for name in self.segmenters}
+        self._errors = {name: None for name in self.segmenters}
         self.model_state, self.model_message = "loading", "loading SAM 3"
         self.last_error: str | None = None
-        self._results: OrderedDict = OrderedDict()      # chip -> PNG bytes of its core mask, or None: no road
-        self._failed: dict = {}                         # chip -> time of failure
+        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, instance PNG)
+        self._failed: dict = {}                         # (model, chip) -> time of failure
         self._queue: list = []
         self._cond = threading.Condition()
         self._stop = False
@@ -46,92 +52,131 @@ class Analyzer:
             self._thread.join(timeout=10)
 
     # ---- called by request threads -------------------------------------------------
-    def request(self, view, level: int | None = None) -> dict:
-        """Make this view the work to do and return what is already known about it."""
+    def request(self, view, level: int | None = None, model: str = "sam3") -> dict:
+        """Make this provider's view the work to do and report its cached results."""
+        if model not in self.segmenters:
+            raise ValueError(f"unknown segmenter: {model}")
         used, chips = grid.plan_view(view, self.coverage, level)
         with self._cond:
+            self.active_model = model
+            self.model_state = self._states[model]["state"]
+            self.model_message = self._states[model]["message"]
             if used is None:
                 self._queue = []
                 return {"mode": "overview", "level": None, "chips": [], "pending": 0,
-                        "masks": self._cached_in(view), **self._status()}
+                        "masks": self._cached_in(view, model), "segmenter": model, **self._status(model)}
 
-            wanted = [c for c in chips if self._todo(c)]
-            ahead = [c for c in grid.ring(chips, self.coverage) if self._todo(c)]
-            self._queue = wanted + ahead if self.model_state != "error" else []
+            wanted = [c for c in chips if self._todo(c, model)]
+            ahead = [c for c in grid.ring(chips, self.coverage) if self._todo(c, model)]
+            self._queue = [(model, c) for c in (wanted + ahead)] if self.model_state != "error" else []
             self._cond.notify_all()
 
             states, masks = [], []
             for chip in chips:
-                if chip in self._results:
+                key = (model, chip)
+                if key in self._results:
                     state = "done"
-                    self._results.move_to_end(chip)
-                    if self._results[chip] is not None:
+                    self._results.move_to_end(key)
+                    if self._results[key] is not None:
                         masks.append(self._describe(chip))
                 else:
-                    state = "failed" if chip in self._failed else "pending"
+                    state = "failed" if key in self._failed else "pending"
                 states.append({"id": chip.id, "core": chip.core, "state": state})
             return {"mode": "detail", "level": used, "chips": states,
                     "pending": len(wanted) if self.model_state != "error" else 0,
-                    "masks": masks, **self._status()}
+                    "masks": masks, "segmenter": model, **self._status(model)}
 
-    def _todo(self, chip) -> bool:
+    def _todo(self, chip, model: str) -> bool:
         """Not segmented yet, and not failed a moment ago. The caller holds the lock."""
-        failed = self._failed.get(chip)
-        return chip not in self._results and (failed is None or time.monotonic() - failed >= RETRY_SECONDS)
+        key = (model, chip)
+        failed = self._failed.get(key)
+        return key not in self._results and (failed is None or time.monotonic() - failed >= RETRY_SECONDS)
 
-    def mask(self, chip) -> bytes | None:
-        """The PNG of a segmented chip, or None if there is none (not segmented, or no road)."""
+    def mask(self, chip, model: str = "sam3", instances: bool = False) -> bytes | None:
+        """Return the confidence or instance-label PNG for one cached chip."""
         with self._cond:
-            return self._results.get(chip)
+            value = self._results.get((model, chip))
+            return None if value is None else value[1 if instances else 0]
 
     @staticmethod
     def _describe(chip) -> dict:
         return {"id": chip.id, "level": chip.level, "core": chip.core}
 
-    def _cached_in(self, view) -> list[dict]:
+    def _cached_in(self, view, model: str) -> list[dict]:
         x0, y0, x1, y1 = view
-        found = [c for c, png in self._results.items() if png is not None
-                 and c.core[0] < x1 and c.core[2] > x0 and c.core[1] < y1 and c.core[3] > y0]
+        found = [chip for (name, chip), png in self._results.items() if name == model and png is not None
+                 and chip.core[0] < x1 and chip.core[2] > x0 and chip.core[1] < y1 and chip.core[3] > y0]
         return [self._describe(c) for c in sorted(found, key=lambda c: -c.level)]
 
-    def _status(self) -> dict:
-        return {"model": {"state": self.model_state, "message": self.model_message}, "error": self.last_error}
+    def _status(self, model: str | None = None) -> dict:
+        name = model or self.active_model
+        return {"model": dict(self._states[name]), "error": self._errors[name]}
 
     # ---- worker thread --------------------------------------------------------------
     def _run(self):
+        loaded = set()
         try:
-            message = self.segmenter.load()
+            message = self.segmenters["sam3"].load()
         except Exception as exc:
             traceback.print_exc()
+            message = str(exc) if isinstance(exc, RuntimeError) else \
+                f"sam3 failed to load ({type(exc).__name__}); see the server log"
             with self._cond:
-                self.model_state = "error"
-                self.model_message = str(exc) if isinstance(exc, RuntimeError) else \
-                    f"SAM 3 failed to load ({type(exc).__name__}); see the server log"
-                self._queue = []
-            return
-        with self._cond:
-            self.model_state, self.model_message = "ready", message
+                self._states["sam3"] = {"state": "error", "message": message}
+                self._errors["sam3"] = message
+                self.model_state, self.model_message = "error", message
+                self.last_error = message
+            loaded.add("sam3")
+        else:
+            with self._cond:
+                self._states["sam3"] = {"state": "ready", "message": message}
+                self.model_state, self.model_message = "ready", message
+            loaded.add("sam3")
         while True:
             with self._cond:
                 while not self._stop and not self._queue:
                     self._cond.wait()
                 if self._stop:
                     return
-                chip = self._queue.pop(0)
-                if not self._todo(chip):                     # queued again while it was being worked on
+                model, chip = self._queue.pop(0)
+                if not self._todo(chip, model):
                     continue
+                segmenter = self.segmenters[model]
+                state = self._states[model]["state"]
+            if model not in loaded:
+                try:
+                    message = segmenter.load()
+                except Exception as exc:
+                    traceback.print_exc()
+                    state = "error"
+                    message = str(exc) if isinstance(exc, RuntimeError) else \
+                        f"{model} failed to load ({type(exc).__name__}); see the server log"
+                    with self._cond:
+                        self._states[model] = {"state": state, "message": message}
+                        self._errors[model] = message
+                        self.model_state, self.model_message = state, message
+                        self.last_error = message
+                        self._queue = [item for item in self._queue if item[0] != model]
+                    continue
+                loaded.add(model)
+                with self._cond:
+                    self._states[model] = {"state": "ready", "message": message}
+                    if self.active_model == model:
+                        self.model_state, self.model_message = "ready", message
             try:
-                png = self._segment(chip)
+                png = self._segment(chip, segmenter)
             except Exception as exc:
                 traceback.print_exc()
                 with self._cond:
-                    self._failed[chip] = time.monotonic()
-                    self.last_error = f"segmentation failed ({type(exc).__name__}); see the server log"
+                    self._failed[(model, chip)] = time.monotonic()
+                    self._errors[model] = f"segmentation failed ({type(exc).__name__}); see the server log"
+                    self.last_error = self._errors[model]
                 continue
             with self._cond:
-                self._failed.pop(chip, None)
+                self._failed.pop((model, chip), None)
+                self._errors[model] = None
                 self.last_error = None
-                self._results[chip] = png
+                self._results[(model, chip)] = png
                 while len(self._results) > self.cache_entries:
                     self._results.popitem(last=False)
 
@@ -154,15 +199,23 @@ class Analyzer:
         valid[top:top + height, left:left + width] = batch.mask
         return rgb, valid
 
-    def _segment(self, chip) -> bytes | None:
+    def _segment(self, chip, segmenter=None) -> tuple[bytes, bytes] | None:
         rgb, valid = self.read_chip(chip)
         if valid.mean() < MIN_VALID:
             return None
-        confidence = self.segmenter.segment(rgb, SCORE_FLOOR)
+        from .detector import RoadSegmentation
+        result = (segmenter or self.segmenters[self.active_model]).segment(rgb, SCORE_FLOOR)
+        if isinstance(result, RoadSegmentation):
+            confidence, instances = result.confidence, result.instances
+        else:                                             # simple stand-ins may return confidence only
+            confidence = np.asarray(result, dtype=np.uint8)
+            instances = (confidence > 0).astype(np.uint8)
         core = slice(grid.MARGIN, grid.MARGIN + grid.CORE)
         kept = np.where(valid[core, core], confidence[core, core], 0).astype(np.uint8)
+        labels = np.where(kept > 0, instances[core, core], 0).astype(np.uint8)
         if not kept.any():
             return None
-        out = io.BytesIO()
+        out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
-        return out.getvalue()
+        Image.fromarray(labels).save(instance_out, format="PNG")
+        return out.getvalue(), instance_out.getvalue()

@@ -3,17 +3,19 @@
   /                          the page (web/index.html)
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
-  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16
-                             queue this view for road segmentation and list its masks (raster pixel coordinates)
-  /mask/<level>/<i>/<j>.png  road mask of one chip's core, grey value = score in percent
+  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai
+                             queue this view for road-instance segmentation
+  /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
+  /instances/<model>/<level>/<i>/<j>.png instance labels for one chip's core
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
   /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
                              earlier survey or visual RGB difference, aligned to the latest raster
   /overview.jpg              the whole raster, small
 
-The data may not leave the machine: the server binds to 127.0.0.1 and refuses
-requests whose Host header is not a loopback name (any port, so a forwarded
-port works). Tiles and masks live in memory only.
+The server binds to 127.0.0.1 and refuses requests whose Host header is not a
+loopback name (any port, so a forwarded port works). Tiles and masks live in
+memory only. If OpenAI Vision is selected, analyzed image chips are sent to the
+OpenAI API; SAM 3 runs locally.
 """
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ OVERVIEW_SIDE = 360
 MAX_URL = 2000
 TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
-MASK_PATH = re.compile(r"^/mask/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
+MASK_PATH = re.compile(r"^/mask/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
+INSTANCE_PATH = re.compile(r"^/instances/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
 
@@ -112,7 +115,7 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
         params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     except ValueError:
         raise BadRequest("too many parameters") from None
-    extra = set(params) - {"view", "level"}
+    extra = set(params) - {"view", "level", "model"}
     if extra:
         raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
     try:
@@ -124,7 +127,15 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     raw_level = params.get("level", ["auto"])[0]
     if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
         raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
+    model = params.get("model", ["sam3"])[0]
+    if model not in {"sam3", "openai"}:
+        raise BadRequest("model must be sam3 or openai")
     return view, None if raw_level == "auto" else int(raw_level)
+
+
+def requested_model(query: str) -> str:
+    params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
+    return params.get("model", ["sam3"])[0]
 
 
 def source_info(source, tiles, design=None, comparison=None) -> dict:
@@ -140,7 +151,10 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
                 comparison=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None."""
-    info = json.dumps(source_info(source, tiles, design, comparison)).encode()
+    facts = source_info(source, tiles, design, comparison)
+    facts["segmenters"] = [{"id": key, "name": "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini"}
+                           for key in analyzer.segmenters]
+    info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
 
@@ -180,12 +194,19 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                 if url.path == "/overview.jpg":
                     return self._send(200, overview, "image/jpeg")
                 if url.path == "/api/segment":
-                    result = analyzer.request(*parse_segment(url.query))
+                    view, level = parse_segment(url.query)
+                    result = analyzer.request(view, level, requested_model(url.query))
                     return self._send(200, json.dumps(result).encode(), "application/json")
                 match = MASK_PATH.match(url.path)
                 if match:
-                    level, i, j = map(int, match.groups())
-                    body = analyzer.mask(grid.Chip(level, i, j))
+                    model, level, i, j = match.groups()
+                    body = analyzer.mask(grid.Chip(int(level), int(i), int(j)), model or "sam3")
+                    if body is not None:
+                        return self._send(200, body, "image/png")
+                match = INSTANCE_PATH.match(url.path)
+                if match:
+                    model, level, i, j = match.groups()
+                    body = analyzer.mask(grid.Chip(int(level), int(i), int(j)), model or "sam3", instances=True)
                     if body is not None:
                         return self._send(200, body, "image/png")
                 match = COMPARE_PATH.fullmatch(url.path)

@@ -75,6 +75,9 @@
   </section>
   <section>
     <h2><span class="swatch"></span>Road segmentation</h2>
+    <label for="segmenter">Model</label>
+    <select id="segmenter" style="display:block;width:100%;margin:4px 0 9px"></select>
+    <div class="muted" id="provider-note">One instance per continuous road stretch; turns and junctions split instances.</div>
     <label class="row"><input type="checkbox" id="show" checked> show road mask (H)</label>
     <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
@@ -88,7 +91,7 @@
     <label class="row"><input type="checkbox" id="showDesign" checked> show design lines (O)</label>
     <div class="muted" id="designName" style="margin-top:6px"></div>
   </section>
-  <section class="muted">SAM 3, text prompt <b>road</b>. Masks are unchecked model output.</section>
+  <section class="muted">Road-only instance proposals. Turns and junctions start a new instance. Results are unchecked model output.</section>
 </aside>
 <main>
   <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
@@ -105,6 +108,7 @@ const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = min
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
 let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
+let activeSegmenter = 'sam3';
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -163,21 +167,29 @@ function drawTiles(layerPath, left, right, need) {
 
 // ---------------------------------------------------------------- road masks
 // A mask is a grey image of one chip's core: the value is the score (in percent) of the road found there.
-const masks = new Map();                 // id -> {id, level, core, grey, canvas, score}; grey is null while loading
+const masks = new Map();                 // id -> {id, level, core, grey, labels, canvas, score}
 const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 const minScore = () => Math.round(+$('#score').value * 100);
 async function fetchMask(m) {
-  const entry = { ...m, grey: null, canvas: null, score: -1 };
+  const entry = { ...m, grey: null, labels: null, canvas: null, score: -1 };
   masks.set(m.id, entry);
   try {
-    const response = await fetch(`/mask/${m.id}.png`);
-    if (!response.ok) throw new Error(response.statusText);
-    const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
-    const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bitmap, 0, 0);
-    const rgba = g.getImageData(0, 0, c.width, c.height).data;
-    entry.grey = new Uint8Array(c.width * c.height);
-    for (let i = 0; i < entry.grey.length; i++) entry.grey[i] = rgba[4 * i];
+    const root = m.segmenter || result.segmenter || activeSegmenter;
+    const [scoreResponse, instanceResponse] = await Promise.all([
+      fetch(`/mask/${root}/${m.id}.png`), fetch(`/instances/${root}/${m.id}.png`)
+    ]);
+    if (!scoreResponse.ok || !instanceResponse.ok) throw new Error('mask unavailable');
+    const [scoreBitmap, instanceBitmap] = await Promise.all([
+      createImageBitmap(await scoreResponse.blob(), { colorSpaceConversion: 'none' }),
+      createImageBitmap(await instanceResponse.blob(), { colorSpaceConversion: 'none' })
+    ]);
+    const c = document.createElement('canvas'); c.width = scoreBitmap.width; c.height = scoreBitmap.height;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(scoreBitmap, 0, 0);
+    const scores = g.getImageData(0, 0, c.width, c.height).data;
+    g.clearRect(0, 0, c.width, c.height); g.drawImage(instanceBitmap, 0, 0);
+    const ids = g.getImageData(0, 0, c.width, c.height).data;
+    entry.grey = new Uint8Array(c.width * c.height); entry.labels = new Uint8Array(c.width * c.height);
+    for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i]; }
     entry.canvas = c; draw();
   } catch { masks.delete(m.id); }
 }
@@ -190,15 +202,22 @@ function loadMasks() {
   }
   for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
 }
-function paint(entry) {                  // colour the pixels above the score; their rim is brighter
+function paint(entry) {                  // colour each preserved model instance; its rim is brighter
   const threshold = minScore();
   if (entry.score === threshold) return entry.canvas;
   const { width: w, height: h } = entry.canvas, g = entry.canvas.getContext('2d'), image = g.createImageData(w, h), grey = entry.grey;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-    if (grey[i] < threshold) continue;
+    const id = entry.labels[i];
+    if (!id || grey[i] < threshold) continue;
     const rim = (x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
                 (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold);
-    const p = 4 * i; image.data[p] = rim ? 220 : 0; image.data[p + 1] = rim ? 255 : 220; image.data[p + 2] = 255; image.data[p + 3] = 255;
+    const hue = (id * 137.508) % 360, p = 4 * i;
+    // Convert HSL to RGB without allocating a CSS colour parser for every pixel.
+    const chroma = (rim ? 0.72 : 0.55), sectorX = chroma * (1 - Math.abs((hue / 60) % 2 - 1)), m = 0.5 - chroma / 2;
+    const rgb = hue < 60 ? [chroma, sectorX, 0] : hue < 120 ? [sectorX, chroma, 0] : hue < 180 ? [0, chroma, sectorX] :
+      hue < 240 ? [0, sectorX, chroma] : hue < 300 ? [sectorX, 0, chroma] : [chroma, 0, sectorX];
+    image.data[p] = Math.round((rgb[0] + m) * 255); image.data[p + 1] = Math.round((rgb[1] + m) * 255);
+    image.data[p + 2] = Math.round((rgb[2] + m) * 255); image.data[p + 3] = 255;
   }
   g.putImageData(image, 0, 0); entry.score = threshold; return entry.canvas;
 }
@@ -320,16 +339,17 @@ async function segment() {
   if (inFlight) { again = true; return; }
   inFlight = true; lastAsk = performance.now();
   const asked = ++generation;
-  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: $('#level').value });
+  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: $('#level').value, model: activeSegmenter });
   let next = null;
   try {
     const response = await fetch(`/api/segment?${q}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || response.statusText);
     if (asked === generation) { result = body; status(); loadMasks(); draw(); }
-    if (result.model.state === 'loading') next = 1000;
-    else if (result.pending) next = 500;
-    else if (result.error) next = 5000;
+    const current = asked === generation ? body : result;
+    if (current?.model.state === 'loading') next = 1000;
+    else if (current?.pending) next = 500;
+    else if (current?.error) next = 5000;
   } catch (error) {
     banner(`Server not reachable: ${error.message}`); next = 2000;
   }
@@ -340,13 +360,13 @@ function banner(text) { $('#banner').hidden = !text; $('#banner').textContent = 
 function status() {
   const m = result.model, dot = document.createElement('span'); dot.className = 'dot ' + m.state;
   $('#model').replaceChildren(dot, document.createTextNode(m.message));
-  if (m.state === 'error') return banner('SAM 3 is not available: the map works, nothing is segmented');
+  if (m.state === 'error') return banner(`${m.message}: choose another road model or check its setup`);
   if (result.error) return banner(result.error);
   if (result.mode === 'overview') return banner($('#level').value === 'auto'
     ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
   if (!result.chips.length) return banner('No image data here');
-  if (m.state === 'loading') return banner('Loading SAM 3…');
+  if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
   const done = result.chips.filter(c => c.state === 'done').length;
   banner(result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`);
 }
@@ -409,6 +429,14 @@ for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Va
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
+$('#segmenter').onchange = () => {
+  activeSegmenter = $('#segmenter').value;
+  generation++; result = null; masks.clear(); tiles.clear();
+  $('#provider-note').textContent = activeSegmenter === 'openai'
+    ? 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.'
+    : 'SAM 3 runs locally. One instance represents a continuous stretch; turns and junctions split it.';
+  draw(); ask();
+};
 window.addEventListener('resize', () => info && moved());
 
 // ---------------------------------------------------------------- survey comparison
@@ -466,6 +494,9 @@ function fromHash() {
 async function start() {
   info = await (await fetch('/api/info')).json();
   $('#name').textContent = `${info.name} · ${info.crs} · ${(info.resolution[0] * 100).toFixed(1)} cm/px`;
+  for (const provider of info.segmenters || [{ id: 'sam3', name: 'SAM 3' }])
+    $('#segmenter').add(new Option(provider.name, provider.id));
+  activeSegmenter = $('#segmenter').value || 'sam3';
   for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);

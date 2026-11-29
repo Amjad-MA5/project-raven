@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # Set up and start the K158 dashboard in one go (safe to re-run: every step is skipped when already done).
-#   scripts/dashboard.sh                 install pixi + the sam3 environment, fetch the bunte-geotiff dataset, start on port 8097
-#   scripts/dashboard.sh --port 8098     any further arguments are passed to `pixi run dashboard`
-#   SKIP_START=1 scripts/dashboard.sh    set up only
+#   scripts/dashboard.sh --download-data download both default K158 orthophotos, then start on port 8097
+#   scripts/dashboard.sh --port 8098     use existing data and start on port 8098
+#   SKIP_START=1 scripts/dashboard.sh --download-data    install and fetch data without starting
 # Needs: Linux, a CUDA 12+ driver, and a Hugging Face login with access to svaichu/bunte-geotiff and facebook/sam3.
+# Set OPENAI_API_KEY before starting if you want to use the optional OpenAI Vision provider.
 set -euo pipefail
+
+DOWNLOAD_DATA=0
+DASHBOARD_ARGS=()
+while (($#)); do
+  case "$1" in
+    --download-data) DOWNLOAD_DATA=1 ;;
+    --) shift; DASHBOARD_ARGS+=("$@"); break ;;
+    *) DASHBOARD_ARGS+=("$1") ;;
+  esac
+  shift
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -14,8 +26,6 @@ DATA="data/bunte-geotiff"
 FILES=(
   "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
   "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
-  "K158N-DGM-OKD-V2.xml"
-  "K158N-EP-V31.xml"
 )
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -47,15 +57,29 @@ fi
 pixi run hf auth whoami | head -1
 
 # 4. data (git-ignored; do not commit or publish it)
-step "fetching $REPO into $DATA/ (about 17 GB)"
-missing=0
-for file in "${FILES[@]}"; do
-  [[ -f "$DATA/$file" ]] || missing=1
-done
-if [[ "$missing" == "0" ]]; then
-  echo "already present"
+if [[ "$DOWNLOAD_DATA" == "1" ]]; then
+  step "fetching the two default orthophotos into $DATA/"
+  for file in "${FILES[@]}"; do
+    if [[ -f "$DATA/$file" ]]; then
+      echo "already present: $file"
+    else
+      pixi run hf download "$REPO" --repo-type dataset --local-dir "$DATA" --include "$file"
+    fi
+  done
+elif [[ "${SKIP_START:-0}" != "1" ]]; then
+  missing=0
+  for file in "${FILES[@]}"; do
+    if [[ ! -f "$DATA/$file" ]]; then
+      echo "missing $DATA/$file"
+      missing=1
+    fi
+  done
+  if [[ "$missing" == "1" ]]; then
+    echo "Download the default TIFFs with: scripts/dashboard.sh --download-data" >&2
+    exit 1
+  fi
 else
-  pixi run hf download "$REPO" --repo-type dataset --local-dir "$DATA"
+  echo "data download skipped; pass --download-data to fetch the default TIFFs"
 fi
 
 # 5. start
@@ -64,4 +88,4 @@ if [[ "${SKIP_START:-0}" == "1" ]]; then
   exit 0
 fi
 step "starting the dashboard (forward the port to open it remotely; Ctrl-C stops)"
-exec pixi run dashboard "$@"
+exec pixi run dashboard "${DASHBOARD_ARGS[@]}"

@@ -46,7 +46,7 @@ transformers = ">=5.0,<6"
 
 [feature.sam3.tasks.dashboard]
 cmd = "python -m raven_dashboard"
-description = "orthophoto map with live SAM 3 road segmentation (pixi run dashboard [raster.tif] --port 8097)"
+description = "K158 orthophoto map with SAM 3 or OpenAI Vision road instances (pixi run dashboard [raster.tif] --port 8097)"
 
 [environments]
 torch = { features = ["torch"], solve-group = "torch" }
