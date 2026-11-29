@@ -93,3 +93,32 @@ def test_counts_per_section_from_both_flights(tmp_path):
     assert len(json.loads((work / "detections_05-0010_current.geojson").read_text())["features"]) == 5
     assert rows[0]["evidence_ref"] == f"{job.id}/detections_05-0010_current.geojson"
     manager.shutdown()
+
+
+@pytest.mark.parametrize("sizing", [{"scale": 1}, {"gsd": GSD}])
+@pytest.mark.parametrize("classes, state", [(["arrow"], "done"), (["Arrow"], "failed")])
+def test_a_misspelt_class_fails_the_job_and_gsd_sizes_the_tiles(tmp_path, sizing, classes, state):
+    ortho(tmp_path / "cur.tif", CURRENT)
+    ortho(tmp_path / "prev.tif", PREVIOUS)
+    with rasterio.open(tmp_path / "road_mask.tif", "w", driver="GTiff", width=WIDTH, height=HEIGHT, count=1,
+                       dtype="uint8", crs="EPSG:25832", transform=from_origin(LEFT, TOP, GSD, GSD)) as dst:
+        dst.write(np.ones((1, HEIGHT, WIDTH), "uint8"))
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"detect": [{"oz": "05.0010", "classes": classes, "weights": "stand-in.pt",
+                                              "roi": str(tmp_path / "road_mask.tif"), "roi_buffer_m": 0, **sizing}]}))
+    rasters = [Raster(tmp_path / n, n, fingerprint(tmp_path / n), {}) for n in ("prev.tif", "cur.tif")]
+    ref = lambda r: {"fingerprint": r.fingerprint, "file_name": r.path.name}
+    manager = JobManager(K158Pipeline(config, detector_factory=lambda spec: WhiteSquares()), Catalog(rasters),
+                         tmp_path / "jobs")
+    job = manager.submit({"flights": {"previous": {"orthophoto": ref(rasters[0])},
+                                      "current": {"orthophoto": ref(rasters[1])}}})
+    end = time.monotonic() + 60
+    while manager.get(job.id).state not in ("done", "failed") and time.monotonic() < end:
+        time.sleep(0.05)
+    status = manager.get(job.id).status()
+    assert status["state"] == state, status["error"]
+    if state == "done":
+        assert manager.result(job.id)["measurements"][0]["qty_cumulative"] == len(CURRENT)
+    else:
+        assert status["error"]["code"] == "unknown_class" and "arrow" in status["error"]["message"]
+    manager.shutdown()

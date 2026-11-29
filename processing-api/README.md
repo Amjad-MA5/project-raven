@@ -4,6 +4,12 @@ The bridge between **Raven** (the billing front end, `frontend/`) and the GPU wo
 machine. The service runs next to the models and the GeoTIFFs; Raven calls it over HTTP, follows the job
 step by step, and receives the measurement file it already knows how to bill.
 
+> **On this branch.** The service is copied from `main`. The Raven web app (`frontend/`) is not here, so
+> the steps below that use it need `main`; its example contract and measurements are in `examples/`.
+> The [asphalt dashboard](../dashboard-asphalt/README.md#invoice-a-measured-area) uses `raven_api/boq.py` and
+> `raven_api/invoice.py` to invoice measured road areas, and the
+> [detection dashboard](../dashboard-detection/README.md#invoice-counted-objects) to invoice counted objects.
+
 ```mermaid
 flowchart LR
   B["Raven in the browser<br/>contract · checks · bill · exports"] -- "job: fingerprints + contract items" --> S["raven_api on the GPU machine<br/>catalog · job queue · pipeline"]
@@ -57,26 +63,11 @@ curl -s http://127.0.0.1:8100/api/v1/rasters
 Finished jobs survive a restart of the service (`--jobs-dir`); a job cut off by a restart is reported as
 failed.
 
-## Into the backend repository
+## Run it with Pixi
 
 The folder needs nothing from the rest of the repository except `roadmarks` for the `k158` pipeline, which
-it imports only when a job runs. With the root `pixi.toml` of the backend branch, add the folder to the
-path and two tasks:
-
-```toml
-[activation.env]
-PYTHONPATH = "…existing entries…:$PIXI_PROJECT_ROOT/processing-api"
-
-[feature.detect.tasks.raven-api]
-cmd = "python -m raven_api"
-description = "processing API for Raven (pixi run -e detect raven-api --pipeline k158 --config processing-api/config.json)"
-
-[tasks.test-api]
-cmd = "python -m pytest processing-api/tests -q -p no:cacheprovider"
-description = "processing API tests (synthetic files; the k158 test needs the detect environment)"
-```
-
-Then, on the GPU machine:
+it imports only when a job runs. The root `pixi.toml` puts it on the import path and has the tasks
+`raven-api` and `test-api`. On the GPU machine:
 
 ```bash
 pixi run -e detect raven-api --pipeline demo                                           # wiring first
@@ -110,14 +101,15 @@ Without a connection Raven keeps simulating the steps over its example data, as 
 | measure | one row per road section along the axis (`section_length_m`); previous flight's count as `qty_previous` |
 | match | reports how many rows meet a contract item (Raven checks the rest) |
 
-Configuration ([config.example.json](config.example.json)):
+Configuration ([config.example.json](config.example.json), which runs as it is on the downloaded dataset, without an
+axis):
 
 - `axis`: the road axis as a GeoJSON LineString in the orthophoto's CRS, drawn from station 0+000. The
   design files hold no alignment, so it has to be drawn once or taken from the planner. Without it, each
   item becomes one row for the whole site.
 - `detect`: one entry per contract item to count. `oz` is the item number in the contract, `classes` the
-  model classes that count for it, `weights` the YOLO weights, `roi` the road map per flight (as for
-  `roadmarks detect`), and `scale`, `tile`, `overlap`, `conf` as in training. Objects farther than
+  model's own class names that count for it (an unknown name fails the job), `weights` the YOLO weights, `roi` the road
+  map per flight (as for `roadmarks detect`), `gsd` (metres per model pixel; or `scale`), and `tile`, `overlap`, `conf`. Objects farther than
   `max_offset_m` from the axis are not counted. `method` is the text that appears in the bill.
 
 The evidence for each row (`detections_<oz>_<flight>.geojson`, `.json`, `.csv`) is written into the job's
@@ -182,3 +174,6 @@ section; it is skipped where `roadmarks` is not importable.
 | `raven_api/fingerprint.py` | the file identity shared with Raven |
 | `raven_api/contract.py` | stages, request parsing, measurement rows and file |
 | `raven_api/pipelines/` | `demo`, `k158`, and `axis.py` for stationing |
+| `raven_api/boq.py` | reads the contract bill (GAEB DA XML) |
+| `raven_api/invoice.py` | prices a measurement file: totals, GAEB X89 and a printable draft invoice |
+| `examples/` | example contract and measurements (invented names, prices and quantities) |

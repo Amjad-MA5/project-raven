@@ -20,6 +20,7 @@ class Box:
     score: float = 1.0
     polygon: list = field(default_factory=list)   # optional outline [[x, y], …] (e.g. a rotated label)
     id: str = ""
+    condition: str | None = None
 
     @property
     def area(self) -> float:

@@ -1,0 +1,131 @@
+# Project Raven: the one Python environment for everything in this repository
+# (viz/ ingestion tool, laz-loader/, dataset download, tests, headless-browser checks).
+#   pixi install               create / update the environment (.pixi/, git-ignored; pixi.lock pins every package)
+#   pixi run test              all tests (synthetic files only)
+#   pixi run ll plan ...       python -m laz_loader ...   (works from any directory)
+#   pixi run -e torch ...      PyTorch environment (only needed for laz_loader.torch)
+#   pixi run -e sam3 ...       PyTorch + Transformers for segment-lidar's SAM 3 navigation
+#   pixi run roadgraph build   offline road graph of a whole orthophoto (SAM 3, sam3 environment)
+#   pixi run dashboard         orthophoto map with live SAM 3 road segmentation (dashboard-asphalt/, uses the sam3 environment)
+#   pixi run dashboard-detection   orthophoto map with object detection (dashboard-detection/, detect environment)
+#   pixi run viz add ...       python -m viz.ingest ...
+#   pixi run hf download ...   the Hugging Face command line
+#   pixi run browsers          fetch Playwright's Chromium once (cached in ~/.cache/ms-playwright)
+[workspace]
+name = "project-raven"
+channels = ["conda-forge"]
+platforms = [{ name = "linux-64-cuda", subdir = "linux-64", cuda = "12.0" }]   # model environments need a CUDA 12 driver
+version = "0.1.0"
+
+# viz/, laz-loader/, tif-loader/ and dashboard-asphalt/ are packages inside the repository: put them on the import path, so the tasks work from any directory
+[activation.env]
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/laz-loader:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/dashboard-asphalt:$PIXI_PROJECT_ROOT/dashboard-detection:$PIXI_PROJECT_ROOT/processing-api:$PIXI_PROJECT_ROOT/sam-improve-obj-detection"
+
+[dependencies]
+python = "3.13.*"
+numpy = ">=2.0"
+laspy = ">=2.5"             # reads and writes .laz
+lazrs-python = ">=0.8"      # the LAZ codec laspy uses
+pyproj = ">=3.6"            # CRS records of the .laz files
+rasterio = ">=1.4"          # orthophotos (.tif)
+huggingface_hub = ">=1.0"   # `hf` command line for the dataset
+pytest = ">=8"
+playwright-python = ">=1.50"  # headless Chromium checks (the Python bindings)
+pillow = ">=11"
+pdal = ">=2.10.2,<3"            # PDAL: filters, COPC, independent oracle in the tests
+python-pdal = ">=3.5"           # PDAL from Python (batches go through pipelines in memory)
+scikit-image = ">=0.26.0,<0.27"
+pyogrio = ">=0.10"
+
+# PyTorch for the data example and SAM 3 live outside the base environment (CUDA 12.x build for the T4).
+[feature.torch.dependencies]
+pytorch-gpu = ">=2.8"
+
+[feature.sam3.dependencies]
+torchvision = ">=0.21,<1"
+flash-attn = ">=2.8.3,<3"       # used on Ampere and newer GPUs (L4); older ones (T4) fall back to PyTorch's SDPA
+shapely = ">=2.0"
+scipy = ">=1.14"
+osmnx = ">=2,<3"
+
+[feature.sam3.pypi-dependencies]
+transformers = ">=5.0,<6"
+pyyaml = ">=6"
+
+[feature.sam3.tasks.dashboard]
+cmd = "python -m raven_dashboard"
+description = "K158 orthophoto map with OSM-guided SAM 3 or OpenAI Vision road segmentation (pixi run dashboard [raster.tif] --port 8097)"
+
+[feature.detect.tasks.raven-api]
+cmd = "python -m raven_api"
+description = "processing API for Raven (pixi run -e detect raven-api --pipeline k158 --config processing-api/config.json)"
+
+[feature.sam3.tasks.roadgraph]
+cmd = "python -m raven_dashboard.roadgraph"
+description = "build one road graph for an orthophoto (pixi run roadgraph build <ortho.tif> --out data/roadgraph/<name>)"
+
+[feature.sam3.tasks.sam-improve]
+cmd = "python -m sam_improve"
+cwd = "."
+description = "SAM 3 broken-white-line detection experiments"
+
+# Object detection (dashboard-detection/): YOLO methods and the roadmarks package.
+[feature.detect.dependencies]
+torchvision = ">=0.21,<1"
+ultralytics = ">=8.3"
+scipy = ">=1.14"
+
+[feature.detect.tasks.dashboard-detection]
+cmd = "python -m dashboard_detection"
+description = "K158 orthophoto map with object detection (pixi run dashboard-detection [raster.tif] --port 8097)"
+
+[feature.detect.tasks.roadmarks]
+cmd = "python -m roadmarks"
+description = "road-marking detector command line (pixi run roadmarks detect --help)"
+
+[feature.detect.tasks.test-detection]
+cmd = "python -m pytest dashboard-detection/tests -q -p no:cacheprovider"
+cwd = "."
+description = "detection dashboard and detector (synthetic data, stand-in models)"
+
+[environments]
+torch = { features = ["torch"], solve-group = "torch" }
+sam3 = { features = ["torch", "sam3"] }
+detect = { features = ["torch", "detect"] }
+
+[tasks.test-viz]
+cmd = "python -m pytest tests -q -p no:cacheprovider"
+cwd = "."
+description = "viz/ tests (synthetic .laz; needs network once for the converter)"
+
+[tasks.test-ll]
+cmd = "python -m pytest laz-loader/tests -q -p no:cacheprovider"
+description = "laz-loader tests (synthetic .laz, no network)"
+
+[tasks.test-dash]
+cmd = "python -m pytest dashboard-asphalt/tests -q -p no:cacheprovider"
+description = "dashboard tests (synthetic GeoTIFF, stand-in segmenter)"
+
+[tasks.test-api]
+cmd = "python -m pytest processing-api/tests -q -p no:cacheprovider"
+description = "processing API and invoice tests (synthetic files)"
+
+[tasks.test]
+depends-on = ["test-viz", "test-ll", "test-dash", "test-api"]
+description = "all tests"
+
+[tasks.ll]
+cmd = "python -m laz_loader"
+description = "laz-loader command line (pixi run ll plan <src.laz>)"
+
+[tasks.tif]
+cmd = "python -m tif_loader"
+description = "tif-loader command line (pixi run tif info <src.tif>)"
+
+[tasks.viz]
+cmd = "python -m viz.ingest"
+description = "viz ingestion tool (pixi run viz list)"
+
+[tasks.browsers]
+cmd = "playwright install chromium"
+description = "download Chromium for Playwright (once; system libraries are not installed by this)"

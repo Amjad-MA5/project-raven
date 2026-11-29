@@ -34,6 +34,11 @@ def _date(name: str, tag: str) -> str:
     return f"{m[1]}-{m[2]}-{m[3]}" if m else ""
 
 
+def date_from_name(name: str) -> str:
+    """The survey date a file name states, as YYYY-MM-DD, or ""."""
+    return _date(name, "")
+
+
 def describe(path: Path) -> dict:
     """Header facts in the API's raster shape; only ``kind: null`` when rasterio is not installed."""
     with path.open("rb") as f:

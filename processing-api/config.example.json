@@ -1,22 +1,21 @@
 {
-  "axis": "data/k158/axis.geojson",
   "section_length_m": 200,
   "detect": [
     {
       "oz": "05.0010",
-      "classes": ["arrow"],
-      "weights": "data/detection/weights/arrows-v2.pt",
+      "classes": ["Arrows"],
+      "weights": "data/bunte-geotiff/best.pt",
       "roi": {
-        "previous": "data/roadgraph/k158-260115/road_mask.tif",
-        "current": "data/roadgraph/k158-261105/road_mask.tif"
+        "previous": "data/bunte-geotiff/roadgraph/k158_261105/road_mask.tif",
+        "current": "data/bunte-geotiff/roadgraph/k158_261105/road_mask.tif"
       },
       "roi_buffer_m": 1.5,
-      "scale": 2,
+      "gsd": 0.05,
       "tile": 640,
       "overlap": 128,
-      "conf": 0.25,
+      "conf": 0.6,
       "max_offset_m": 30,
-      "method": "Objekterkennung Orthofoto, YOLO11n arrows-v2, 5 cm"
+      "method": "Objekterkennung Orthofoto, YOLO11n arrows (v2_n_bal), 5 cm"
     }
   ]
 }

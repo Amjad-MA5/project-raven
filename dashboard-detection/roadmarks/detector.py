@@ -69,6 +69,7 @@ def scan(tiler: OrthoTiler, detector: Detector, tiles: Iterable[Tile] | None = N
     """
     tiles = list(tiler.tiles() if tiles is None else tiles)
     found: list[Box] = []
+    conditions = getattr(detector, "class_conditions", None)
     for start in range(0, len(tiles), batch):
         chunk = tiles[start:start + batch]
         images = [tiler.read(t)[0] for t in chunk]
@@ -77,7 +78,8 @@ def scan(tiler: OrthoTiler, detector: Detector, tiles: Iterable[Tile] | None = N
                 if _cut_by_edge(t, (x0, y0, x1, y1), tiler.src.width, tiler.src.height, edge_px):
                     continue
                 (a, c), (b, d) = t.to_native([x0, x1], [y0, y1])
-                box = Box(float(a), float(b), float(c), float(d), detector.classes[int(k)], float(score))
+                box = Box(float(a), float(b), float(c), float(d), detector.classes[int(k)], float(score),
+                          condition=conditions[int(k)] if conditions is not None else None)
                 cx, cy = tiler.transform @ box.centre
                 if tiler.roi.contains(cx, cy):
                     found.append(box)

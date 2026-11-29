@@ -12,8 +12,7 @@ from pathlib import Path
 
 from ..contract import SERVICE_STAGES, Row, measurement_set
 
-REPO = Path(__file__).resolve().parents[3]
-EXAMPLE = REPO / "frontend" / "public" / "example" / "K158_Aufmass_Beispiel.json"
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "K158_Aufmass_Beispiel.json"
 
 
 class DemoPipeline:

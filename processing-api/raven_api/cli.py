@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-host", action="append", default=[],
                     help="extra Host name to answer, e.g. a tunnel's; needs a token")
     ap.add_argument("--demo-seconds", type=float, default=12.0, help="length of a demo job")
-    ap.add_argument("--demo-result", help="measurement file the demo pipeline returns (default: Raven's K158 example)")
+    ap.add_argument("--demo-result", help="measurement file the demo pipeline returns (default: examples/K158_Aufmass_Beispiel.json)")
     args = ap.parse_args(argv)
 
     token = os.environ.get("RAVEN_API_TOKEN", "")

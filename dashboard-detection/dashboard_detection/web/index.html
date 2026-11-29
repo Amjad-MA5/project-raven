@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detection dashboard</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #12161b; color: #e8eef3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 300px 1fr; overflow: hidden; }
+  aside { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: #1a2129; border-right: 1px solid #2c3742; }
+  section { padding: 10px 14px; border-bottom: 1px solid #2c3742; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8da2b3; margin: 0 0 8px; }
+  .muted { color: #8da2b3; font-size: 12px; overflow-wrap: anywhere; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: none; border: 2px solid #ff4fd8; margin-right: 8px; }
+  .swatch.earlier { border-color: #ffd23d; }
+  #detections { margin-top: 10px; display: grid; gap: 8px; }
+  #detections b { font-weight: 600; color: #e8eef3; }
+  .swatch.design { background: #ff9d00; }
+  .value { color: #8da2b3; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #e8b93c; }
+  .dot.ready { background: #45cf7a; } .dot.error { background: #ef5b5b; }
+  button, select { font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 5px 8px; }
+  button { cursor: pointer; } button:hover { background: #31404e; }
+  input[type=range] { padding: 0; border: 0; background: none; width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row[hidden] { display: none; }
+  #survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
+  #survey-panel p { line-height: 1.45; }
+  #survey-panel label { font-size: 12px; }
+  .survey-dates { display: flex; justify-content: space-between; gap: 8px; }
+  .survey-dates span { min-width: 0; overflow-wrap: anywhere; }
+  #survey-split { accent-color: #ffcf71; }
+  #coverage-key i { display: inline-block; width: 16px; height: 12px; vertical-align: middle;
+    background: repeating-linear-gradient(-45deg, #2b2b2b 0 5px, #454545 5px 8px); border: 1px solid #77828a; }
+  .change-scale { height: 7px; margin: 8px 0 3px; background: linear-gradient(90deg, #292929, #ffa52e); }
+  #swipe-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 15px; transform: translateX(-50%);
+    cursor: ew-resize; touch-action: none; background: linear-gradient(90deg, transparent 6px, #18212a 6px 7px,
+    #fff 7px 9px, #18212a 9px 10px, transparent 10px); }
+  #swipe-divider span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    border: 1px solid white; border-radius: 16px; padding: 1px 6px; background: #222c34; color: white; }
+  #invoice-panel[hidden], #invoice-form[hidden] { display: none; }
+  #invoice-panel button.wide { width: 100%; margin: 6px 0 3px; }
+  button:disabled { opacity: .5; cursor: default; }
+  #invoice-panel label { display: block; font-size: 12px; margin-top: 7px; }
+  #invoice-panel select, #invoice-panel input:not([type=checkbox]) { display: block; width: 100%; margin: 2px 0 0;
+    font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 4px 6px; }
+  #invoice-panel label.row { display: flex; align-items: flex-start; gap: 6px; }
+  #invoice-objects { max-height: 190px; overflow-y: auto; border: 1px solid #2c3742; border-radius: 5px; margin-top: 4px; }
+  #invoice-objects div { display: flex; gap: 6px; align-items: center; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+  #invoice-objects div.focused { background: #31404e; }
+  #invoice-objects button { flex: 1; text-align: left; font-size: 12px; background: none; border: 0; padding: 2px; }
+  #invoice-result { white-space: pre-line; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  #invoice-result a { color: #63dbf7; }
+  main { position: relative; min-width: 0; min-height: 0; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+  #map.dragging { cursor: grabbing; }
+  .overlay { position: absolute; background: #1a2129e6; border: 1px solid #2c3742; border-radius: 7px; padding: 7px 10px; }
+  #banner { top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; }
+  #coords { left: 10px; bottom: 10px; font-variant-numeric: tabular-nums; font-size: 12px; }
+  #tip { pointer-events: none; white-space: pre; font-size: 12px; font-variant-numeric: tabular-nums; z-index: 2; }
+  #mini { position: absolute; right: 10px; bottom: 10px; border: 1px solid #455768; border-radius: 7px; background: #12161b; cursor: pointer; touch-action: none; }
+  #zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 5px; }
+  #zoom button { min-width: 38px; }
+  @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: 55vh 45vh; } main { order: -1; } #mini { display: none; } aside { overflow: auto; } }
+</style>
+</head>
+<body>
+<aside>
+  <section>
+    <h1>Detection dashboard</h1>
+    <div class="muted" id="name">loading…</div>
+    <div class="muted" id="model" style="margin-top:6px"><span class="dot"></span>connecting</div>
+  </section>
+  <section id="survey-panel" hidden>
+    <h2>Survey comparison</h2>
+    <label for="survey-mode">View</label>
+    <select id="survey-mode">
+      <option value="swipe">Swipe</option><option value="latest">Latest</option>
+      <option value="earlier">Earlier</option><option value="difference">Difference</option>
+    </select>
+    <div id="swipe-controls">
+      <div class="survey-dates muted"><span id="earlier-date"></span><span id="latest-date"></span></div>
+      <input type="range" id="survey-split" min="0" max="100" value="50" aria-label="Swipe position">
+    </div>
+    <div id="change-key" hidden>
+      <div class="change-scale" aria-hidden="true"></div>
+      <div class="survey-dates muted"><span>Similar</span><span>Greater color change</span></div>
+      <p class="muted">Use Swipe to check bright areas for construction, shadows, or seasonal changes.</p>
+    </div>
+    <div id="coverage-key" class="muted"><i aria-hidden="true"></i> <span></span></div>
+  </section>
+  <section>
+    <h2><span class="swatch"></span>Object detection</h2>
+    <label for="detector">Method</label>
+    <select id="detector" style="display:block;width:100%;margin:4px 0 9px"></select>
+    <div class="muted" id="provider-note">Select a registered detection method.</div>
+    <label class="row" style="margin-top:9px"><input type="checkbox" id="show" checked> show boxes (H)</label>
+    <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.60</span></div>
+    <input type="range" id="score" min="0.25" max="0.95" step="0.01" value="0.6" aria-label="Minimum score">
+    <div id="detections" class="muted" aria-live="polite"></div>
+  </section>
+  <section id="invoice-panel" hidden>
+    <h2>Invoice</h2>
+    <div class="muted" id="invoice-contract"></div>
+    <button type="button" class="wide" id="count-objects" disabled>Count objects for invoice</button>
+    <div class="muted" id="count-status" aria-live="polite"></div>
+    <div id="invoice-form" hidden>
+      <div id="invoice-items"></div>
+      <label for="invoice-basis">Billed quantity</label>
+      <select id="invoice-basis"></select>
+      <label>Check the objects: click one to see it, untick wrong ones</label>
+      <div id="invoice-objects" class="muted"></div>
+      <label for="invoice-number">Invoice number</label>
+      <input id="invoice-number" maxlength="20" value="1">
+      <label for="invoice-date">Invoice date</label>
+      <input id="invoice-date" type="date">
+      <label class="row muted"><input type="checkbox" id="invoice-confirm"> I checked the counted objects on the map</label>
+      <button type="button" class="wide" id="create-invoice" disabled>Create draft invoice</button>
+      <div id="invoice-result" class="muted" aria-live="polite"></div>
+    </div>
+  </section>
+  <section id="designPanel" hidden>
+    <h2><span class="swatch design" style="background:#ff9d00;border-color:#ff9d00"></span>Design (planned)</h2>
+    <label class="row"><input type="checkbox" id="showDesign" checked> show design lines (O)</label>
+    <div class="muted" id="designName" style="margin-top:6px"></div>
+  </section>
+  <section class="muted">Boxes are objects the selected model found inside the road map. They are unchecked proposals.</section>
+</aside>
+<main>
+  <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
+  <div id="swipe-divider" aria-hidden="true" hidden><span>↔</span></div>
+  <div class="overlay" id="banner" hidden></div>
+  <div id="zoom"><button id="in" title="Zoom in (+)">+</button><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Whole raster (0)">⤢</button></div>
+  <div class="overlay" id="coords">–</div>
+  <div class="overlay" id="tip" role="tooltip" hidden></div>
+  <canvas id="mini" aria-label="Overview map: click to move"></canvas>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
+let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
+let miniImage = null, designLines = [];
+let surveyMode = 'latest', split = 0.5;
+let activeDetector = '';
+
+// ---------------------------------------------------------------- settings kept in this browser
+function load(key, fallback) { try { return JSON.parse(localStorage.getItem('dashboard-detection.' + key)) ?? fallback; } catch { return fallback; } }
+function save(key, value) { try { localStorage.setItem('dashboard-detection.' + key, JSON.stringify(value)); } catch { /* private window */ } }
+
+// ---------------------------------------------------------------- coordinates
+const size = () => ({ w: map.clientWidth, h: map.clientHeight });
+const toScreen = (x, y) => { const s = size(); return [(x - view.x) / view.scale + s.w / 2, (y - view.y) / view.scale + s.h / 2]; };
+const toRaster = (sx, sy) => { const s = size(); return [view.x + (sx - s.w / 2) * view.scale, view.y + (sy - s.h / 2) * view.scale]; };
+const toWorld = (x, y) => { const [a, b, c, d, e, f] = info.transform; return [a * x + b * y + c, d * x + e * y + f]; };
+const fromWorld = (E, N) => { const [a, b, c, d, e, f] = info.transform, det = a * e - b * d;
+  return [(e * (E - c) - b * (N - f)) / det, (a * (N - f) - d * (E - c)) / det]; };
+const visible = () => { const s = size(); return [...toRaster(0, 0), ...toRaster(s.w, s.h)]; };
+const visibleRasterBounds = () => { const [x0, y0, x1, y1] = visible();
+  return [Math.max(0, x0), Math.max(0, y0), Math.min(info.width, x1), Math.min(info.height, y1)]; };
+const fitScale = () => Math.max(info.width / size().w, info.height / size().h);
+function clampView() {
+  view.scale = Math.min(Math.max(view.scale, 0.1), fitScale() * 1.5);
+  view.x = Math.min(Math.max(view.x, 0), info.width);
+  view.y = Math.min(Math.max(view.y, 0), info.height);
+}
+
+// ---------------------------------------------------------------- tiles
+const tiles = new Map();                 // "layer/z/x/y" -> {img, ok, failed}
+let loading = 0, wanted = [];
+function pumpTiles() {
+  while (loading < 6 && wanted.length) {
+    const key = wanted.shift();
+    if (tiles.has(key)) continue;
+    const tile = { img: new Image(), ok: false };
+    tiles.set(key, tile); loading++;
+    tile.img.onload = () => { tile.ok = true; loading--; draw(); pumpTiles(); };
+    tile.img.onerror = () => { loading--; setTimeout(() => { tiles.delete(key); draw(); }, 3000); pumpTiles(); };
+    tile.img.src = `/${key}.jpg`;
+    if (tiles.size > 700) for (const [old, t] of tiles) { if (t.ok) { tiles.delete(old); break; } }
+  }
+}
+function drawTiles(layerPath, left, right, need) {
+  const dpr = window.devicePixelRatio || 1;
+  const z = Math.min(info.max_level, Math.max(0, Math.floor(Math.log2(view.scale / Math.min(dpr, 1.5)))));
+  const span = info.tile * 2 ** z, [x0, y0, x1, y1] = visible();
+  if (left >= right) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, right - left, size().h); ctx.clip();
+  for (let ty = Math.max(0, Math.floor(y0 / span)); ty * span < Math.min(y1, info.height); ty++)
+    for (let tx = Math.max(0, Math.floor(x0 / span)); tx * span < Math.min(x1, info.width); tx++) {
+      const [sx, sy] = toScreen(tx * span, ty * span), side = span / view.scale;
+      const key = `${layerPath}/${z}/${tx}/${ty}`, tile = tiles.get(key);
+      if (tile?.ok) { tiles.delete(key); tiles.set(key, tile); ctx.drawImage(tile.img, sx, sy, side + .5, side + .5); continue; }
+      if (!tile) need.push({ key, d: (sx + side / 2 - size().w / 2) ** 2 + (sy + side / 2 - size().h / 2) ** 2 });
+      for (let up = 1; z + up <= info.max_level; up++) {           // meanwhile show the matching part of a coarser tile
+        const f = 2 ** up, parent = tiles.get(`${layerPath}/${z + up}/${Math.floor(tx / f)}/${Math.floor(ty / f)}`);
+        if (parent?.ok) { const p = info.tile / f;
+          ctx.drawImage(parent.img, (tx % f) * p, (ty % f) * p, p, p, sx, sy, side + .5, side + .5); break; }
+      }
+    }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- detections
+const results = {};                      // survey (latest / earlier) -> last /api/detections answer
+const boxColour = { latest: '#ff4fd8', earlier: '#ffd23d' };
+const minScore = () => +$('#score').value;
+function drawBoxes(date, left, right, dashed = false) {
+  const r = results[date];
+  if (!r || !$('#show').checked || left >= right) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, right - left, size().h); ctx.clip();
+  ctx.setLineDash(dashed ? [5, 3] : []);
+  for (const b of r.boxes) {
+    if (b.score < minScore()) continue;
+    const [ax, ay] = toScreen(b.x0, b.y0), [bx, by] = toScreen(b.x1, b.y1);
+    const w = Math.max(bx - ax, 5), h = Math.max(by - ay, 5), x = (ax + bx - w) / 2, y = (ay + by - h) / 2;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000000a0'; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 2; ctx.strokeStyle = boxColour[date]; ctx.strokeRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+function shownSurveys(sx) {              // which surveys' boxes are drawn at screen column sx
+  if (!info.comparison) return ['latest'];
+  if (surveyMode === 'swipe') return [sx < size().w * split ? 'earlier' : 'latest'];
+  if (surveyMode === 'difference') return ['latest', 'earlier'];
+  return [surveyMode];
+}
+function boxAt(sx, sy) {
+  if (!$('#show').checked) return null;
+  const [x, y] = toRaster(sx, sy), pad = 3 * view.scale;
+  for (const date of shownSurveys(sx))
+    for (const b of results[date]?.boxes || [])
+      if (b.score >= minScore() && x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad) return { ...b, date };
+  return null;
+}
+function tooltip(sx, sy) {
+  const tip = $('#tip'), box = drag ? null : boxAt(sx, sy);
+  tip.hidden = !box;
+  if (!box) return;
+  tip.textContent = `${box.cls}${box.condition ? `\nPaint: ${box.condition}` : ""}\nscore ${box.score.toFixed(2)}\n${surveyLabel(results[box.date].label)}`;
+  tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
+  tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
+}
+
+// ---------------------------------------------------------------- design lines
+async function loadDesign() {
+  const response = await fetch('/api/design');
+  if (!response.ok) throw new Error(`design lines: ${response.statusText}`);
+  designLines = (await response.json()).lines.map(line => {
+    const xs = line.points.map(p => p[0]), ys = line.points.map(p => p[1]);
+    return { ...line, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+  });
+  draw();
+}
+function drawDesign() {
+  if (!designLines.length || !$('#showDesign').checked) return;
+  const [x0, y0, x1, y1] = visible();
+  const far = view.scale * info.resolution[0] > 0.4;      // more than 40 cm per screen pixel: thin lines
+  ctx.lineJoin = 'round';
+  for (const [kind, width] of [['breakline', far ? 0.6 : 1.2], ['boundary', far ? 1 : 2.5]]) {
+    ctx.beginPath();
+    for (const line of designLines) {
+      const [a, b, c, d] = line.box;
+      if (line.kind !== kind || a > x1 || c < x0 || b > y1 || d < y0) continue;
+      line.points.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    }
+    if (!far) { ctx.lineWidth = width + 2; ctx.strokeStyle = '#000000a0'; ctx.stroke(); }   // dark rim for contrast
+    ctx.lineWidth = width; ctx.strokeStyle = '#ff9d00'; ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- drawing
+let framePending = false;
+function draw() { if (!framePending) { framePending = true; requestAnimationFrame(frame); } }
+function frame() {
+  framePending = false;
+  const dpr = window.devicePixelRatio || 1, s = size();
+  if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
+  ctx.imageSmoothingEnabled = view.scale > 0.5;
+  const need = [];
+  if (info.comparison) {
+    const divider = surveyMode === 'swipe' ? s.w * split : 0;
+    if (surveyMode === 'swipe') drawTiles('compare/earlier', 0, divider, need);
+    if (surveyMode === 'latest' || surveyMode === 'swipe') {
+      drawTiles('tiles', divider, s.w, need);
+      ctx.save(); ctx.beginPath(); ctx.rect(divider, 0, s.w - divider, s.h); ctx.clip();
+      drawDesign(); ctx.restore();
+    } else {
+      drawTiles('compare/' + surveyMode, 0, s.w, need);
+    }
+    if (surveyMode === 'swipe') { drawBoxes('earlier', 0, divider); drawBoxes('latest', divider, s.w); }
+    else if (surveyMode === 'difference') { drawBoxes('earlier', 0, s.w, true); drawBoxes('latest', 0, s.w); }
+    else drawBoxes(surveyMode, 0, s.w);
+  } else {
+    drawTiles('tiles', 0, s.w, need); drawDesign(); drawBoxes('latest', 0, s.w);
+  }
+  drawCounted();
+  wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
+  pumpTiles(); drawMini();
+}
+function drawMini() {
+  if (!miniImage) return;
+  const k = mini.width / info.width, [x0, y0, x1, y1] = visible();
+  mctx.drawImage(miniImage, 0, 0);
+  const w = Math.max(5, (x1 - x0) * k), h = Math.max(5, (y1 - y0) * k);
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.strokeRect(view.x * k - w / 2, view.y * k - h / 2, w, h);
+}
+
+// ---------------------------------------------------------------- asking the server
+let timer = null, inFlight = false, again = false, generation = 0, lastAsk = 0;
+function ask(delay = 0) {
+  clearTimeout(timer);
+  timer = setTimeout(detect, delay);
+}
+async function detect() {
+  if (inFlight) { again = true; return; }
+  inFlight = true; lastAsk = performance.now();
+  const asked = generation;
+  const query = { view: visible().map(v => v.toFixed(0)).join(), score: minScore().toFixed(2), model: activeDetector };
+  let next = null;
+  try {
+    for (const date of Object.keys(info.surveys)) {
+      const response = await fetch(`/api/detections?${new URLSearchParams({ ...query, date })}`);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || response.statusText);
+      if (asked !== generation) break;              // the method changed meanwhile
+      results[date] = body;
+      if (['loading', 'scanning'].includes(body.state)) next = 1000;   // keep the counts moving
+    }
+    if (asked === generation) { status(); invoiceControls(); draw(); }
+  } catch (error) {
+    banner(`Server not reachable: ${error.message}`); next = 2000;
+  }
+  inFlight = false;
+  if (again) { again = false; ask(0); } else if (next !== null) ask(next);
+}
+function banner(text) { $('#banner').hidden = !text; $('#banner').textContent = text; }
+function status() {
+  const answers = Object.keys(info.surveys).map(date => results[date]).filter(Boolean);
+  if (!answers.length) return;
+  const m = answers[0].model, dot = document.createElement('span'); dot.className = 'dot ' + m.state;
+  $('#model').replaceChildren(dot, document.createTextNode(m.message));
+  $('#detections').replaceChildren(...Object.keys(info.surveys).map(date => surveyStatus(date, results[date])));
+  if (m.state === 'error') return banner(`${m.message}: choose another method or check its setup`);
+  if (m.state !== 'ready') return banner(`Loading ${$('#detector').selectedOptions[0]?.textContent || 'detection model'}…`);
+  const failed = answers.find(a => a.state === 'error');
+  if (failed) return banner(failed.message);
+  const done = answers.reduce((n, a) => n + a.tiles_done, 0), total = answers.reduce((n, a) => n + a.tiles_total, 0);
+  banner(answers.some(a => a.state !== 'done') ? `Detecting: ${done.toLocaleString()} of ${total.toLocaleString()} road areas`
+    : `Detection complete: ${total.toLocaleString()} road areas`);
+}
+function surveyStatus(date, r) {         // one survey's counts and progress in the side panel
+  const row = document.createElement('div');
+  if (!r) return row;
+  const head = document.createElement('b'), swatch = document.createElement('span');
+  swatch.className = `swatch ${date}`;
+  head.append(swatch, surveyLabel(r.label));
+  // a method with few classes lists them all, zeros included; one with many lists only what was found
+  const classes = r.classes.length && r.classes.length <= 6 ? r.classes : Object.keys(r.counts).sort();
+  const counts = classes.map(c => `${r.counts[c] || 0} ${c} (${r.counts_in_view[c] || 0} in view${r.view_done ? '' : ', still scanning here'})`);
+  const progress = ['error', 'loading'].includes(r.state) ? r.message
+    : `${r.tiles_done.toLocaleString()} of ${r.tiles_total.toLocaleString()} areas scanned${r.state === 'done' ? '' : '…'}`;
+  row.append(head, document.createElement('br'), counts.join(' · ') || 'nothing found yet', document.createElement('br'), progress);
+  return row;
+}
+let hashTimer = null;
+function showCoords(x, y) {
+  const [E, N] = toWorld(x, y);
+  $('#coords').textContent = `E ${E.toFixed(2)}  N ${N.toFixed(2)}  ·  view ${(size().w * view.scale * info.resolution[0]).toFixed(0)} m wide`;
+}
+function moved() {
+  $('#tip').hidden = true;
+  clampView(); showCoords(view.x, view.y); draw();
+  // While moving, ask at most every 600 ms; once the view rests, ask soon after.
+  ask(performance.now() - lastAsk > 600 ? 0 : 200);
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(() => {
+    const [E, N] = toWorld(view.x, view.y), width = size().w * view.scale * info.resolution[0];
+    history.replaceState(null, '', `#E=${E.toFixed(1)}&N=${N.toFixed(1)}&width=${width.toFixed(0)}`);
+  }, 300);
+}
+
+// ---------------------------------------------------------------- input
+function zoomBy(factor, sx = size().w / 2, sy = size().h / 2) {
+  const [x, y] = toRaster(sx, sy);
+  view.scale *= factor; clampView();
+  const [nx, ny] = toRaster(sx, sy); view.x += x - nx; view.y += y - ny; moved();
+}
+function fit() { view = { x: info.width / 2, y: info.height / 2, scale: fitScale() }; moved(); }
+let drag = null;
+const local = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+map.addEventListener('pointerdown', e => {
+  map.focus(); drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging');
+});
+map.addEventListener('pointermove', e => {
+  const [sx, sy] = local(e);
+  if (drag) { view.x -= (sx - drag.at[0]) * view.scale; view.y -= (sy - drag.at[1]) * view.scale; drag.at = [sx, sy]; moved(); }
+  showCoords(...toRaster(sx, sy));
+  tooltip(sx, sy);
+});
+map.addEventListener('pointerleave', () => { $('#tip').hidden = true; });
+for (const type of ['pointerup', 'pointercancel']) map.addEventListener(type, () => { drag = null; map.classList.remove('dragging'); });
+map.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomBy(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0025), ...local(e));
+}, { passive: false });
+map.addEventListener('dblclick', e => zoomBy(0.5, ...local(e)));
+window.addEventListener('keydown', e => {
+  if (!info || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const step = (e.shiftKey ? 0.6 : 0.2) * Math.min(size().w, size().h) * view.scale;
+  const pan = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] }[key];
+  if (pan) { view.x += pan[0] * step; view.y += pan[1] * step; moved(); }
+  else if (key === '+' || key === '=') zoomBy(1 / 1.4);
+  else if (key === '-') zoomBy(1.4);
+  else if (key === '0') fit();
+  else if (key === 'h') { $('#show').checked = !$('#show').checked; draw(); }
+  else if (key === 'o' && info.design) { $('#showDesign').checked = !$('#showDesign').checked; $('#showDesign').onchange(); }
+  else return;
+  e.preventDefault();
+});
+function miniMove(e) { const r = mini.getBoundingClientRect(); view.x = (e.clientX - r.left) / r.width * info.width; view.y = (e.clientY - r.top) / r.height * info.height; moved(); }
+mini.addEventListener('pointerdown', e => {
+  mini.setPointerCapture(e.pointerId); if (view.scale > fitScale() / 3) view.scale = 150 / info.resolution[0] / size().w; miniMove(e);
+});
+mini.addEventListener('pointermove', e => { if (e.buttons) miniMove(e); });
+$('#in').onclick = () => zoomBy(1 / 1.6);
+$('#out').onclick = () => zoomBy(1.6);
+$('#fit').onclick = fit;
+$('#score').oninput = () => { $('#scoreValue').textContent = minScore().toFixed(2); save('score', $('#score').value);
+  dropCount('The minimum score changed: count again.'); draw(); ask(); };
+$('#show').onchange = () => { $('#tip').hidden = true; draw(); };
+$('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
+$('#detector').onchange = () => {
+  activeDetector = $('#detector').value; save('detector', activeDetector);
+  generation++; for (const date of Object.keys(results)) delete results[date];
+  $('#detections').replaceChildren(); $('#tip').hidden = true;
+  dropCount('The method changed: count again.');
+  providerNote(); invoiceControls(); draw(); ask();
+};
+function providerNote() {
+  const provider = info.detectors.find(item => item.id === activeDetector);
+  $('#provider-note').textContent = [provider.description,
+    `Fixed scale: ${+(100 * provider.gsd_m).toFixed(1)} cm/px, independent of map zoom.`,
+    provider.image_handling === 'remote' ? 'Image tiles are sent to the provider.' :
+      provider.image_handling === 'local' ? 'Processing runs locally.' : 'Image handling is not specified.'].join(' ');
+}
+window.addEventListener('resize', () => info && moved());
+
+// ---------------------------------------------------------------- invoice for the counted objects
+let counted = null, contract = null, invoiceBusy = false, focused = 0;   // counted: the answer of /api/count
+const excluded = new Set(), classItems = new Map();                      // object numbers; class -> contract item
+const amount = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+const billable = o => !excluded.has(o.no) && classItems.get(o.cls) && ($('#invoice-basis').value !== 'new' || o.new === true);
+async function post(path, body) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || response.statusText);
+  return answer;
+}
+function invoiceControls() {
+  if (!info?.invoicing) return;
+  const latest = results.latest, ready = latest?.state === 'done';
+  $('#count-objects').disabled = invoiceBusy || !ready || !contract?.items.length;
+  if (!counted && !invoiceBusy) $('#count-objects').title = ready ? '' : 'Available once the latest survey is fully scanned';
+  const chosen = counted ? counted.objects.filter(billable).length : 0;
+  $('#create-invoice').disabled = invoiceBusy || !chosen || !$('#invoice-confirm').checked || !$('#invoice-number').value.trim();
+  $('#create-invoice').textContent = counted ? `Create draft invoice · ${chosen} Stk` : 'Create draft invoice';
+}
+function changed() {                     // anything that alters the invoice has to be confirmed again
+  $('#invoice-confirm').checked = false; $('#invoice-result').replaceChildren();
+  invoiceControls(); draw();
+}
+function dropCount(note = '') {
+  if (!counted) return;
+  counted = null; focused = 0; excluded.clear(); classItems.clear();
+  $('#invoice-form').hidden = true; $('#count-status').textContent = note;
+  changed();
+}
+function showObject(o) {
+  focused = o.no;
+  for (const row of $('#invoice-objects').children) row.classList.toggle('focused', +row.dataset.no === o.no);
+  if (surveyMode === 'earlier') { $('#survey-mode').value = 'latest'; $('#survey-mode').onchange(); }
+  if (surveyMode === 'swipe') { $('#survey-split').value = '0'; $('#survey-split').oninput(); }
+  view = { x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, scale: 30 / info.resolution[0] / size().w };   // 30 m wide
+  moved();
+}
+function showCount() {
+  const classes = [...new Set(counted.objects.map(o => o.cls))].sort();
+  $('#invoice-items').replaceChildren(...classes.map(cls => {
+    const label = document.createElement('label'), select = document.createElement('select');
+    select.add(new Option('not billed', ''));
+    for (const item of contract.items)
+      select.add(new Option(`${item.oz} ${item.short_text} · ${amount(item.unit_price)} ${contract.currency}`, item.oz));
+    select.onchange = () => { select.value ? classItems.set(cls, select.value) : classItems.delete(cls); changed(); };
+    label.append(`Contract item for ${counted.objects.filter(o => o.cls === cls).length} × ${cls}`, select);
+    return label;
+  }));
+  const basis = $('#invoice-basis'), added = counted.objects.filter(o => o.new === true).length;
+  basis.replaceChildren(new Option(`All counted objects · ${counted.objects.length}`, 'total'),
+    new Option(counted.compared ? `Newly detected since the earlier survey · ${added}` : 'Newly detected: not compared', 'new'));
+  basis.options[1].disabled = !counted.compared;
+  $('#invoice-objects').replaceChildren(...counted.objects.map(o => {
+    const row = document.createElement('div'), box = document.createElement('input'), show = document.createElement('button');
+    row.dataset.no = o.no; box.type = 'checkbox'; box.checked = true; box.setAttribute('aria-label', `Bill object ${o.no}`);
+    box.onchange = () => { box.checked ? excluded.delete(o.no) : excluded.add(o.no); showObject(o); changed(); };
+    show.type = 'button';
+    show.textContent = `${o.no}. ${o.cls} · ${o.score.toFixed(2)}` +
+      (o.new === true ? ' · new' : counted.compared && o.new === null ? ' · no earlier imagery' : '');
+    show.onclick = () => showObject(o);
+    row.append(box, show);
+    return row;
+  }));
+  $('#count-status').textContent = `${counted.objects.length} object(s) at score ${counted.score.toFixed(2)} or higher.` +
+    (counted.compare_note && info.comparison ? ` Not compared: ${counted.compare_note}.` : '');
+  $('#invoice-form').hidden = !counted.objects.length;
+  changed();
+}
+async function countObjects() {
+  dropCount();
+  const asked = { model: activeDetector, score: +minScore().toFixed(2) };
+  invoiceBusy = true; invoiceControls(); $('#count-status').textContent = 'Counting…';
+  try {
+    const answer = await post('/api/count', asked);
+    if (asked.model === activeDetector && asked.score === +minScore().toFixed(2)) { counted = answer; showCount(); }
+    else $('#count-status').textContent = 'The method or score changed: count again.';
+  } catch (error) {
+    $('#count-status').textContent = `Could not count: ${error.message}`;
+  } finally {
+    invoiceBusy = false; invoiceControls();
+  }
+}
+async function createInvoice() {
+  const target = counted, output = $('#invoice-result');
+  invoiceBusy = true; invoiceControls(); output.textContent = 'Creating the invoice…';
+  try {
+    const invoice = await post('/api/invoice', { count_id: target.count_id, items: Object.fromEntries(classItems),
+      exclude: [...excluded], basis: $('#invoice-basis').value, number: $('#invoice-number').value.trim(),
+      date: $('#invoice-date').value, confirmed: $('#invoice-confirm').checked });
+    if (counted !== target) return;
+    const lines = invoice.lines.map(l => `${l.oz}  ${l.qty} Stk  ${l.amount}`);
+    output.replaceChildren(`Draft invoice ${invoice.number}\n${lines.join('\n')}\n` +
+      `Net ${invoice.net} · VAT ${invoice.vat}\nTotal ${invoice.gross} ${invoice.currency}\n`);
+    for (const [file, text] of [['invoice.html', 'Open printable invoice'], ['invoice.x89', 'Download GAEB X89'],
+        ['measurement.json', 'Download measurement file'], ['objects.geojson', 'Download counted objects (GeoJSON)']]) {
+      const link = document.createElement('a');
+      link.href = invoice.files[file]; link.textContent = text; link.target = '_blank'; link.rel = 'noopener';
+      output.append(link, '\n');
+    }
+  } catch (error) {
+    if (counted === target) output.textContent = `Could not create the invoice: ${error.message}`;
+  } finally {
+    invoiceBusy = false; invoiceControls();
+  }
+}
+function drawCounted() {                 // numbers on the counted objects; crossed out when removed
+  if (!counted || !$('#show').checked) return;
+  const left = info.comparison && surveyMode === 'swipe' ? size().w * split : 0;
+  if (surveyMode === 'earlier') return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, size().w - left, size().h); ctx.clip();
+  ctx.font = '600 12px system-ui, sans-serif';
+  const labels = view.scale * info.resolution[0] < 0.5;          // zoomed in enough to tell them apart
+  for (const o of counted.objects) {
+    const [ax, ay] = toScreen(o.x0, o.y0), [bx, by] = toScreen(o.x1, o.y1);
+    if (bx < 0 || by < 0 || ax > size().w || ay > size().h) continue;
+    if (excluded.has(o.no)) {
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.moveTo(bx, ay); ctx.lineTo(ax, by);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#ef5b5b'; ctx.stroke();
+    }
+    if (o.no === focused) { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.strokeRect(ax - 5, ay - 5, bx - ax + 10, by - ay + 10); }
+    if (labels || o.no === focused) {
+      ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText(o.no, ax, ay - 7);
+      ctx.fillStyle = '#fff'; ctx.fillText(o.no, ax, ay - 7);
+    }
+  }
+  ctx.restore();
+}
+async function startInvoicing() {
+  $('#invoice-panel').hidden = false;
+  const today = new Date();
+  $('#invoice-date').value = new Date(today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('#count-objects').onclick = countObjects;
+  $('#create-invoice').onclick = createInvoice;
+  $('#invoice-basis').onchange = changed;
+  $('#invoice-confirm').onchange = $('#invoice-number').oninput = invoiceControls;
+  const response = await fetch('/api/invoice/contract');
+  if (!response.ok) throw new Error(response.statusText);
+  contract = await response.json();
+  $('#invoice-contract').textContent = `Contract ${contract.source}` +
+    (contract.example ? ' — EXAMPLE: names and prices are invented.' : '') +
+    (contract.items.length ? '' : ' It has no priced item per piece (Stk).');
+  invoiceControls();
+}
+
+// ---------------------------------------------------------------- survey comparison
+function surveyLabel(filename) {
+  const iso = filename.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) return iso[0];
+  const k158 = filename.match(/_(\d{2})(\d{2})(\d{2})_Bestand/i);
+  return k158 ? `20${k158[1]}-${k158[2]}-${k158[3]}` : filename;
+}
+function startComparison(pair) {
+  const panel = $('#survey-panel'), mode = $('#survey-mode'), slider = $('#survey-split');
+  const divider = $('#swipe-divider');
+  const earlier = surveyLabel(pair.earlier), latest = surveyLabel(pair.latest);
+  $('#earlier-date').textContent = earlier;
+  $('#latest-date').textContent = latest;
+  mode.querySelector('[value=earlier]').textContent = `Earlier · ${earlier}`;
+  mode.querySelector('[value=latest]').textContent = `Latest · ${latest}`;
+  $('#mini').title = 'Latest survey overview';
+
+  function setSplit(percent) {
+    const value = Math.max(0, Math.min(100, Number(percent)));
+    slider.value = String(value);
+    split = value / 100;
+    divider.style.left = `${value}%`;
+    draw();
+  }
+  function changeMode() {
+    surveyMode = mode.value;
+    const swipe = surveyMode === 'swipe';
+    divider.hidden = $('#swipe-controls').hidden = !swipe;
+    $('#change-key').hidden = surveyMode !== 'difference';
+    $('#coverage-key').hidden = surveyMode === 'latest';
+    $('#coverage-key span').textContent = surveyMode === 'difference' ? 'No shared imagery' : 'No earlier imagery';
+    draw();
+  }
+  slider.oninput = () => setSplit(slider.value);
+  function dragDivider(event) {
+    const bounds = map.getBoundingClientRect();
+    setSplit(100 * (event.clientX - bounds.left) / bounds.width);
+  }
+  divider.onpointerdown = event => { divider.setPointerCapture(event.pointerId); dragDivider(event); };
+  divider.onpointermove = event => { if (divider.hasPointerCapture(event.pointerId)) dragDivider(event); };
+  mode.onchange = changeMode;
+  panel.hidden = false;
+  changeMode();
+}
+
+// ---------------------------------------------------------------- start
+function fromHash() {
+  const h = new URLSearchParams(location.hash.slice(1)), E = parseFloat(h.get('E')), N = parseFloat(h.get('N')), width = parseFloat(h.get('width'));
+  if (![E, N].every(Number.isFinite)) return false;
+  const [x, y] = fromWorld(E, N);
+  view = { x, y, scale: (width > 0 ? width : 100) / info.resolution[0] / size().w }; return true;
+}
+async function start() {
+  info = await (await fetch('/api/info')).json();
+  $('#name').textContent = `${info.name} · ${info.crs} · ${(info.resolution[0] * 100).toFixed(1)} cm/px`;
+  for (const provider of info.detectors)
+    $('#detector').add(new Option(provider.name, provider.id));
+  const saved = load('detector', info.default_detector);
+  activeDetector = info.detectors.some(item => item.id === saved) ? saved : info.default_detector;
+  $('#detector').value = activeDetector;
+  providerNote();
+  $('#score').min = info.score_floor; $('#score').value = load('score', '0.6'); $('#scoreValue').textContent = minScore().toFixed(2);
+  const k = Math.min(260 / info.height, 220 / info.width);
+  const image = new Image();
+  image.onload = () => { miniImage = document.createElement('canvas'); miniImage.width = mini.width; miniImage.height = mini.height;
+    miniImage.getContext('2d').drawImage(image, 0, 0, mini.width, mini.height); draw(); };
+  mini.width = Math.round(info.width * k); mini.height = Math.round(info.height * k);
+  image.src = '/overview.jpg';
+  if (!fromHash()) view = { x: info.width / 2, y: info.height / 2, scale: fitScale() };
+  moved(); map.focus();
+  if (info.design) {
+    $('#designPanel').hidden = false; $('#designName').textContent = info.design.name;
+    $('#showDesign').checked = load('design', true) !== false;
+    await loadDesign();
+  }
+  if (info.comparison) startComparison(info.comparison);
+  if (info.invoicing) startInvoicing().catch(error => { $('#count-status').textContent = `Invoices unavailable: ${error.message}`; });
+  ask();
+}
+window.addEventListener('hashchange', () => { if (info && fromHash()) moved(); });
+start().catch(error => banner(`Could not start: ${error.message}`));
+</script>
+</body>
+</html>

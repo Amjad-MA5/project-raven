@@ -13,9 +13,12 @@ each is one ``with ctx.stage(...)`` block below that appends rows.
 Configuration (JSON, see ``config.example.json``)::
 
     {"axis": "data/k158/axis.geojson", "section_length_m": 200,
-     "detect": [{"oz": "05.0010", "classes": ["arrow"], "weights": "data/detection/weights/arrows-v2.pt",
+     "detect": [{"oz": "05.0010", "classes": ["Arrows"], "weights": "data/bunte-geotiff/best.pt",
                  "roi": {"previous": ".../road_mask.tif", "current": ".../road_mask.tif"},
-                 "scale": 2, "tile": 640, "overlap": 128, "conf": 0.25, "method": "YOLO11n arrows, 5 cm"}]}
+                 "gsd": 0.05, "tile": 640, "overlap": 128, "conf": 0.6, "method": "YOLO11n arrows, 5 cm"}]}
+
+``classes`` are the model's own class names. ``gsd`` (metres per model pixel) suits flights of different
+resolution; ``scale`` (orthophoto pixels per model pixel) is used without it.
 
 Needs the ``detect`` pixi environment (rasterio, ultralytics, roadmarks on the path).
 """
@@ -35,7 +38,7 @@ def evidence_name(oz: str, slot: str) -> str:
 
 def _yolo(spec: dict):
     from roadmarks import YoloDetector
-    return YoloDetector(spec["weights"], conf=float(spec.get("conf", 0.25)))
+    return YoloDetector(spec["weights"], conf=float(spec.get("conf", 0.25)), imgsz=int(spec.get("tile", 640)))
 
 
 class K158Pipeline:
@@ -63,6 +66,9 @@ class K158Pipeline:
             if "weights" in spec and not Path(spec["weights"]).is_file():
                 found.append(f"{spec.get('oz', '?')}: weights not found: {spec['weights']}")
             rois = spec.get("roi", {})
+            if isinstance(rois, dict) and rois:
+                found += [f"{spec.get('oz', '?')}: no road map for the {slot} flight"
+                          for slot in ("previous", "current") if slot not in rois]
             for path in (rois.values() if isinstance(rois, dict) else [rois]):
                 if not Path(path).is_file():
                     found.append(f"{spec.get('oz', '?')}: road map not found: {path}")
@@ -107,6 +113,7 @@ class K158Pipeline:
 
     # ---- detect ------------------------------------------------------------------------------------------
     def _detect(self, ctx, specs: list[dict]) -> list[Row]:
+        import rasterio
         from roadmarks import OrthoTiler, Roi, scan
         from roadmarks.export import write_all
 
@@ -121,13 +128,22 @@ class K158Pipeline:
             centres: dict[str, list[tuple[float, float]]] = {}
             for slot in slots:
                 raster = ctx.raster(slot, "orthophoto")
-                key = spec["weights"]
+                key = (spec["weights"], float(spec.get("conf", 0.25)), int(spec.get("tile", 640)))
                 if key not in detectors:
                     ctx.progress(done / runs, f"{oz}: loading the model")
                     detectors[key] = self.detector_factory(spec)
+                unknown = classes - set(detectors[key].classes)
+                if unknown:     # a misspelt class would silently count nothing
+                    raise ApiError(500, "unknown_class",
+                                   f"{oz}: the model has no class {', '.join(sorted(unknown))}; it has "
+                                   f"{', '.join(detectors[key].classes)}")
                 roi_path = spec["roi"][slot] if isinstance(spec["roi"], dict) else spec["roi"]
+                scale = float(spec.get("scale", 2))
+                if "gsd" in spec:
+                    with rasterio.open(raster.path) as src:
+                        scale = float(spec["gsd"]) / abs(src.res[0])
                 with OrthoTiler(raster.path, Roi.from_file(roi_path, buffer_m=float(spec.get("roi_buffer_m", 1.5))),
-                                scale=float(spec.get("scale", 2)), tile=int(spec.get("tile", 640)),
+                                scale=scale, tile=int(spec.get("tile", 640)),
                                 overlap=int(spec.get("overlap", 128))) as tiler:
                     def tick(i, n, slot=slot):
                         ctx.progress((done + i / max(n, 1)) / runs, f"{oz}: {slot} flight, tile {i} of {n}")

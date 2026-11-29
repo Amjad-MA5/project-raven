@@ -141,6 +141,7 @@ class JobManager:
         self._order: list[str] = []
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()     # a cancelling request and the worker write the same status file
         self._load_finished()
         self._worker = threading.Thread(target=self._work, name="raven-api-jobs", daemon=True)
         self._worker.start()
@@ -152,8 +153,9 @@ class JobManager:
     def _save_status(self, job: Job):
         path = self._dir(job.id) / "status.json"
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(job.status(), indent=1), encoding="utf-8")
-        tmp.replace(path)
+        with self._save_lock:
+            tmp.write_text(json.dumps(job.status(), indent=1), encoding="utf-8")
+            tmp.replace(path)
 
     def _load_finished(self):
         for status_file in sorted(self.jobs_dir.glob("*/status.json")):

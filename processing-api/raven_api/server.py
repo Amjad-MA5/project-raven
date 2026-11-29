@@ -19,6 +19,7 @@ import json
 import re
 import subprocess
 import threading
+import traceback
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -121,6 +122,12 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, e: ApiError):
         self._send(e.status, e.body())
 
+    def _internal_error(self):
+        """Answer instead of dropping the connection; paths and stack frames stay in the server log."""
+        traceback.print_exc()
+        self.close_connection = True
+        self._error(ApiError(500, "internal_error", "internal error; see the service log"))
+
     def _body(self) -> dict:
         length = self.headers.get("Content-Length", "")
         if not length.isdigit():
@@ -177,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(404, "not_found", f"no such path: {url.path}")
         except ApiError as e:
             self._error(e)
+        except Exception:
+            self._internal_error()
 
     def do_POST(self):
         if not self._guard():
@@ -197,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(202, job.status(self.service.manager.position(job)), {"Location": f"/api/v1/jobs/{job.id}"})
         except ApiError as e:
             self._error(e)
+        except Exception:
+            self._internal_error()
 
     def do_DELETE(self):
         if not self._guard():
@@ -208,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self.service.manager.cancel(m[1]).status())
         except ApiError as e:
             self._error(e)
+        except Exception:
+            self._internal_error()
 
 
 def make_server(service: Service, bind: str = "127.0.0.1", port: int = 8100) -> ThreadingHTTPServer:
