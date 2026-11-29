@@ -127,14 +127,14 @@ world bounds, station, offset and whether it was counted. Raven lists it under *
 
 ### Boxes from the dashboard instead of a scan
 
-The dashboard with the road-marking detector (`scripts/dashboard_detector.sh` on branch
-`danny-dashboard-detector`) scans both surveys in the background as soon as it starts. Nearly 3,800 tiles
+The dashboard with the road-marking detector ([`dashboard/`](../dashboard/README.md), started with
+`scripts/dashboard_detector.sh`) scans both surveys in the background as soon as it starts. Nearly 3,800 tiles
 take about 7 minutes on one GPU. A detect entry with `"source": "dashboard"` takes its boxes from there over
 loopback HTTP (`GET /api/marks/export`) instead of loading the model, so a job's detect step takes seconds once
 the dashboard is done. Until then, the job waits and shows the dashboard's progress.
 
 ```bash
-RAVEN_ROOT=$PWD ../raven-detector/scripts/dashboard_detector.sh --port 8097        # 1. the dashboard
+pixi run -e detect dashboard-detector --port 8097                                    # 1. the dashboard
 pixi run -e detect raven-api --pipeline k158 --config processing-api/config.dashboard.example.json   # 2. the API
 ```
 

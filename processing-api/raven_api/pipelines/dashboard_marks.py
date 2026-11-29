@@ -1,6 +1,6 @@
 """Boxes from the road-marking detector that runs in the background in the dashboard (``raven_dashboard``).
 
-The dashboard (``scripts/dashboard_detector.sh`` on branch ``danny-dashboard-detector``) keeps scanning both
+The dashboard (``dashboard/``, started with ``scripts/dashboard_detector.sh``) keeps scanning both
 surveys with ``roadmarks`` and holds every box in world coordinates. ``GET /api/marks/export?date=latest|earlier``
 gives one survey's boxes with the file name and size of its orthophoto. This module talks to it over loopback
 HTTP with the standard library only: no model, no torch, no shared code.

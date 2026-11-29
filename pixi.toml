@@ -1,0 +1,70 @@
+# Project Raven backend on the GPU machine: the processing API Raven calls (processing-api/), the dashboard with
+# live road segmentation and the road-marking detector (dashboard/, tif-loader/), and the detector itself
+# (detection/roadmarks). Raven's front end (frontend/) is a separate npm project.
+#   pixi install -e detect                              the environment (PyTorch, SAM 3, YOLO; several GB)
+#   pixi run -e detect dashboard-detector --port 8097   dashboard with the detector in the background
+#   pixi run -e detect raven-api --pipeline k158 --config processing-api/config.dashboard.example.json
+#   pixi run test                                       API tests (no GPU, no models)
+#   pixi run -e detect test-detect                      dashboard and detector tests (synthetic files, stand-ins)
+[workspace]
+name = "project-raven"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+version = "0.1.0"
+
+# dashboard/, tif-loader/, detection/ and processing-api/ are packages inside the repository
+[activation.env]
+PYTHONPATH = "$PIXI_PROJECT_ROOT/dashboard:$PIXI_PROJECT_ROOT/tif-loader:$PIXI_PROJECT_ROOT/detection:$PIXI_PROJECT_ROOT/processing-api"
+
+[dependencies]
+python = "3.11.*"
+numpy = "*"
+rasterio = "*"
+pytest = "*"
+huggingface_hub = ">=1.0"     # `pixi run hf auth login` / `hf download` for SAM 3 and the imagery
+
+[tasks.test]
+cmd = "python -m pytest processing-api/tests -q -p no:cacheprovider"
+description = "processing API tests (synthetic files; the scan and dashboard-source tests need rasterio/roadmarks)"
+
+# Everything that needs a model: SAM 3 road segmentation, the YOLO road-marking detector, the road graph.
+[feature.detect.dependencies]
+scipy = "*"
+scikit-image = "*"
+shapely = ">=2.0"
+pyproj = "*"
+pyogrio = "*"
+networkx = "*"
+osmnx = ">=2,<3"
+pillow = "*"
+
+[feature.detect.pypi-dependencies]
+torch = "*"
+torchvision = "*"
+ultralytics = ">=8.3,<9"
+transformers = ">=5.0,<6"     # SAM 3
+pyyaml = ">=6"
+opencv-python-headless = "*"
+
+[feature.detect.tasks.dashboard-detector]
+cmd = "bash scripts/dashboard_detector.sh"
+description = "dashboard with the road-marking detector in the background (weights: data/detection/weights/arrows-v2.pt)"
+
+[feature.detect.tasks.dashboard]
+cmd = "python -m raven_dashboard"
+description = "dashboard without the detector (pixi run -e detect dashboard <raster.tif> --port 8097)"
+
+[feature.detect.tasks.roadgraph]
+cmd = "python -m raven_dashboard.roadgraph"
+description = "build one road graph for an orthophoto (pixi run -e detect roadgraph build <ortho.tif> --out data/roadgraph/<name>)"
+
+[feature.detect.tasks.raven-api]
+cmd = "python -m raven_api"
+description = "processing API for Raven (raven-api --pipeline k158 --config processing-api/config.dashboard.example.json)"
+
+[feature.detect.tasks.test-detect]
+cmd = "python -m pytest dashboard/tests detection/tests processing-api/tests -q -p no:cacheprovider"
+description = "dashboard, detector and API tests (synthetic GeoTIFFs, stand-in models)"
+
+[environments]
+detect = ["detect"]

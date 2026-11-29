@@ -265,6 +265,26 @@ the models and the data. Raven does not move any of that work into the browser; 
 3. In Raven, **Import GeoTIFFs** → **Processing service** → connect to `http://localhost:8100`. Add the
    server's GeoTIFFs to the flights, or pick your own copies (matched by fingerprint), and start.
 
+On the GPU machine, everything that touches a model is in this repository, in one pixi environment
+(`pixi install -e detect`, see [`pixi.toml`](pixi.toml)). Model weights and imagery stay out of git, under `data/`:
+
+| Path | What it does |
+| --- | --- |
+| [`processing-api/`](processing-api/README.md) | The service Raven calls: job queue, catalog of GeoTIFFs, the `k158` pipeline, `/evidence` |
+| [`detection/roadmarks/`](detection/roadmarks/README.md) | The road-marking detector (YOLO11n arrows, 5 cm): tiling inside a road map, scan, de-duplication |
+| [`dashboard/`](dashboard/README.md), [`tif-loader/`](tif-loader/README.md) | Map of both surveys with live road segmentation (SAM 3) and the detector running in the background |
+| [`scripts/dashboard_detector.sh`](scripts/dashboard_detector.sh) | Starts the dashboard with the detector |
+
+The detector runs once, in the dashboard, on the road the dashboard has segmented. The service's `k158`
+pipeline takes its boxes from there (`"source": "dashboard"`,
+[config.dashboard.example.json](processing-api/config.dashboard.example.json)), and Raven lists them under
+**Detections**:
+
+```bash
+pixi run -e detect dashboard-detector --port 8097     # 1. dashboard + detector (needs data/detection/weights/arrows-v2.pt)
+pixi run -e detect raven-api --pipeline k158 --config processing-api/config.dashboard.example.json   # 2. the service
+```
+
 `VITE_RAVEN_API_URL` sets the address Raven suggests. The service must measure each trade by its ATV
 rule (see [Regelwerk](#regelwerk-the-rules-each-step-follows)) and say which one it used in `atv`; each
 contract item arrives with its ATV. The service README explains how to add a measurement.
