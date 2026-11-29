@@ -23,6 +23,19 @@
   button { cursor: pointer; } button:hover { background: #31404e; }
   input[type=range] { padding: 0; border: 0; background: none; width: 100%; }
   .row { display: flex; gap: 8px; align-items: center; }
+  #survey-panel select { display: block; width: 100%; margin: 4px 0 9px; }
+  #survey-panel label { font-size: 12px; }
+  .survey-dates { display: flex; justify-content: space-between; gap: 8px; }
+  .survey-dates span { min-width: 0; overflow-wrap: anywhere; }
+  #survey-split { accent-color: #ffcf71; }
+  #coverage-key i { display: inline-block; width: 16px; height: 12px; vertical-align: middle;
+    background: repeating-linear-gradient(-45deg, #2b2b2b 0 5px, #454545 5px 8px); border: 1px solid #77828a; }
+  .change-scale { height: 7px; margin: 8px 0 3px; background: linear-gradient(90deg, #292929, #ffa52e); }
+  #swipe-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 15px; transform: translateX(-50%);
+    cursor: ew-resize; touch-action: none; background: linear-gradient(90deg, transparent 6px, #18212a 6px 7px,
+    #fff 7px 9px, #18212a 9px 10px, transparent 10px); }
+  #swipe-divider span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    border: 1px solid white; border-radius: 16px; padding: 1px 6px; background: #222c34; color: white; }
   main { position: relative; min-width: 0; min-height: 0; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
   #map.dragging { cursor: grabbing; }
@@ -41,6 +54,24 @@
     <h1>Raven dashboard</h1>
     <div class="muted" id="name">loading…</div>
     <div class="muted" id="model" style="margin-top:6px"><span class="dot"></span>connecting</div>
+  </section>
+  <section id="survey-panel" hidden>
+    <h2>Survey comparison</h2>
+    <label for="survey-mode">View</label>
+    <select id="survey-mode">
+      <option value="swipe">Swipe</option><option value="latest">Latest</option>
+      <option value="earlier">Earlier</option><option value="difference">Difference</option>
+    </select>
+    <div id="swipe-controls">
+      <div class="survey-dates muted"><span id="earlier-date"></span><span id="latest-date"></span></div>
+      <input type="range" id="survey-split" min="0" max="100" value="50" aria-label="Swipe position">
+    </div>
+    <div id="change-key" hidden>
+      <div class="change-scale" aria-hidden="true"></div>
+      <div class="survey-dates muted"><span>Similar</span><span>Greater color change</span></div>
+      <p class="muted">Use Swipe to check bright areas for construction, shadows, or seasonal changes.</p>
+    </div>
+    <div id="coverage-key" class="muted"><i aria-hidden="true"></i> <span></span></div>
   </section>
   <section>
     <h2><span class="swatch"></span>Road segmentation</h2>
@@ -61,6 +92,7 @@
 </aside>
 <main>
   <canvas id="map" tabindex="0" aria-label="Orthophoto map. Drag or use arrow keys or WASD to move, wheel or plus and minus to zoom."></canvas>
+  <div id="swipe-divider" aria-hidden="true" hidden><span>↔</span></div>
   <div class="overlay" id="banner" hidden></div>
   <div id="zoom"><button id="in" title="Zoom in (+)">+</button><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Whole raster (0)">⤢</button></div>
   <div class="overlay" id="coords">–</div>
@@ -72,6 +104,7 @@ const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
 let result = null, miniImage = null, designLines = [];
+let surveyMode = 'latest', split = 0.5;
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -93,7 +126,7 @@ function clampView() {
 }
 
 // ---------------------------------------------------------------- tiles
-const tiles = new Map();                 // "z/x/y" -> {img, ok, failed}
+const tiles = new Map();                 // "layer/z/x/y" -> {img, ok, failed}
 let loading = 0, wanted = [];
 function pumpTiles() {
   while (loading < 6 && wanted.length) {
@@ -103,28 +136,29 @@ function pumpTiles() {
     tiles.set(key, tile); loading++;
     tile.img.onload = () => { tile.ok = true; loading--; draw(); pumpTiles(); };
     tile.img.onerror = () => { loading--; setTimeout(() => { tiles.delete(key); draw(); }, 3000); pumpTiles(); };
-    tile.img.src = `/tiles/${key}.jpg`;
+    tile.img.src = `/${key}.jpg`;
     if (tiles.size > 700) for (const [old, t] of tiles) { if (t.ok) { tiles.delete(old); break; } }
   }
 }
-function drawTiles() {
+function drawTiles(layerPath, left, right, need) {
   const dpr = window.devicePixelRatio || 1;
   const z = Math.min(info.max_level, Math.max(0, Math.floor(Math.log2(view.scale / Math.min(dpr, 1.5)))));
-  const span = info.tile * 2 ** z, [x0, y0, x1, y1] = visible(), need = [];
+  const span = info.tile * 2 ** z, [x0, y0, x1, y1] = visible();
+  if (left >= right) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, 0, right - left, size().h); ctx.clip();
   for (let ty = Math.max(0, Math.floor(y0 / span)); ty * span < Math.min(y1, info.height); ty++)
     for (let tx = Math.max(0, Math.floor(x0 / span)); tx * span < Math.min(x1, info.width); tx++) {
       const [sx, sy] = toScreen(tx * span, ty * span), side = span / view.scale;
-      const key = `${z}/${tx}/${ty}`, tile = tiles.get(key);
+      const key = `${layerPath}/${z}/${tx}/${ty}`, tile = tiles.get(key);
       if (tile?.ok) { tiles.delete(key); tiles.set(key, tile); ctx.drawImage(tile.img, sx, sy, side + .5, side + .5); continue; }
       if (!tile) need.push({ key, d: (sx + side / 2 - size().w / 2) ** 2 + (sy + side / 2 - size().h / 2) ** 2 });
       for (let up = 1; z + up <= info.max_level; up++) {           // meanwhile show the matching part of a coarser tile
-        const f = 2 ** up, parent = tiles.get(`${z + up}/${Math.floor(tx / f)}/${Math.floor(ty / f)}`);
+        const f = 2 ** up, parent = tiles.get(`${layerPath}/${z + up}/${Math.floor(tx / f)}/${Math.floor(ty / f)}`);
         if (parent?.ok) { const p = info.tile / f;
           ctx.drawImage(parent.img, (tx % f) * p, (ty % f) * p, p, p, sx, sy, side + .5, side + .5); break; }
       }
     }
-  wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
-  pumpTiles();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- road masks
@@ -249,7 +283,22 @@ function frame() {
   if (map.width !== Math.round(s.w * dpr) || map.height !== Math.round(s.h * dpr)) { map.width = Math.round(s.w * dpr); map.height = Math.round(s.h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#12161b'; ctx.fillRect(0, 0, s.w, s.h);
   ctx.imageSmoothingEnabled = view.scale > 0.5;
-  drawTiles(); drawMasks(); drawDesign(); drawPending(); drawMini();
+  const need = [];
+  if (info.comparison) {
+    const divider = surveyMode === 'swipe' ? s.w * split : 0;
+    if (surveyMode === 'swipe') drawTiles('compare/earlier', 0, divider, need);
+    if (surveyMode === 'latest' || surveyMode === 'swipe') {
+      drawTiles('tiles', divider, s.w, need);
+      ctx.save(); ctx.beginPath(); ctx.rect(divider, 0, s.w - divider, s.h); ctx.clip();
+      drawMasks(); drawDesign(); drawPending(); ctx.restore();
+    } else {
+      drawTiles('compare/' + surveyMode, 0, s.w, need);
+    }
+  } else {
+    drawTiles('tiles', 0, s.w, need); drawMasks(); drawDesign(); drawPending();
+  }
+  wanted = need.sort((a, b) => a.d - b.d).map(n => n.key);
+  pumpTiles(); drawMini();
 }
 function drawMini() {
   if (!miniImage) return;
@@ -362,6 +411,51 @@ $('#show').onchange = draw;
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 window.addEventListener('resize', () => info && moved());
 
+// ---------------------------------------------------------------- survey comparison
+function surveyLabel(filename) {
+  const iso = filename.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) return iso[0];
+  const k158 = filename.match(/_(\d{2})(\d{2})(\d{2})_Bestand/i);
+  return k158 ? `20${k158[1]}-${k158[2]}-${k158[3]}` : filename;
+}
+function startComparison(pair) {
+  const panel = $('#survey-panel'), mode = $('#survey-mode'), slider = $('#survey-split');
+  const divider = $('#swipe-divider');
+  const earlier = surveyLabel(pair.earlier), latest = surveyLabel(pair.latest);
+  $('#earlier-date').textContent = earlier;
+  $('#latest-date').textContent = latest;
+  mode.querySelector('[value=earlier]').textContent = `Earlier · ${earlier}`;
+  mode.querySelector('[value=latest]').textContent = `Latest · ${latest}`;
+  $('#mini').title = 'Latest survey overview';
+
+  function setSplit(percent) {
+    const value = Math.max(0, Math.min(100, Number(percent)));
+    slider.value = String(value);
+    split = value / 100;
+    divider.style.left = `${value}%`;
+    draw();
+  }
+  function changeMode() {
+    surveyMode = mode.value;
+    const swipe = surveyMode === 'swipe';
+    divider.hidden = $('#swipe-controls').hidden = !swipe;
+    $('#change-key').hidden = surveyMode !== 'difference';
+    $('#coverage-key').hidden = surveyMode === 'latest';
+    $('#coverage-key span').textContent = surveyMode === 'difference' ? 'No shared imagery' : 'No earlier imagery';
+    draw();
+  }
+  slider.oninput = () => setSplit(slider.value);
+  function dragDivider(event) {
+    const bounds = map.getBoundingClientRect();
+    setSplit(100 * (event.clientX - bounds.left) / bounds.width);
+  }
+  divider.onpointerdown = event => { divider.setPointerCapture(event.pointerId); dragDivider(event); };
+  divider.onpointermove = event => { if (divider.hasPointerCapture(event.pointerId)) dragDivider(event); };
+  mode.onchange = changeMode;
+  panel.hidden = false;
+  changeMode();
+}
+
 // ---------------------------------------------------------------- start
 function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1)), E = parseFloat(h.get('E')), N = parseFloat(h.get('N')), width = parseFloat(h.get('width'));
@@ -387,6 +481,7 @@ async function start() {
     $('#showDesign').checked = load('design', true) !== false;
     await loadDesign();
   }
+  if (info.comparison) startComparison(info.comparison);
 }
 window.addEventListener('hashchange', () => { if (info && fromHash()) moved(); });
 start().catch(error => banner(`Could not start: ${error.message}`));

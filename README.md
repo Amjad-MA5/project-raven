@@ -48,7 +48,7 @@ giant .laz ──► ll index  (once: 49 s for K158's 108 M points, 0.2 MB looku
 | Need | Detail |
 |---|---|
 | A Linux machine | [`pixi`](https://pixi.sh) installs Python and every package; the default environment is about 3.2 GB (40 s on the Colab VM), the optional `torch` environment about 11 GB more |
-| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch in `torch`, with a separate `sam3` environment adding Transformers and torchvision |
+| Python packages | Pinned in `pixi.toml`: `laspy` + `lazrs-python` (read `.laz`), `numpy`, `pyproj`, `rasterio`, `huggingface_hub`, PDAL + `python-pdal`, `pytest`, `playwright-python`, `pillow`; PyTorch in `torch`, with a separate `sam3` environment adding Transformers, torchvision and `flash-attn` |
 | Dataset access | Access to the gated [`ctrl-rwth/hackathon-2026`](https://huggingface.co/datasets/ctrl-rwth/hackathon-2026) repo for point clouds, and the private [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff) repo for GeoTIFFs and LandXML design files |
 | For the browser viewer | Once: `pixi run ll viewer setup` (pinned Node and the OpenLiDARViewer build, needs network, about 1.5 min). For the browser checks: `pixi run browsers` (Chromium) |
 | A GPU (optional) | PyTorch training and WebGL rendering; everything else runs on the CPU |
