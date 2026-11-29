@@ -5,5 +5,5 @@ __pycache__/
 segment-lidar/trial-results/
 tif-loader/out/
 sceibo-data/
-annotation-tool/labels/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N-f157029a83fbd9cb.json
-annotation-tool/labels/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N-f157029a83fbd9cb.lock
+annotation-tool/labels/*.json
+annotation-tool/labels/*.lock
