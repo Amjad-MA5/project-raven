@@ -40,6 +40,8 @@ class _Checked:
     def __init__(self, model, floor: float):
         self.model, self.floor, self.classes = model, floor, list(model.classes)
 
+        self.class_conditions = getattr(model, "class_conditions", None)
+
     def predict(self, images):
         return detect_checked(self.model, images, self.floor)
 
@@ -155,7 +157,7 @@ class Analyzer:
                       "state": "error" if failed else s.state, "message": status["message"] if failed else s.message,
                       "tiles_done": len(s.tiles) - len(s.todo), "tiles_total": len(s.tiles),
                       "view_done": bool(s.tiles) and s.view_done(view),
-                      "classes": list(self.detectors[model].classes) if status["state"] == "ready" else [],
+                      "classes": list(dict.fromkeys(self.detectors[model].classes)) if status["state"] == "ready" else [],
                       "counts": counts, "counts_in_view": in_view, "boxes": inside[:MAX_BOXES],
                       "truncated": len(inside) > MAX_BOXES, "version": s.version}
         self._wake.set()
@@ -200,7 +202,7 @@ class Analyzer:
                 return
             self._set(s, "loading", "reading the road map")
             try:
-                s.open(self._road_map(s.survey), spec, self.min_roi)
+                s.open(self._road_map(s.survey, getattr(model, "roi_buffer_m", self.buffer_m)), spec, self.min_roi)
             except Exception as exc:
                 traceback.print_exc()
                 self._set(s, "error", str(exc) if isinstance(exc, (RuntimeError, ValueError, OSError))
@@ -211,14 +213,14 @@ class Analyzer:
                       else "no road in the road map")
         self._set(key, "ready", message)
 
-    def _road_map(self, survey: Survey) -> Roi:
+    def _road_map(self, survey: Survey, buffer_m: float) -> Roi:
         if survey.roi is None or not Path(survey.roi).exists():
             raise RuntimeError(f"no road map for {survey.label}: {survey.roi or 'pass --roi'}")
         with rasterio.open(survey.ortho) as src:
             crs = src.crs
-        key = (str(survey.roi), str(crs))
+        key = (str(survey.roi), str(crs), buffer_m)
         if key not in self._rois:
-            self._rois[key] = Roi.from_file(survey.roi, crs=crs, buffer_m=self.buffer_m)
+            self._rois[key] = Roi.from_file(survey.roi, crs=crs, buffer_m=buffer_m)
         return self._rois[key]
 
     def _step(self) -> bool:
@@ -235,13 +237,16 @@ class Analyzer:
                 return False
             date, s = pending[self._turn % len(pending)]
             self._turn += 1
-            chunk = s.next_chunk(self.chunk, self._focus.get(date))
+            model = self.detectors[key]
+            batch = min(self.chunk, getattr(model, "batch_size", self.chunk))
+            chunk = s.next_chunk(batch, self._focus.get(date))
         try:
-            found = scan(s.tiler, _Checked(self.detectors[key], self.floor), tiles=[s.tiles[i] for i in chunk],
-                         batch=self.chunk)
+            found = scan(s.tiler, _Checked(model, self.floor), tiles=[s.tiles[i] for i in chunk],
+                         batch=batch)
         except Exception as exc:
             traceback.print_exc()
-            self._set(s, "error", f"detection failed ({type(exc).__name__}); see the server log")
+            self._set(s, "error", str(exc) if isinstance(exc, RuntimeError)
+                      else f"detection failed ({type(exc).__name__}); see the server log")
             return True
         raw = s.raw + found
         transform = s.tiler.transform
@@ -250,6 +255,8 @@ class Analyzer:
             left, bottom, right, top = b.world(transform)
             boxes.append({"cls": b.cls, "score": round(float(b.score), 4), "left": left, "bottom": bottom,
                           "right": right, "top": top})
+            if b.condition is not None:
+                boxes[-1]["condition"] = b.condition
         with self._lock:
             s.raw, s.boxes = raw, boxes
             s.todo.difference_update(chunk)

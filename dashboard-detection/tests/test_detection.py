@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from conftest import BOTH, E0, EARLY_ONLY, N0, SIDE, WORLD, RedSquares, analyzer_for, centres, wait_done
 
-from dashboard_detection.__main__ import ARROWS_WEIGHTS, WEIGHTS, parse_weights, register_detectors
+from dashboard_detection.__main__ import ARROWS_WEIGHTS, parse_weights, register_detectors
 from dashboard_detection.object_detection.analyzer import Analyzer, Survey
 from dashboard_detection.object_detection.detector import YoloModel
 from dashboard_detection.object_detection.harness import (Detections, check_model, detect_checked, input_spec,
@@ -57,9 +57,8 @@ def test_registered_methods_have_menu_text_and_weight_files():
         assert model.display_name and model.description and model.image_handling in ("local", "remote")
         input_spec(model)
     assert detectors["arrows-v2"].weights == ARROWS_WEIGHTS                          # from the dataset
-    assert detectors["arrows-rtm"].weights == WEIGHTS / "arrows-rtm.pt"
-    other = register_detectors(parse_weights(["arrows-rtm=/somewhere/rtm.pt"]))
-    assert str(other["arrows-rtm"].weights) == "/somewhere/rtm.pt"
+    other = register_detectors(parse_weights(["arrows-v2=/somewhere/other.pt"]))
+    assert str(other["arrows-v2"].weights) == "/somewhere/other.pt"
     with pytest.raises(ValueError, match="unknown detection method: nope"):
         register_detectors({"nope": "x.pt"})
     with pytest.raises(ValueError, match="ID=FILE"):
@@ -172,3 +171,73 @@ def test_a_survey_without_a_road_map_fails_alone(surveys):
         assert r["latest"]["state"] == "done" and r["latest"]["counts"] == {"Arrows": 2}
     finally:
         analyzer.stop()
+
+
+def test_openai_arrow_condition_survives_scan_and_pixel_conversion(surveys, monkeypatch, tmp_path):
+    import json
+    from io import StringIO
+
+    from affine import Affine
+    from dashboard_detection.object_detection import openai_vision
+    from dashboard_detection.server import boxes_in_pixels
+
+    def respond(request, *, timeout):
+        body = json.loads(request.data)
+        assert body["store"] is False
+        assert body["input"][0]["content"][1]["image_url"].startswith("data:image/jpeg;base64,")
+        output = {"arrows": [{"x0": 250, "y0": 250, "x1": 350, "y1": 350,
+                              "score": 0.9, "condition": "faded"}]}
+        return StringIO(json.dumps({"status": "completed", "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": json.dumps(output)}]},
+        ]}))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-token")
+    monkeypatch.setattr(openai_vision, "urlopen", respond)
+    analyzer = analyzer_for(surveys, {"openai": openai_vision.OpenAIVisionArrows(cache_dir=tmp_path)}).start()
+    try:
+        result = wait_done(analyzer)["latest"]
+    finally:
+        analyzer.stop()
+    assert result["state"] == "done"
+    assert result["classes"] == ["Arrows"]
+    assert result["counts"] == {"Arrows": len(result["boxes"])}
+    boxes = boxes_in_pixels(result, Affine(0.05, 0, E0, 0, -0.05, N0))["boxes"]
+    assert boxes[0]["condition"] == "faded"
+    assert boxes[0]["x1"] - boxes[0]["x0"] == pytest.approx(64)
+
+
+def test_openai_cache_reuses_empty_results_and_invalidates_changed_requests(tmp_path, monkeypatch):
+    from dashboard_detection.object_detection.openai_vision import OpenAIVisionArrows
+
+    image = np.full((64, 64, 3), 120, np.uint8)
+    calls = []
+
+    def respond(self, body):
+        calls.append(body)
+        return []
+
+    monkeypatch.setattr(OpenAIVisionArrows, "_request", respond)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-token")
+    first = OpenAIVisionArrows(cache_dir=tmp_path)
+    first.load()
+    assert first.detect([image], 0.25)[0].shape == (0, 6)
+    assert len(calls) == 1
+    cache_file, = tmp_path.glob("*/*.json")
+
+    restarted = OpenAIVisionArrows(cache_dir=tmp_path)
+    restarted.api_key = None
+    restarted.detect([image], 0.8)
+    assert len(calls) == 1
+
+    with pytest.raises(RuntimeError, match="uncached tile"):
+        restarted.detect([255 - image], 0.25)
+    other_model = OpenAIVisionArrows("other-model", cache_dir=tmp_path)
+    other_model.api_key = None
+    with pytest.raises(RuntimeError, match="uncached tile"):
+        other_model.detect([image], 0.25)
+
+    cache_file.write_text("{")
+    first.detect([image], 0.25)
+    assert len(calls) == 2
+    restarted.detect([image], 0.25)
+    assert len(calls) == 2

@@ -149,6 +149,9 @@ class OpenAIVisionRoad:
     description = "Reviews SAM 3 asphalt masks. Hover over the mask for the tile’s marking condition."
     image_handling = "remote"
     osm_area = True
+    cache_version = 2
+    review_token_budget = 1024
+    fill_unidentified_vehicles = True
     marking_conditions = ("good", "faded", "absent", "unassessable")
     project_root = Path(__file__).resolve().parents[3]
 
@@ -185,7 +188,7 @@ class OpenAIVisionRoad:
 
     def segment(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
         # Version the candidate generation and review prompt together with the model IDs.
-        identity = (2, self.model_id, self.sam3.model_id, self.sam3.prompt,
+        identity = (self.cache_version, self.model_id, self.sam3.model_id, self.sam3.prompt,
                     self.sam3.detect_vehicles, rgb.shape, floor)
         digest = hashlib.sha256(repr(identity).encode())
         digest.update(np.ascontiguousarray(rgb))
@@ -208,10 +211,10 @@ class OpenAIVisionRoad:
                                         occlusions=result.occlusions if result.occlusions is not None else
                                         np.empty(0, dtype=bool), markings=result.markings)
                 temporary.replace(cached)
-        return self._paint_vehicle_holes(result)
+        return self._paint_vehicle_holes(result, fill_unidentified=self.fill_unidentified_vehicles)
 
     @staticmethod
-    def _paint_vehicle_holes(result: RoadSegmentation) -> RoadSegmentation:
+    def _paint_vehicle_holes(result: RoadSegmentation, *, fill_unidentified: bool = True) -> RoadSegmentation:
         """Restore enclosed vehicle-sized gaps and bridge detected vehicles at road edges."""
         from scipy import ndimage as ndi
 
@@ -221,7 +224,7 @@ class OpenAIVisionRoad:
             road &= ~vehicles
         holes = ndi.binary_fill_holes(road) & ~road
         fill = np.zeros_like(road)
-        if holes.any():
+        if fill_unidentified and holes.any():
             labels, count = ndi.label(holes)
             sizes = np.bincount(labels.ravel())
             vehicle_sized = np.zeros(count + 1, dtype=bool)
@@ -290,10 +293,6 @@ class OpenAIVisionRoad:
                                 result.occlusions, markings)
 
     def _request(self, jpeg: bytes, count: int) -> tuple[int, str]:
-        api_key = self._api_key()
-        if not api_key:
-            raise RuntimeError("An uncached OpenAI Vision chip needs OPENAI_API_KEY in the server environment or repository .env")
-        encoded = base64.b64encode(jpeg).decode("ascii")
         prompt = (
             "Review the numbered colored outlines of candidate asphalt carriageway masks in this aerial image. "
             f"Choose the candidate ID from 1 to {count} that best follows visible asphalt vehicle roads. "
@@ -310,7 +309,18 @@ class OpenAIVisionRoad:
                 "markings": {"type": "string", "enum": list(self.marking_conditions)},
             },
         }
-        body = json.dumps({
+        data = self._request_review(jpeg, prompt, output_schema)
+        choice, markings = data["choice"], data["markings"]
+        if type(choice) is not int or not 0 <= choice <= count or markings not in self.marking_conditions:
+            raise ValueError("Invalid road-mask review")
+        return choice, markings
+
+    def _request_review(self, jpeg: bytes, prompt: str, output_schema: dict) -> dict:
+        api_key = self._api_key()
+        if not api_key:
+            raise RuntimeError("An uncached OpenAI Vision chip needs OPENAI_API_KEY in the server environment or repository .env")
+        encoded = base64.b64encode(jpeg).decode("ascii")
+        body = {
             "model": self.model_id, "store": False,
             "reasoning": {"effort": "low"},
             "input": [{"role": "user", "content": [
@@ -319,25 +329,133 @@ class OpenAIVisionRoad:
             ]}],
             "text": {"format": {"type": "json_schema", "name": "road_mask_review",
                                   "strict": True, "schema": output_schema}},
-            "max_output_tokens": 1024,
-        }).encode()
-        request = Request("https://api.openai.com/v1/responses", data=body, headers={
+        }
+        for budget in (self.review_token_budget, 4096):
+            body["max_output_tokens"] = budget
+            payload = self._post_review(body, api_key)
+            status = payload.get("status")
+            reason = (payload.get("incomplete_details") or {}).get("reason")
+            if status != "incomplete" or reason != "max_output_tokens":
+                break
+
+        if status != "completed":
+            error = (payload.get("error") or {}).get("code")
+            detail = reason or error or "no reason supplied"
+            raise RuntimeError(f"OpenAI Vision review ended with status {status}: {detail}")
+
+        parts = [part for item in payload.get("output", []) if item.get("type") == "message"
+                 for part in item.get("content", [])]
+        if any(part.get("type") == "refusal" for part in parts):
+            raise RuntimeError("OpenAI Vision refused the road-mask review")
+        output = "".join(part.get("text", "") for part in parts if part.get("type") == "output_text")
+        if not output:
+            raise RuntimeError("OpenAI Vision completed the review without returning a decision")
+        return json.loads(output)
+
+    @staticmethod
+    def _post_review(body: dict, api_key: str) -> dict:
+        request = Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(), headers={
             "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, method="POST")
         try:
             with urlopen(request, timeout=120) as response:
-                payload = json.loads(response.read())
+                return json.loads(response.read())
         except HTTPError as exc:
             detail = exc.read(1000).decode("utf-8", "replace")
             raise RuntimeError(f"OpenAI Vision request failed ({exc.code}): {detail}") from None
         except (URLError, TimeoutError) as exc:
             raise RuntimeError(f"OpenAI Vision request failed ({type(exc).__name__})") from None
 
-        text = next((part["text"] for item in payload.get("output", []) if item.get("type") == "message"
-                     for part in item.get("content", []) if part.get("type") == "output_text"), None)
-        if payload.get("status") != "completed" or not text:
-            raise RuntimeError("OpenAI Vision returned incomplete segmentation output")
-        data = json.loads(text)
-        choice, markings = data["choice"], data["markings"]
-        if type(choice) is not int or not 0 <= choice <= count or markings not in self.marking_conditions:
-            raise ValueError("Invalid road-mask review")
-        return choice, markings
+class StrictOpenAIVisionRoad(OpenAIVisionRoad):
+    """Review parts of SAM 3 instances independently for visible asphalt."""
+
+    display_name = "SAM 3 + OpenAI Vision · Strict asphalt"
+    description = "Keeps only regions GPT identifies as asphalt. Hover over the mask for marking condition."
+    cache_version = 3
+    review_token_budget = 2048
+    fill_unidentified_vehicles = False
+
+    def _review(self, rgb: np.ndarray, floor: float) -> RoadSegmentation:
+        self.sam3.load()
+        result = self.sam3.segment(rgb, floor)
+        visible = result.confidence > 0
+        if result.occlusions is not None:
+            visible &= ~result.occlusions
+        instances = np.where(visible, result.instances, 0)
+
+        # Review large instances in smaller regions so soil on one end cannot
+        # pass review merely because the other end is paved.
+        height, width = visible.shape
+        regions = []
+        for instance in np.unique(instances[visible]):
+            rows, cols = np.nonzero(visible & (instances == instance))
+            if rows.size < 64:
+                continue
+            if max(np.ptp(rows), np.ptp(cols)) <= min(height, width) // 3:
+                regions.append((rows, cols))
+                continue
+            cells = (3 * rows // height) * 3 + 3 * cols // width
+            for cell in np.unique(cells):
+                part = cells == cell
+                if np.count_nonzero(part) >= 64:
+                    regions.append((rows[part], cols[part]))
+        regions.sort(key=lambda part: part[0].size, reverse=True)
+        regions = regions[:16]
+
+        confidence = np.zeros_like(result.confidence)
+        kept_instances = np.zeros_like(result.instances)
+        if not regions:
+            return RoadSegmentation(confidence, kept_instances, result.occlusions, "unassessable")
+
+        overlay = Image.fromarray(rgb).copy()
+        draw = ImageDraw.Draw(overlay)
+        colors = ("cyan", "yellow", "magenta", "lime")
+        for index, (rows, cols) in enumerate(regions, 1):
+            color = colors[(index - 1) % len(colors)]
+            top, left = rows.min(), cols.min()
+            mask = np.zeros((rows.max() - top + 1, cols.max() - left + 1), dtype=bool)
+            mask[rows - top, cols - left] = True
+            image = Image.fromarray(mask).convert("L")
+            interior = np.asarray(image.filter(ImageFilter.MinFilter(5))) > 0
+            outline = mask & ~interior
+            outline[[0, -1], :] |= mask[[0, -1], :]
+            outline[:, [0, -1]] |= mask[:, [0, -1]]
+            draw.bitmap((left, top), Image.fromarray(outline), fill=color)
+            nearest = np.argmin((rows - rows.mean()) ** 2 + (cols - cols.mean()) ** 2)
+            x, y = int(cols[nearest]), int(rows[nearest])
+            draw.text((x, y), str(index), fill=color, stroke_width=2, stroke_fill="black", anchor="mm")
+
+        buffer = BytesIO()
+        overlay.save(buffer, format="JPEG", quality=92)
+        accepted, markings = self._review_material(buffer.getvalue(), len(regions))
+        for index in accepted:
+            rows, cols = regions[index - 1]
+            confidence[rows, cols] = result.confidence[rows, cols]
+            kept_instances[rows, cols] = result.instances[rows, cols]
+        return RoadSegmentation(confidence, kept_instances, result.occlusions,
+                                markings if accepted else "unassessable")
+
+    def _review_material(self, jpeg: bytes, count: int) -> tuple[list[int], str]:
+        prompt = (
+            f"Independently inspect the numbered outlined regions 1 to {count} in this aerial image. "
+            "Accept a region only if it follows a vehicle carriageway and its surface is clearly finished asphalt. "
+            "Reject bare or compacted soil, graded roadbeds, aggregate, gravel, concrete, cycle paths, and mixed or uncertain regions. "
+            "A smooth or road-shaped strip, tire tracks, and construction alignment are not proof of asphalt. "
+            "Look for continuous laid pavement texture and a defined pavement edge. Painted lines can support "
+            "the decision but asphalt may be unmarked. Return all accepted IDs, or an empty list. "
+            "For accepted asphalt in the central 75% of the tile, rate markings as good for clear paint, "
+            "faded for worn paint, absent for clearly visible pavement without paint, or unassessable otherwise."
+        )
+        schema = {
+            "type": "object", "additionalProperties": False, "required": ["accepted", "markings"],
+            "properties": {
+                "accepted": {"type": "array", "items": {"type": "integer", "enum": list(range(1, count + 1))}},
+                "markings": {"type": "string", "enum": list(self.marking_conditions)},
+            },
+        }
+        data = self._request_review(jpeg, prompt, schema)
+        accepted, markings = data["accepted"], data["markings"]
+        if (not isinstance(accepted, list) or any(type(index) is not int or not 1 <= index <= count
+                                                  for index in accepted)
+                or markings not in self.marking_conditions):
+            raise ValueError("Invalid asphalt material review")
+        return accepted, markings

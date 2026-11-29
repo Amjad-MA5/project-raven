@@ -386,7 +386,7 @@ function tooltip(sx, sy) {
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
   const earlier = surveyMode === 'swipe' && sx < size().w * split;
   const showMarkings = surveyMode === 'swipe' || surveyMode === 'latest';
-  const markings = showMarkings && !drag && $('#show').checked && activeSegmenter === 'openai'
+  const markings = showMarkings && !drag && $('#show').checked && ['openai', 'openai-strict'].includes(activeSegmenter)
     ? roadMaskEntryAt(...toRaster(sx, sy), earlier)?.markings : null;
   tip.hidden = !s && !markings;
   if (tip.hidden) return;

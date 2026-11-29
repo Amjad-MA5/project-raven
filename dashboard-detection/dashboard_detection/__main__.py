@@ -17,6 +17,7 @@ from .design import load_lines
 from .invoicing import EXAMPLE_CONTRACT, Invoicing
 from .object_detection.analyzer import Analyzer, Survey
 from .object_detection.detector import YoloModel
+from .object_detection.openai_vision import DEFAULT_MODEL, OpenAIVisionArrows
 from .server import Tiles, make_server
 
 DEFAULT_PORT = 8097
@@ -29,7 +30,7 @@ ARROWS_WEIGHTS = DATA / "best.pt"                    # run v2_n_bal, from the da
 WEIGHTS = DATA.parent / "detection/weights"          # weights that are not in the dataset: <method id>.pt
 
 
-def register_detectors(weights: dict | None = None) -> dict:
+def register_detectors(weights: dict | None = None, *, openai_model: str | None = None) -> dict:
     """Built-in method registry. Add a method here and expose its metadata on the model.
 
     ``weights`` maps method ids to weight files that replace the default ones.
@@ -42,12 +43,11 @@ def register_detectors(weights: dict | None = None) -> dict:
     detectors = {
         "arrows-v2": YoloModel(file("arrows-v2", ARROWS_WEIGHTS), display_name="Arrows · YOLO11n, 5 cm", gsd=0.05,
                                description="Road arrows, trained on audited K158 labels (run v2_n_bal)."),
-        "arrows-rtm": YoloModel(file("arrows-rtm"), display_name="Arrows · RoadTrafficMARKS, 12.5 cm", gsd=0.125,
-                                description="Road arrows, trained only on public data (run rtm_pre): finds more, "
-                                            "with more false alarms. For building review queues."),
     }
     if chosen:
         raise ValueError(f"unknown detection method: {', '.join(chosen)} (registered: {', '.join(detectors)})")
+    if openai_model is not None:
+        detectors["arrows-openai"] = OpenAIVisionArrows(openai_model)
     return detectors
 
 
@@ -78,6 +78,8 @@ def main(argv=None) -> int:
     parser.add_argument("--weights", action="append", metavar="ID=FILE",
                         help=f"weight file of a method, repeatable (default: {ARROWS_WEIGHTS} for arrows-v2, "
                              f"{WEIGHTS}/<ID>.pt for others)")
+    parser.add_argument("--openai-vision", nargs="?", const=DEFAULT_MODEL, metavar="MODEL",
+                        help="offer OpenAI Vision for authorized imagery (sends masked asphalt tiles when selected)")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
     parser.add_argument("--contract", help="GAEB contract bill (X83, X84, X86) that prices invoices for counted objects "
                                            "(default for the K158 survey: the example bill with invented prices)")
@@ -86,7 +88,7 @@ def main(argv=None) -> int:
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     try:
-        detectors = register_detectors(parse_weights(args.weights))
+        detectors = register_detectors(parse_weights(args.weights), openai_model=args.openai_vision)
         source = TifSource(args.src, keep_open=4)
         before_path = args.before
         if before_path is None and source.path == K158.resolve():

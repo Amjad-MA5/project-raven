@@ -240,7 +240,7 @@ function tooltip(sx, sy) {
   const tip = $('#tip'), box = drag ? null : boxAt(sx, sy);
   tip.hidden = !box;
   if (!box) return;
-  tip.textContent = `${box.cls}\nscore ${box.score.toFixed(2)}\n${surveyLabel(results[box.date].label)}`;
+  tip.textContent = `${box.cls}${box.condition ? `\nPaint: ${box.condition}` : ""}\nscore ${box.score.toFixed(2)}\n${surveyLabel(results[box.date].label)}`;
   tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
   tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
 }

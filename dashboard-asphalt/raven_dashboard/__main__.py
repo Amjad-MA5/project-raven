@@ -15,7 +15,7 @@ from .road_tracking.analyzer import Analyzer
 from .area import RoadAreaCalculation
 from .design import load_lines
 from .invoicing import EXAMPLE_CONTRACT, Invoicing
-from .road_tracking.detector import OpenAIVisionRoad, Sam3Road
+from .road_tracking.detector import OpenAIVisionRoad, Sam3Road, StrictOpenAIVisionRoad
 from .road_tracking.grid import Coverage
 from .server import Tiles, make_server
 
@@ -34,6 +34,7 @@ def register_segmenters() -> dict:
     return {
         "sam3": sam3,
         "openai": OpenAIVisionRoad(sam3),
+        "openai-strict": StrictOpenAIVisionRoad(sam3),
     }
 
 

@@ -37,7 +37,11 @@ Optional attributes say how the orthophoto is cut for a method:
 | `tile` | `640` | side of the square tile, in input pixels |
 | `overlap` | `128` | overlap of neighbouring tiles; **must exceed the largest object**, because boxes cut by a tile edge are dropped |
 
-At the defaults the overlap is 6.4 m.
+At the defaults the overlap is 6.4 m. A method can set `roi_buffer_m` to override the dashboard's road-map
+buffer and `batch_size` to limit how many tiles it receives at a time.
+
+For per-box paint condition, a method can expose `class_conditions` parallel to `classes`. Multiple indices can
+share the same class name so boxes with different conditions still count and merge as the same class.
 
 ## Register a method
 

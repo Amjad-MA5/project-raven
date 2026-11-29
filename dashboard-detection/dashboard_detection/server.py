@@ -145,6 +145,8 @@ def boxes_in_pixels(result: dict, transform: Affine) -> dict:
         (xa, ya), (xb, yb) = inverse @ (b["left"], b["top"]), inverse @ (b["right"], b["bottom"])
         boxes.append({"cls": b["cls"], "score": b["score"], "x0": round(min(xa, xb), 1),
                       "y0": round(min(ya, yb), 1), "x1": round(max(xa, xb), 1), "y1": round(max(ya, yb), 1)})
+        if "condition" in b:
+            boxes[-1]["condition"] = b["condition"]
     return {**result, "boxes": boxes}
 
 

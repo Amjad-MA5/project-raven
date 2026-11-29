@@ -44,7 +44,7 @@ Open <http://127.0.0.1:8097/>. On a remote machine, forward port `8097` first (V
 [`dashboard-asphalt`](../dashboard-asphalt/README.md) uses the same default port, so give one of them another
 `--port` to run both.
 
-Keep the imagery and everything derived from it local. `data/` is ignored by Git.
+Keep source imagery and results in `data/`, which Git ignores. The optional OpenAI method sends masked tiles.
 
 ### Choose inputs
 
@@ -148,10 +148,29 @@ needed.
 | Method (ID) | Scale | Weights file |
 |---|---|---|
 | **Arrows · YOLO11n, 5 cm** (`arrows-v2`, default) | 5 cm/px | `data/bunte-geotiff/best.pt`, from the dataset |
-| **Arrows · RoadTrafficMARKS, 12.5 cm** (`arrows-rtm`) | 12.5 cm/px | `data/detection/weights/arrows-rtm.pt`, **not in the dataset** |
 
-Both run locally. A method without weights shows an error when selected; the others still work. To get the
-`arrows-rtm` weights, [train them](TRAINING.md) or copy an existing file there.
+It runs locally. A method without weights shows an error when selected; the others still work.
+
+### OpenAI Vision
+
+For imagery authorized for OpenAI processing, start with:
+
+```bash
+pixi run dashboard-detection --openai-vision
+```
+
+Set `OPENAI_API_KEY` in the environment or repository `.env`. Select **Arrows · OpenAI Vision** in the
+**Method** menu. The default is GPT-5.4 mini. Pass `--openai-vision MODEL` to choose another model that
+supports image input and structured output in the Responses API.
+
+The dashboard sends 640 × 640 chips at 5 cm/px with pixels outside the asphalt road map blacked out and no
+added buffer. It starts with the current view and scans both loaded surveys in the background while selected.
+Each uncached nonempty tile uses one API request. Completed results, including tiles with no arrows, are cached
+in `data/detection/openai-cache/` and reused across restarts and surveys when the masked image and full model
+request match. Without an API key, each survey scan can read cached results until it reaches an uncached tile.
+Delete the cache directory to clear it.
+Hover over an arrow to see its estimated paint condition
+(**good**, **faded**, or **unassessable**) and model score. Boxes and scores are model estimates.
 
 To add a method, see [METHODS.md](METHODS.md).
 
@@ -170,11 +189,11 @@ Both surveys use the November map unless `--roi-earlier` is given.
 
 - Objects outside the road map are not found.
 - Objects larger than the tile overlap (6.4 m at 5 cm/px) can be missed.
-- Results are held in memory and lost when the server stops. Only an [invoice's files](#invoice-counted-objects) can be
+- Dashboard scan progress is held in memory and resets when the server stops. Only an [invoice's files](#invoice-counted-objects) can be
   downloaded; for detection files alone, use `pixi run roadmarks detect` ([roadmarks](roadmarks/README.md)).
 - One viewer at a time: with two tabs open, the latest request steers the model and the order of the tiles.
 - 8-bit rasters only.
-- The server listens on `127.0.0.1` only and refuses other host names. It writes nothing to disk.
+- The server listens on `127.0.0.1` only and refuses other host names. OpenAI tile results are cached on disk.
 
 ## For developers
 

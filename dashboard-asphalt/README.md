@@ -186,13 +186,15 @@ Select **SAM 3 + OpenAI Vision** from **Method**. A single local SAM 3 pass prod
 
 The dashboard skips OpenAI review on tiles where SAM 3 finds no asphalt. Selected masks and marking ratings are cached in `data/asphalt-vision/`, so the map and area calculation can reuse them without rerunning either model. The hybrid method uses a separate cache format from the earlier GPT polygon method.
 
-Both work at a fixed 10 cm per pixel on the K158 imagery, whatever the map zoom. Without a GPU, SAM 3 runs on the CPU and is far slower (not tried).
+**SAM 3 + OpenAI Vision · Strict asphalt** reviews numbered portions of SAM 3 masks independently. It keeps only regions GPT identifies as visibly finished asphalt and rejects soil, graded roadbeds, gravel, concrete, and ambiguous or mixed regions. One request reviews up to 16 regions per tile and rates markings on the accepted pavement. The method uses a separate cache key under `data/asphalt-vision/`. It can omit real asphalt where the image is ambiguous or a reviewed region contains mixed surfaces.
 
-The live map of both methods covers only the surroundings of mapped roads. To add a method, see [METHODS.md](METHODS.md).
+All live methods work at a fixed 10 cm per pixel on the K158 imagery, whatever the map zoom. Without a GPU, SAM 3 runs on the CPU and is far slower (not tried).
+
+The live map of all methods covers only the surroundings of mapped roads. To add a method, see [METHODS.md](METHODS.md).
 
 ## OpenStreetMap guide
 
-The dashboard loads the guide at startup and uses it for both live segmentation methods.
+The dashboard loads the guide at startup and uses it for all live segmentation methods.
 
 - Only pieces within 10 m of a mapped road centreline are processed, so **roads missing from OpenStreetMap are not found**.
 - SAM 3 also detects vehicles, and short gaps they leave in the road mask are filled.
