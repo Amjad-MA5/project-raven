@@ -2185,3 +2185,23 @@ thead th.num {
   color: var(--ink-3);
   font-size: 0.8rem;
 }
+
+/* Detections tab: the objects behind the counts, from the processing service */
+.detections-sources {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+.detections-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.detections-row {
+  cursor: pointer;
+}
+.detections tr.is-not-counted td {
+  opacity: 0.55;
+}

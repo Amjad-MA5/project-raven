@@ -5,7 +5,7 @@
 import { parseMeasurementJson } from '../measurements.ts';
 import { COMPLETE, simulateProcessing, STAGES, type Progress, type StageId } from '../pipeline.ts';
 import type { MeasurementSet } from '../types.ts';
-import { ServiceError, type JobRequest, type JobStatus, type ServiceClient } from './api.ts';
+import { ServiceError, type JobEvidence, type JobRequest, type JobStatus, type ServiceClient } from './api.ts';
 
 export interface RunUpdate {
   progress: Progress;
@@ -22,6 +22,8 @@ export interface Run {
   /** Calls the listener with the latest update at once, then with every new one. */
   subscribe(listener: (update: RunUpdate) => void): () => void;
   result: Promise<MeasurementSet>;
+  /** The detected objects behind the counts, after the result; null when there are none. Never rejects. */
+  evidence: Promise<JobEvidence | null>;
   /** Stops following; a service job is cancelled. */
   stop(): void;
   /** Demo only: jump to the end. */
@@ -54,6 +56,7 @@ export function demoRun(set: MeasurementSet, speed = 1): Run {
     kind: 'demo',
     subscribe: h.subscribe,
     result: Promise.resolve(set),
+    evidence: Promise.resolve(null),
     stop,
     skip: () => {
       stop();
@@ -141,10 +144,16 @@ export function serviceRun(client: ServiceClient, request: JobRequest, options: 
 
   const result = follow();
   result.catch(() => {}); // the processing view reports failures; keep them off the console
+  // Extra detail for the Detections tab: a missing or failed answer leaves the bill as it is.
+  const evidence = result.then(
+    () => (jobId ? client.evidence(jobId).catch(() => null) : null),
+    () => null,
+  );
   return {
     kind: 'service',
     subscribe: h.subscribe,
     result,
+    evidence,
     stop: () => {
       if (stopped) return;
       stopped = true;

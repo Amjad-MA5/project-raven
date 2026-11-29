@@ -4,6 +4,7 @@ import { RavenMark } from './brand.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 import { Header } from './components/Header.tsx';
 import { ImportView, type FlightSelection } from './components/ImportView.tsx';
+import { DetectionsPanel } from './components/DetectionsPanel.tsx';
 import { ProcessingView } from './components/ProcessingView.tsx';
 import { QuantitiesTable, type Focus } from './components/QuantitiesTable.tsx';
 import { RiskList } from './components/RiskList.tsx';
@@ -19,17 +20,24 @@ import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.t
 import { lineTotalCents } from './lib/numbers.ts';
 import { stageResults } from './lib/pipeline.ts';
 import { jobRequest } from './lib/processing/request.ts';
+import type { JobEvidence } from './lib/processing/api.ts';
 import { demoRun, serviceRun, type Run } from './lib/processing/run.ts';
 import { useService } from './lib/processing/useService.ts';
 import { findRisks, risksByMeasurement } from './lib/risks.ts';
 import type { ContractBoQ, MeasurementSet, Risk } from './lib/types.ts';
 
-type Tab = 'quantities' | 'risks' | 'standards' | 'export';
+type Tab = 'quantities' | 'risks' | 'standards' | 'export' | 'detections';
 /** Start page, choosing the flights, the (simulated) processing, and the bill. */
 type View = 'start' | 'import' | 'processing' | 'results';
 type Message = { kind: 'ok' | 'error'; text: string } | null;
 
-const TAB_LABEL = { quantities: 'tabQuantities', risks: 'tabRisks', standards: 'tabStandards', export: 'tabExport' } as const;
+const TAB_LABEL = {
+  quantities: 'tabQuantities',
+  risks: 'tabRisks',
+  standards: 'tabStandards',
+  export: 'tabExport',
+  detections: 'tabDetections',
+} as const;
 
 const EXAMPLE_CONTRACT = 'K158_LV_Beispiel.X86';
 const EXAMPLE_MEASUREMENTS = 'K158_Aufmass_Beispiel.json';
@@ -62,6 +70,8 @@ export function App() {
   const i18n = useMemo(() => translator(lang), [lang]);
   const [contract, setContract] = useState<ContractBoQ | null>(null);
   const [set, setSet] = useState<MeasurementSet | null>(null);
+  /** The detected objects behind a service job's counts; null for files, the example and the demo. */
+  const [evidence, setEvidence] = useState<JobEvidence | null>(null);
   const [overrides, setOverrides] = useState<Overrides>({});
   const [tab, setTab] = useState<Tab>('quantities');
   const [view, setView] = useState<View>('start');
@@ -105,6 +115,7 @@ export function App() {
       ]);
       setContract(readBoQ(x86, EXAMPLE_CONTRACT).boq);
       setSet(parseMeasurementFile(json, EXAMPLE_MEASUREMENTS));
+      setEvidence(null);
       setOverrides({});
       setFocus(null);
       setMessage(null);
@@ -141,6 +152,7 @@ export function App() {
   const onMeasurementFile = async (file: File) => {
     try {
       setSet(parseMeasurementFile(await file.text(), file.name));
+      setEvidence(null);
       setOverrides({});
       setFocus(null);
       setView('results');
@@ -186,6 +198,7 @@ export function App() {
     setOverrides({});
     setFocus(null);
     setMessage(null);
+    setEvidence(null);
     const { health, client } = service;
     if (service.status === 'connected' && client && health) {
       const next = serviceRun(client, jobRequest({ previous: flights.previous, current: flights.current }, contract));
@@ -197,6 +210,7 @@ export function App() {
         },
         () => {},
       );
+      void next.evidence.then((found) => setEvidence(found?.items.length ? found : null));
       const note = health.pipeline.simulated
         ? i18n.t('serviceSimulatedRun')
         : i18n.t('serviceRunning', { pipeline: health.pipeline.name, device: health.device });
@@ -304,7 +318,7 @@ export function App() {
                   aria-hidden
                 />
               )}
-              {(['quantities', 'risks', 'standards', 'export'] as Tab[]).map((id) => (
+              {(['quantities', 'risks', 'standards', 'export', ...(evidence ? ['detections'] : [])] as Tab[]).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -333,6 +347,7 @@ export function App() {
               {tab === 'risks' && <RiskList risks={risks} items={itemsByOz} fmt={fmt} onShow={showRisk} />}
               {tab === 'standards' && <StandardsPanel summary={summary} />}
               {tab === 'export' && <ExportPanel contract={contract} set={set} summary={summary} risks={risks} fmt={fmt} />}
+              {tab === 'detections' && evidence && <DetectionsPanel evidence={evidence} fmt={fmt} />}
             </section>
           </div>
         ) : (

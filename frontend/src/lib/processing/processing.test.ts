@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { EXAMPLE_FLIGHTS, type Flight } from '../flights.ts';
 import { parseMeasurementJson } from '../measurements.ts';
 import { exampleContract, readExample } from '../testData.ts';
-import { rasterFromService, serviceClient, ServiceError, type JobStatus, type ServiceClient } from './api.ts';
+import { rasterFromService, serviceClient, ServiceError, type JobEvidence, type JobStatus, type ServiceClient } from './api.ts';
+import { evidenceSections } from './evidence.ts';
 import { fingerprint, fingerprintRanges } from './fingerprint.ts';
 import { jobRequest } from './request.ts';
 import { serviceRun, updateFromStatus, type RunUpdate } from './run.ts';
@@ -89,6 +90,47 @@ const status = (over: Partial<JobStatus>): JobStatus => ({
   stages: {}, error: null, ...over,
 });
 
+const box = (station: number, score = 0.9, counted = true) => ({
+  cls: 'Arrows', score, bbox: [0, 0, 1, 1] as [number, number, number, number], centre: [0.5, 0.5] as [number, number],
+  station, offset: counted ? 1 : 50, counted,
+});
+const EVIDENCE: JobEvidence = {
+  crs: 'EPSG:25832', axis: true, section_length_m: 40, axis_length_m: 100,
+  items: [
+    { oz: '05.0010', flight: 'current', date: '2026-11-05', file_name: 'cur.tif', source: 'dashboard', road_map: 'pavement.tif',
+      scale: 2, classes: ['Arrows'], min_score: 0.25, max_offset_m: 30,
+      boxes: [box(5), box(25, 0.4), box(45), box(30, 0.9, false), box(85)] },
+    { oz: '05.0010', flight: 'previous', date: '2026-01-15', file_name: 'prev.tif', source: 'dashboard', road_map: 'pavement.tif',
+      scale: 2, classes: ['Arrows'], min_score: 0.25, max_offset_m: 30, boxes: [box(6)] },
+  ],
+};
+
+describe('service evidence', () => {
+  it('reads the evidence and treats 404 as none', async () => {
+    const answer = vi.fn(async (url: string) =>
+      url.endsWith('/j20261129-120000-abcd/evidence') ? json(EVIDENCE)
+        : url.endsWith('/evidence') ? json({ error: { code: 'no_evidence', message: 'none' } }, 404)
+          : json({ error: { code: 'not_done', message: 'running' } }, 409));
+    const client = serviceClient('http://x', '', answer as unknown as typeof fetch);
+    await expect(client.evidence('j20261129-120000-abcd')).resolves.toEqual(EVIDENCE);
+    await expect(client.evidence('j20261129-120000-zzzz')).resolves.toBeNull();
+    const busy = serviceClient('http://x', '', (async () => json({ error: { code: 'not_done', message: 'running' } }, 409)) as unknown as typeof fetch);
+    await expect(busy.evidence('j1')).rejects.toMatchObject({ code: 'not_done', status: 409 });
+  });
+
+  it('counts per section like the bill, and a higher score only hides boxes', () => {
+    const sections = evidenceSections(EVIDENCE, 0);
+    expect(sections.map((s) => [s.oz, s.from, s.to, s.previous, s.current])).toEqual([
+      ['05.0010', 0, 40, 1, 2],
+      ['05.0010', 40, 80, 0, 1],
+      ['05.0010', 80, 100, 0, 1],
+    ]);
+    expect(evidenceSections(EVIDENCE, 0.5).map((s) => s.current)).toEqual([1, 1, 1]);
+    const flat = evidenceSections({ ...EVIDENCE, axis: false, section_length_m: null, axis_length_m: null }, 0);
+    expect(flat.map((s) => [s.from, s.to, s.previous, s.current])).toEqual([[null, null, 1, 4]]);
+  });
+});
+
 describe('service run', () => {
   it('maps the service stages onto Raven steps, with skipped ones and the queue', () => {
     const u = updateFromStatus(status({
@@ -102,16 +144,40 @@ describe('service run', () => {
     expect(updateFromStatus(status({ state: 'done', stage: null })).progress.stage).toBe(7);
   });
 
-  const fakeClient = (statuses: JobStatus[], resultText = readExample('K158_Aufmass_Beispiel.json')) => {
+  const fakeClient = (
+    statuses: JobStatus[],
+    resultText = readExample('K158_Aufmass_Beispiel.json'),
+    evidence: () => Promise<JobEvidence | null> = async () => null,
+  ) => {
     const queue = [...statuses];
     return {
       baseUrl: 'http://x', health: vi.fn(), rasters: vi.fn(),
       createJob: vi.fn(async () => queue.shift()!),
       job: vi.fn(async (_id: string) => (queue.length > 1 ? queue.shift()! : queue[0])),
       result: vi.fn(async () => resultText),
+      evidence: vi.fn(evidence),
       cancel: vi.fn(async () => {}),
     } satisfies ServiceClient;
   };
+
+  it('reads the evidence after the result, and a failed evidence call leaves the run intact', async () => {
+    const request = { flights: {} as never, contract: { project: { name: '', number: '' }, items: [] } };
+    const ok = fakeClient([status({}), status({ state: 'done', stage: null })], undefined, async () => EVIDENCE);
+    const run = serviceRun(ok, request, { pollMs: 1 });
+    await run.result;
+    await expect(run.evidence).resolves.toEqual(EVIDENCE);
+    expect(ok.evidence).toHaveBeenCalledWith('j20261129-120000-abcd');
+
+    const broken = fakeClient([status({}), status({ state: 'done', stage: null })], undefined, async () => {
+      throw new ServiceError('unreachable', 'gone');
+    });
+    const again = serviceRun(broken, request, { pollMs: 1 });
+    await expect(again.result).resolves.toMatchObject({ source: 'job j20261129-120000-abcd' });
+    await expect(again.evidence).resolves.toBeNull();
+
+    const failed = serviceRun(fakeClient([status({}), status({ state: 'failed' })]), request, { pollMs: 1 });
+    await expect(failed.evidence).resolves.toBeNull();
+  });
 
   it('follows a job to its measurement file', async () => {
     const client = fakeClient([

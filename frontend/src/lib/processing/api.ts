@@ -84,6 +84,46 @@ export interface JobRequest {
   options?: Record<string, unknown>;
 }
 
+/** One detected object: world bounds, its place along the road axis, and whether it counts in the bill. */
+export interface EvidenceBox {
+  cls: string;
+  score: number;
+  /** [left, bottom, right, top] in the evidence's CRS. */
+  bbox: [number, number, number, number];
+  centre: [number, number];
+  /** Metres along and off the road axis; null without an axis. */
+  station: number | null;
+  offset: number | null;
+  /** False when the object is farther from the axis than the item allows: listed, not billed. */
+  counted: boolean;
+}
+
+/** The objects behind one contract item's count on one flight. */
+export interface EvidenceItem {
+  oz: string;
+  flight: 'previous' | 'current';
+  date: string;
+  file_name: string;
+  /** "dashboard" (the dashboard's background detector) or "scan" (scanned for this job). */
+  source: string | null;
+  road_map: string | null;
+  scale: number | null;
+  classes: string[];
+  min_score: number;
+  max_offset_m: number | null;
+  boxes: EvidenceBox[];
+}
+
+/** GET /jobs/<id>/evidence: the detected objects behind a finished job's counts. */
+export interface JobEvidence {
+  crs: string | null;
+  axis: boolean;
+  section_length_m: number | null;
+  /** The last section ends here, as in the bill. */
+  axis_length_m: number | null;
+  items: EvidenceItem[];
+}
+
 export class ServiceError extends Error {
   constructor(
     readonly code: string,
@@ -103,6 +143,8 @@ export interface ServiceClient {
   job(id: string): Promise<JobStatus>;
   /** The measurement file of a finished job, as text for parseMeasurementFile. */
   result(id: string): Promise<string>;
+  /** The detected objects behind a finished job's counts; null when the pipeline has none (404). */
+  evidence(id: string): Promise<JobEvidence | null>;
   cancel(id: string): Promise<void>;
 }
 
@@ -176,6 +218,14 @@ export function serviceClient(
     createJob: (request) => json<JobStatus>('POST', '/jobs', request),
     job: (id) => json<JobStatus>('GET', `/jobs/${encodeURIComponent(id)}`),
     result: async (id) => (await call('GET', `/jobs/${encodeURIComponent(id)}/result`)).text(),
+    evidence: async (id) => {
+      try {
+        return await json<JobEvidence>('GET', `/jobs/${encodeURIComponent(id)}/evidence`);
+      } catch (e) {
+        if (e instanceof ServiceError && e.status === 404) return null; // no evidence, or an older service
+        throw e;
+      }
+    },
     cancel: async (id) => {
       await call('DELETE', `/jobs/${encodeURIComponent(id)}`);
     },
