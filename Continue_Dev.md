@@ -14,28 +14,10 @@ Hackathon "Eyes in the Sky" (Johann Bunte), submission **Sun 2026-11-29 13:00**.
 - Commit only when the user asks; never push to someone else's branch (`vaish/data` belongs to a teammate – read-only).
 
 ## 1. Setup on the pod (Linux + NVIDIA)
-```bash
-git clone git@github.com:Amjad-MA5/project-raven.git && cd project-raven && git checkout danny
-# conda: install Miniforge if missing (https://github.com/conda-forge/miniforge), then
-conda env create -f environment.yml --solver=libmamba && conda activate raven
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124   # match the pod's CUDA (nvidia-smi)
-python -c "import torch, rasterio; print(torch.cuda.is_available())"   # torch + GDAL in ONE process – check early
-pip install -r requirements-cv.txt        # only when CV work starts (ultralytics, sahi, transformers)
-
-# data (gated HF dataset, needs approved account): hf auth login, then
-export HF_HUB_DISABLE_XET=1               # Xet resume stalled on the Mac; plain HTTP resumed fine
-hf download ctrl-rwth/hackathon-2026 --repo-type dataset --local-dir data/raw \
-  --include "challenges/eyes-in-the-sky/design/*" --include "challenges/eyes-in-the-sky/pointclouds/*"
-# ortho (8.2 GB, only needed for object work):  --include "challenges/eyes-in-the-sky/orthophotos/*"
-# repeat --include per pattern (with one --include, extra patterns are read as file names)
-# ortho SHA-256 starts 813505315e… ; pointclouds: 2025-01-22 1,217,071,509 B, 2026-01-15 1,101,998,383 B, 2026-11-05 965,143,013 B
-
-python -m raven ingest     # ~1 min: point clouds -> 0.5 m grids, LandXML -> rasters (data/derived/)
-python -m raven run        # ~45 s: quantities -> outputs/run_<ts>/ and outputs/latest/
-python -m raven validate   # ~6 min: accuracy checks -> outputs/validation/accuracy.md (+ 1.0 m grid variant)
-python -m pytest -q tests  # 6 synthetic engine tests
-```
-Put `data/` on the pod's network volume if the pod may be stopped (container disk is wiped).
+See [`SETUP.md`](SETUP.md): Pixi environments (`default`, GPU `detect`), Hugging Face + sciebo data with
+checksums, private backup restore and rebuild. On the current pod, `data/` and `outputs/` are symlinks into the
+persistent volume `/workspace/raven-data/`. The Pixi environments live on the container disk, because the volume
+refuses the package cache's file operations, so after a pod reset run `pixi install` again.
 
 ## 2. What exists (P1 = height-vs-design engine, done)
 | Path | What |
@@ -122,7 +104,7 @@ labels · P7 materials inventory (pitch bonus).
 - `pgrep -f "<pattern>"` matches the waiting shell's own command line → wait loops never end. Use a pid file / `$!`.
 - macOS-only: pip torch + conda GDAL → duplicate libomp segfault. On Linux test `import torch, rasterio` together.
 - laspy `LazrsParallel` + `fork` (DataLoader workers) can deadlock (teammate's finding) – use single-threaded lazrs in workers.
-- Ortho: never read it whole (12.6 Gpx); use rasterio windows/overviews (`scripts/explore_ortho.py:open_ortho`).
+- Ortho: never read it whole (12.6 Gpx); use rasterio windows/overviews (`out_shape=` picks an overview).
 - LandXML points are N E Z (swap); line-only "Linien" surfaces have no faces; TINs are triangle soup.
 
 ## 8. Linux pod verification (Pixi)
@@ -236,8 +218,7 @@ backup archive (§3 of SETUP), not in git.
 - **Experiment labeller.** `raven/experiment/labeler.{py,html}` is a local web tool for the Codex experiment pack in
   `outputs/experiment/`. It has point labels with native-resolution texture crops, and patch painting/polygon/fill
   tools that write a gap-free, overlap-free partition to `gt_patches.gpkg`. Run
-  `pixi run python -m raven.experiment.labeler`. `raven/experiment/pack.py` and `config/experiment.yaml` are an
-  unused alternative pack builder.
+  `pixi run python -m raven.experiment.labeler`.
 - **Experiment result (scored after the 60-minute window).** All 210 points and the six reference patches were
   human-labelled. 95 m² (2.5 %) of patch gaps were filled with the nearest human class, marked
   `label_source = agent:nearest-fill`. The decision rules select C (RF + DINOv2), but only because of January, where
@@ -251,14 +232,39 @@ backup archive (§3 of SETUP), not in git.
   `source` field (`model` / `model-checked`), dashed unchecked boxes, **C** to confirm, `[` `]` to step through, and
   class colours. After the user's audit, the label file holds 60 boxes: 49 Arrows, 5 Manhole, 4 Gully, 1 Bike Symbol,
   2 unassigned.
-- **Next: road-marking detector (agreed design, not built yet).**
-  1. ROI = November pavement mask (`outputs/segmentation/latest/pavement.tif`, 0.25 m) dilated 1.5 m. 43 of 49 arrows
-     lie inside it and all are within 0.4 m. The design OKD footprint misses the north stretch. The user labelled
-     every mark inside the ROI. Marks on old roads outside it may be unlabelled, so blank imagery outside the ROI in
-     both training and inference.
-  2. Image at 5 cm (orthophoto overview level 0, 2×). An arrow is ~36×104 px. 640 px tiles (32 m), stride 512.
-  3. Export COCO JSON (rotated outline as segmentation) and Pascal VOC XML from the same tiles.
-  4. Arrows only (the other classes have 0–5 examples). Small YOLO in `pixi run -e detect`. Spatial
-     train/val/test split. Then run over the whole ROI and import new detections as `source: "model"` boxes to audit.
-  5. The `detect` env (torch + ultralytics in `pixi.toml`) did not fit on the 50 GB container disk. Install it on
-     the volume.
+- **Road-marking detector: built, in [`detection/`](detection/README.md) (portable package `roadmarks`).**
+  Inputs are the orthophoto and a road map (the November pavement mask, grown by 1.5 m; pixels outside are blanked).
+  It scans tiles, downsampled 2× (5 cm) or 5× (12.5 cm), and returns boxes in native ortho pixels, plus
+  JSON/GeoJSON/CSV and annotator boxes. The dataset exports YOLO, COCO JSON and Pascal VOC, with a spatial split
+  where the stricter split owns overlapping pixels. Arrows only (49 labelled). The clearest gain came from a
+  balanced training stream (test AP 0.59 → 0.69 at 5 cm, precision 1.00). Public RoadTrafficMARKS (Zenodo,
+  CC-BY-4.0, ~12k aerial arrows) used alone gives test AP 0.71 at 12.5 cm. Fine-tuning on our ~30 arrows and
+  copy-paste augmentation did not improve test. Larger models (yolo11s/m) were running on 2026-11-29. Results and
+  commands: `detection/README.md`. The run outputs are in `outputs/detection/` and the public data in
+  `/workspace/external/`.
+
+## 19. Zero-shot surface models and height fusion (2026-11-29, V4/V5)
+
+`pixi run -e detect python -m raven fuse` runs SegFly-Firefly (DINOv3 ViT-B/16, CC BY-NC-SA 4.0) at 2.5 cm on the
+November orthophoto, strictly inside the design corridor (EP or OKD, bridge excluded), and crosses the visible
+material with the cleaned flight height against EP/OKD (`layers.classify`, L1/L4 tolerances). Outputs under ignored
+`outputs/surface_fusion/latest_<date>/`: `material_0p5m.tif`, `pavement_25cm.tif` (same format as the segmentation
+pavement mask), `fused_state_0p5m.tif` (legend in `fused.json`), `review_zones.geojson`, quick-look PNG.
+Informational only (T2). The model clones live in `/root/external/` (container disk: re-clone after a pod reset;
+the network volume refuses `git clone`). If `pixi install -e detect` hangs after installing, call
+`.pixi/envs/detect/bin/python` directly.
+
+- **Bake-off** (`scripts/explore_surface_models.py`, results `outputs/segfly/bakeoff/`): SegFly 2.5 cm wins by the
+  fixed rule — November test sections IoU 0.929 (current RGB/texture model 0.740), November patch macro F1 0.57,
+  asphalt area +1.6 %. SegFormer (Semantic Drone Dataset) peaks at 0.863 and calls the January site paved-area;
+  the ensemble does not beat SegFly. January stays weak for every model.
+- **Fusion, November corridor (180k m²):** 46.6k m² paved and finished by height (96 % of the geometric finished
+  area); 6.2k m² paved between the base top and OKD − 5 cm (partial package / L4 evidence); 2.0k m² paved below the
+  package; 10.1k m² paved outside the road design (review); 64 review zones. Paved within 3/5/8 cm of OKD:
+  34.9k / 46.6k / 50.9k m². Inside the corridor the test-section IoU is 0.914 (old model 0.740).
+- **January phantom asphalt** sits outside the road footprint or metres below the package, so the fusion flags it
+  for review instead of calling it finished (1 m² of finished asphalt across three January tiles).
+- **Detector ROI:** all 38 labelled arrows inside the corridor are on the new pavement mask; 11 of 49 arrows lie
+  outside EP/OKD and are lost by the strict corridor rule.
+- Open: about 39k m² of "above design", mostly vegetated side slopes above EP + topsoil + 10 cm — check the side
+  design (L2/M4) before reading it as stockpile.

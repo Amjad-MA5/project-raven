@@ -42,6 +42,9 @@ opencv-python-headless = "*"
 torch = "*"
 torchvision = "*"
 ultralytics = "*"
+# zero-shot surface models (raven.surface_fusion, ASSUMPTIONS V4)
+transformers = ">=5"
+safetensors = "*"
 
 [environments]
 detect = ["detect"]

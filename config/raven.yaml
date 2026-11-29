@@ -93,3 +93,17 @@ uncertainty:
 backend:
   native_surfaces: true               # build an evaluated native candidate when dated training data exists
   reference: data/labels/backend/reference.gpkg  # optional visually reviewed routes and samples
+
+surface_fusion:                         # V4/V5: visible material x height vs EP/OKD, informational only (T2)
+  model: segfly                         # V4: segfly | segformer | ensemble (choose by scripts/explore_surface_models.py)
+  model_dir: /root/external             # local clones: SegFly-Firefly/, dinov3/, segformer-sdd/ (not in git)
+  gsd_m: 0.025                          # V4: inference resolution (best on the Nov test sections)
+  context_m: 8.0                        # orthophoto read around each block; output only inside the corridor
+  block_m: 64
+  window_px: 640                        # SegFly training input size
+  overlap_px: 160
+  batch: 8
+  review_min_zone_m2: 50                # V5: review zones smaller than this are not listed
+  orthophotos:                          # dated orthophotos (relative to paths.raw; glob allowed)
+    "2026-01-15": orthophotos/*260115*GeoTIFF*.tiff
+    "2026-11-05": orthophotos/K158_2026-11-05.tif

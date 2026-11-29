@@ -5,7 +5,7 @@
 # PyTorch is NOT listed here on purpose – install it per platform afterwards:
 #   macOS (MPS):        pip install torch torchvision
 #   Linux + CUDA 12.x:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
-# Then the CV extras:   pip install -r requirements-cv.txt
+# Then the CV extras:   pip install ultralytics transformers   (on Linux prefer `pixi install -e detect`)
 name: raven
 channels:
   - conda-forge

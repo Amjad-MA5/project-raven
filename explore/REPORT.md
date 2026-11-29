@@ -2,6 +2,11 @@
 
 _Exploration run 2026-11-27, ~1.5 h, on the laptop. All numbers reproducible with `scripts/explore_*.py` (conda env `raven`)._
 
+> **Archived 2026-11-29.** The one-off `scripts/explore_*.py` scripts, the viewer and the JSON/CSV summaries cited
+> below were removed from the repo. Get them from git history at commit `3d91b71`. Still in use:
+> `scripts/explore_corridor_scan.py` (OWLv2 candidates), `scripts/explore_design.py` (its LandXML parser) and
+> `explore/scan_review_labels.csv` (read by `raven segment`, the backend and the preview).
+
 ## TL;DR
 1. **Processed products, no photogrammetry needed.** 3 photogrammetric point clouds (01/2025, 01/2026, 11/2026, ~105–150 pts/m² on ~1 km² corridor), 1 orthophoto (11/2026 only, 2.49 cm/px), 2 LandXML design surfaces (EP = subgrade, OKD = finished asphalt). **No DSM rasters → we grid them ourselves (takes ~20 s per flight).** **Reference quantities not yet received.**
 2. **Flights are already co-registered** (Propeller, likely GCP-based): horizontal shift **0–6 cm**, vertical offset **−1…+3 cm (NMAD 4–5 cm)** on hard stable surfaces, no tilt. **No alignment fix needed** beyond an optional constant vertical bias per pair.

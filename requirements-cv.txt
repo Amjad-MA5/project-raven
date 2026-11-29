@@ -1,4 +1,0 @@
-# Detection / training extras – install AFTER torch (see environment.yml header)
-ultralytics
-sahi
-transformers

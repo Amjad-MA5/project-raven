@@ -1,4 +1,4 @@
-"""CLI:  python -m raven ingest [--force] | run [--out DIR] [--force-ingest] | validate [--out DIR] [--no-coarse] | precision [--out DIR] | segment [--out DIR]"""
+"""CLI:  python -m raven ingest [--force] | run [--out DIR] [--force-ingest] | validate [--out DIR] [--no-coarse] | precision [--out DIR] | segment [--out DIR] | fuse [--model M] [--date D]"""
 import argparse
 import logging
 from pathlib import Path
@@ -9,7 +9,7 @@ from raven import pipeline
 
 def main():
     ap = argparse.ArgumentParser(prog="raven")
-    ap.add_argument("command", choices=["ingest", "run", "validate", "precision", "segment", "analyze", "review-apply", "export", "segment-native", "surface-score"])
+    ap.add_argument("command", choices=["ingest", "run", "validate", "precision", "segment", "analyze", "review-apply", "export", "segment-native", "surface-score", "fuse"])
     ap.add_argument("--config", default="config/raven.yaml")
     ap.add_argument("--force", "--force-ingest", dest="force", action="store_true", help="rebuild cached grids")
     ap.add_argument("--out", default=None, help="output directory (default outputs/run_<timestamp>)")
@@ -20,6 +20,8 @@ def main():
     ap.add_argument("--decisions", help="review batch JSON file")
     ap.add_argument("--dry-run", action="store_true", help="review-apply: print a proposed diff without saving")
     ap.add_argument("--labels", help="returned copy of the native blind review GeoPackage")
+    ap.add_argument("--model", help="fuse: segfly | segformer | ensemble (default from config)")
+    ap.add_argument("--date", help="fuse: flight date (default the latest)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     if a.command in ("segment-native", "surface-score"):
@@ -48,6 +50,9 @@ def main():
     cfg = load_config(a.config)
     if a.command == "ingest":
         pipeline.ingest(cfg, force=a.force)
+    elif a.command == "fuse":
+        from raven import surface_fusion
+        print(surface_fusion.run(cfg, a.model, a.date, a.out) / "fused.json")
     elif a.command == "segment":
         from raven import segmentation
         out = Path(a.out) if a.out else cfg.outputs_dir / "segmentation"

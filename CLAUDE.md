@@ -24,6 +24,8 @@ pixi run python -m raven run [--validate]               # quantities -> outputs/
 pixi run python -m raven validate [--no-coarse]         # standalone accuracy checks -> outputs/validation/accuracy.md
 pixi run python -m raven precision                      # opt-in ±2 cm road-height inspection -> outputs/precision/
 pixi run python -m raven segment                        # Nov orthophoto pavement/drainage segmentation (needs data/labels/pavement/)
+pixi run -e detect python -m raven fuse [--model segfly] [--date D]  # zero-shot surface material x height vs EP/OKD in the corridor -> outputs/surface_fusion/ (V4/V5)
+pixi run -e detect python -m scripts.explore_surface_models          # model bake-off on the private references
 pixi run python -m raven analyze --config config/raven.yaml               # versioned backend bundle -> outputs/backend/run_<id>/
 pixi run python -m raven review-apply --run DIR --decisions batch.json [--dry-run]
 pixi run python -m raven export --run DIR --revision r0000
@@ -54,7 +56,9 @@ There is no linter or build step. Raw data comes from the gated HF dataset `ctrl
 - `native_*.py`: native-resolution orthophoto surface candidate that plugs into a backend run (`segment-native`, `surface-score`).
 - `preview.py`: builds the offline HTML walkthrough (template `raven/pipeline_preview.html`) from the latest engine or backend run.
 
-`scripts/explore_*.py` are one-off exploration scripts behind `explore/REPORT.md`. They are not part of the pipeline.
+**`detection/`** is the road-marking detector, a standalone package (`roadmarks`) with no imports from `raven`, kept portable on purpose. Run it from `detection/` with `pixi run -e detect python -m roadmarks dataset|augment|train|evaluate|detect`. Its tests are `pixi run -e detect python -m pytest -q detection/tests`. It reads the ortho plus a road map (the `raven segment` pavement mask) and writes boxes in native ortho pixels. See `detection/roadmarks/README.md` (run/integrate) and `detection/README.md` (datasets, split, results).
+
+`scripts/explore_corridor_scan.py` (OWLv2 candidates → `explore/scan_review_labels.csv`, read by `raven segment`, the backend and the preview) and its parser `scripts/explore_design.py` are the only exploration scripts kept. The others, the old viewer and the JSON/CSV summaries behind `explore/REPORT.md` were removed on 2026-11-29 and are in git history (commit `3d91b71`). `scripts/explore_surface_models.py` is the current surface-model bake-off.
 
 ## Data gotchas
 
