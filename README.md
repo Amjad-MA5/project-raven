@@ -2,6 +2,8 @@
 
 **Drone flights over a road site, turned into a bill the client can check.**
 
+Demo Video (Dashboard): https://drive.google.com/file/d/1PYva0rIJts133Ct_L7RpvmnzqzzStH97/view?usp=sharin
+
 Raven takes two drone surveys of a construction site, works out what was built in between, matches
 it to the contract and prepares the interim invoice with the documentation German public clients
 expect. Built for the CTRL Construction Robotics Hackathon 2026 (challenge "Eyes in the Sky") on the
