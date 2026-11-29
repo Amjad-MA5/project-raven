@@ -1,6 +1,6 @@
 # dashboard
 
-Navigate the K158 orthophotos in the browser while the selected model proposes **road instances** in the area you are viewing. One instance represents a continuous road stretch; a turn or junction starts a new instance. The rasters are read by window through [`tif-loader`](../tif-loader/README.md).
+Navigate the K158 orthophotos in the browser while the selected model segments the **asphalt road surface** in view. All detected asphalt pixels appear as one combined mask. The rasters are read by window through [`tif-loader`](../tif-loader/README.md).
 
 ```bash
 pixi install -e sam3                  # once: PyTorch + Transformers
@@ -20,15 +20,26 @@ pixi run dashboard newer.tif --before older.tif     # compare any two georeferen
 
 The default pair is the 2026-11-05 and 2026-01-15 K158 orthophotos under `data/bunte-geotiff/`. The dashboard opens in **Swipe** mode. `scripts/dashboard.sh --download-data` downloads only these two rasters; without the option, the script expects them to be present already. For another pair, pass the newer TIFF as `src` and the older one with `--before`.
 
-On a remote machine, forward the port (VS Code → **Ports** → `8097`). SAM 3 loads in the background. The Model menu also offers **OpenAI Vision · GPT-5.4 mini**; set `OPENAI_API_KEY` in the server environment before choosing it. The model selection is per browser session.
+On a remote machine, forward the port (VS Code → **Ports** → `8097`). The default method loads in the background. The menu also offers **OpenAI Vision · GPT-5.4 mini**; set `OPENAI_API_KEY` in the server environment before choosing it. The method selection is per browser session.
 
 ### OpenStreetMap road graph
 
-Build a mapped centerline graph for the November K158 orthophoto and use it to guide SAM 3.
+The OSM guide uses mapped centerlines to focus road-mask segmentation and fill short
+vehicle gaps where image road pixels connect across an OSM corridor. It does not split the
+detected road area into separate stretches.
+
+The workspace already includes an OSM graph for the November K158 survey, so start with:
 
 ```bash
-pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm
-pixi run dashboard --roads data/roadgraph/k158-osm --port 8103
+pixi run -e sam3 dashboard --roads data/roadgraph/k158-osm --port 8103
+```
+
+To create or refresh that reference graph, build the OSM graph only. This does not run the
+road segmentation model:
+
+```bash
+pixi run -e sam3 roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm
+pixi run -e sam3 dashboard --roads data/roadgraph/k158-osm --port 8103
 ```
 
 The builder queries OSM through Overpass, uses OSMnx to preserve road junctions and way IDs,
@@ -44,31 +55,34 @@ pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k15
   --osm-xml data/roadgraph/k158-osm/source.osm
 ```
 
-The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 runs only at 10 cm/px for visible
-chips near OSM roads. It does not analyze coarse zoom levels or adjacent chips ahead of the view.
-It matches detected road stretches to nearby OSM edges and uses those edge IDs to keep matched stretches joined across image chips.
-SAM 3 also detects cars, vans, trucks and buses. Their pixels are removed from the road result,
-then filled as road where the image road mask connects across a short gap inside a matched OSM
-corridor. Choose **OSM reference graph** in the Model menu to inspect mapped centerlines
-and construction ways. The graph can include features outside valid survey imagery and reflects
-OSM coverage and tagging at extraction time. Unmatched image detections are retained. Road width
-and pavement area still come from the imagery segmentation. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
+The dashboard starts with **SAM 3** when an OSM guide is available. SAM 3 is prompted for asphalt
+pavement and its visible outer edge. Segmentation uses a fixed 10 cm/px scale, independent of map zoom. Each
+registered method processes visible chips in batches and caches results. With OSM guidance enabled, every inference method only
+processes visible chips within 10 m of an OSM centerline; it does not run coarse preview passes or
+process adjacent chips ahead of the view. The guide can fill short gaps beneath detected vehicles
+where the image road mask connects across the mapped corridor. Roads absent from the OSM graph are
+not searched. Choose **OSM reference graph** in the Model menu to inspect mapped centerlines and
+construction ways. The graph can include features outside valid survey imagery and reflects OSM
+coverage and tagging at extraction time. Image detections remain the source of the road mask and
+area measurement. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
 
 ## Using it
+
+See [METHODS.md](METHODS.md) for the provider contract and steps to add another segmentation method.
 
 | Action | How |
 |---|---|
 | Move | drag, arrow keys or `W` `A` `S` `D` (`Shift` for bigger steps), or click the small overview map |
 | Zoom | wheel, double click, `+` `−`; `0` shows the whole raster |
-| Show or hide road instances | the checkbox or `H`; adjust **opacity** with the slider |
+| Show or hide the road mask | the checkbox or `H`; adjust **opacity** with the slider |
 | Filter | the **minimum score** slider (0.30 to 0.95, instant) |
-| Choose a road model | SAM 3 runs locally; OpenAI Vision · GPT-5.4 mini returns polygon proposals |
+| Choose a segmentation method | SAM 3 runs locally; OpenAI Vision · GPT-5.4 mini returns approximate road areas |
 | Compare surveys | choose **Swipe**, **Latest**, **Earlier**, or **Difference**; drag the swipe handle or use its slider |
 | Share a place | the address bar holds `#E=…&N=…&width=…` (EPSG:25832 metres) |
 
 **Difference** colors larger RGB changes amber to make them easier to spot. It is an imagery comparison, not a construction-change measurement: lighting, shadows, and seasonal appearance can also change between flights. The map marks areas without shared imagery with a hatch.
 
-Dashed squares are areas still being segmented; until one is ready, it shows what another detail level found there. Masks stay in memory, so going back to a place is immediate. The overview map shows road found so far.
+Dashed squares mark visible chips still being segmented. Only a chip's completed fixed-scale mask is shown; masks stay in memory, so revisiting a place reuses cached results. The overview map shows road found so far.
 
 ## Road graph (precomputed)
 
@@ -114,14 +128,14 @@ That OKD is the pavement surface and EP the earthwork formation is inferred from
 
 ## How it works
 
-- SAM 3 uses the prompt `road segment: one continuous stretch between turns or junctions` and preserves its returned instance masks. The OpenAI option asks GPT-5.4 mini for one polygon per road stretch, splitting at turns and junctions, then rasterizes those polygons. The OpenAI polygons are approximate; this model is not a pixel-mask segmenter.
+- Each provider returns a shared confidence mask and may return instance labels or occlusions. SAM 3 uses an asphalt-pavement prompt. OpenAI Vision · GPT-5.4 mini returns approximate polygons, which the adapter rasterizes into the shared mask format.
 - **Turns always start a new instance, whichever model is used.** Whatever the model returns, `turns.py` cuts each instance on its skeleton: wherever the centre line has bent more than 30 degrees from where the stretch began (a sharp corner or a long gradual bend), and at every junction. Stretches under 8 m are absorbed by a neighbour. The cut only relabels pixels; confidence and the road/not-road decision are untouched. Tune with `TurnConfig(turn_deg=..., min_len_m=...)`, or `Analyzer(..., split_turns=False)` for raw model instances.
 - **Each instance has its own colour, and a road keeps it across chips.** `tracker.py` joins instances of neighbouring chips (same detail level) that meet at the shared edge with headings within `turn_deg`, so a road crossing a chip edge stays one track with one id and one colour. Track ids are the page colours (golden-angle hue, so neighbours differ).
-- `/api/tracks?model=sam3` returns every track (id, pieces, length m, area m2, mean score, centre lines in EPSG:25832); `/api/tracks.geojson?model=sam3` returns the centre lines as GeoJSON. Lengths are along the centre line of the segmented area, not surveyed quantities.
-- **Any model plugs in** via `harness.py`: `load()` plus `segment(rgb, floor) -> RoadSegmentation`, or subclass `PolygonRoadModel` and return outlines from `propose()`. `check_model(model)` validates an adapter before it goes into `Analyzer(..., segmenters={"name": model})`; set `display_name` for the model menu.
-- The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 5, 10, 20 or 40 cm/px. **auto** picks the level from the size of the view (zoomed right out, 40 cm/px); fix it with the **detail** menu.
-- Only the central 756 × 756 pixels of each result are kept (38, 76, 152 or 305 m). These squares tile the raster without overlap; the surrounding margin gives the model context.
-- One worker processes one chip at a time. The newest view goes to the front, nearest the centre first; when the view is finished, the surrounding chips are done ahead.
+- `/api/tracks?model=<id>` returns tracks for the selected provider; `/api/tracks.geojson?model=<id>` returns the centre lines as GeoJSON. Lengths are along the centre line of the segmented area, not surveyed quantities.
+- **Add a method** by implementing the `RoadModel` contract in `harness.py` and registering it in `register_segmenters()`; `METHODS.md` documents the output format, metadata, and registration steps.
+- The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 10 cm/px. Map zoom changes which chips are visible, not the segmentation scale.
+- Only the central 756 × 756 pixels of each result are kept (75.6 m square); these cores tile the raster without overlap, and the surrounding 12.6 m margin gives the model context.
+- One worker processes one visible chip at a time. Results are cached by chip and reused when revisiting a place. With the OSM guide enabled, only chips near mapped centerlines are queued.
 
 ## Limits
 
@@ -137,4 +151,29 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 
 ## Files
 
-`raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).
+`raven_dashboard/road_tracking/`: `grid.py` (fixed-scale chips), `analyzer.py` (provider queue and mask cache), `detector.py` (built-in SAM 3 and OpenAI Vision providers), `turns.py` (optional turn splitting), `tracker.py` (track ids, quantities, GeoJSON), `harness.py` (provider contract and adapters). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).
+
+### Measure newly detected road area
+
+Start the dashboard with both orthophotos. In the Survey comparison panel, draw a cut across the
+displayed asphalt mask, click the side to include, then draw a second cut across the road. The mask
+edge closes the sides of the selected region. Add more cuts to move the far boundary, then click
+**Finish region** and **Calculate area in region**. The selected inference method segments both surveys at
+the shared analysis scale. The page shows progress while it builds the two road masks, then
+reports the road area in each survey, newly detected area, area no longer
+detected, net area change and shared image coverage inside the selected region.
+
+```sh
+pixi run -e sam3 dashboard
+```
+
+The **Newly detected road** view highlights pixels classified as road only in the
+latest survey. Both orthophotos must cover a pixel for it to contribute. Swipe
+lets you check apparent additions near existing pavement, where alignment or
+segmentation differences can affect the estimate. Resurfacing an existing road
+does not add to its detected footprint.
+
+For a precomputed comparison, pass `--before-mask` and `--after-mask` when
+starting the dashboard. The default K158 mask paths are
+`data/roadgraph/k158-260115/road_mask.tif` and
+`data/roadgraph/k158-261105/road_mask.tif`.

@@ -3,8 +3,8 @@
   python -m raven_dashboard.roadgraph.report overlay <ortho.tif> <graph folder> <out.png> [--window x0,y0,x1,y1]
   python -m raven_dashboard.roadgraph.report compare <ortho.tif> <graph folder> <out folder> --window x0,y0,x1,y1
 
-``compare`` runs the live per-chip pipeline (SAM 3 with its stretch prompt, level 4) over the
-same window and reports both. The figures show the imagery: keep them out of the repository.
+``compare`` runs the live per-chip SAM 3 pipeline at level 4 over the same window and reports
+both. The figures show the imagery: keep them out of the repository.
 """
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def window_totals(roads: RoadGraph, window) -> dict:
 
 def per_chip(source, coverage, window, level: int = 4):
     """The live pipeline over a window: ``(analyzer, chips)`` once every chip is done."""
-    analyzer = Analyzer(source, coverage, Sam3Road(), cache_entries=100_000)
+    analyzer = Analyzer(source, coverage, segmenters={"sam3": Sam3Road()}, cache_entries=100_000)
     analyzer.segmenters["sam3"].load()
     chips = grid.chips_in_view(window, level, coverage, 100_000)
     for chip in chips:

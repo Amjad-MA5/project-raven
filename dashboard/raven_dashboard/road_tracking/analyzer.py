@@ -6,6 +6,7 @@ inference. Nothing is written to disk.
 from __future__ import annotations
 
 import io
+import re
 import threading
 import time
 import traceback
@@ -15,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from . import grid
+from .harness import RoadModel
 from .tracker import RoadTracker
 from .turns import TurnConfig, split_at_turns
 
@@ -44,8 +46,10 @@ def read_chip(source, chip) -> tuple[np.ndarray, np.ndarray]:
 
 
 class Analyzer:
-    def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000,
-                 split_turns: bool = True, turn_config: TurnConfig | None = None, osm_guide=None):
+    def __init__(self, source, coverage, segmenter=None, *, segmenters: dict[str, RoadModel] | None = None,
+                 default_model: str | None = None,
+                 cache_entries: int = 5000, split_turns: bool = True,
+                 turn_config: TurnConfig | None = None, osm_guide=None):
         self.source, self.coverage = source, coverage
         self.osm_guide = osm_guide
         self.split_turns, self.turn_config = split_turns, turn_config or TurnConfig()
@@ -53,16 +57,30 @@ class Analyzer:
         self.resolution = float((info.get("resolution") or [0.025])[0])
         self._transform = info.get("transform")
         self._trackers: dict[str, RoadTracker] = {}
-        self.segmenters = {"sam3": segmenter}
-        self.segmenters.update(segmenters or {})
+        self.segmenters = dict(segmenters or {})
+        if segmenter is not None:             # compatibility for existing Analyzer(source, coverage, model) callers
+            self.segmenters.setdefault("sam3", segmenter)
+        if not self.segmenters:
+            raise ValueError("register at least one road segmenter")
+        invalid_methods = [name for name, method in self.segmenters.items()
+                           if not isinstance(method, RoadModel)]
+        if invalid_methods:
+            raise TypeError(f"segmenters must implement load() and segment(rgb, floor): {invalid_methods}")
+        invalid_ids = [name for name in self.segmenters
+                       if name == "graph" or not re.fullmatch(r"[a-z0-9-]+", name)]
+        if invalid_ids:
+            raise ValueError(f"segmenter ids must be lowercase slugs and cannot use 'graph': {invalid_ids}")
+        self.default_model = default_model or next(iter(self.segmenters))
+        if self.default_model not in self.segmenters:
+            raise ValueError(f"unknown default segmenter: {self.default_model}")
         self.cache_entries = cache_entries
-        self.active_model = "sam3"
-        self._states = {name: {"state": "loading", "message": f"loading {name}"}
+        self.active_model = self.default_model
+        self._states = {name: {"state": "idle", "message": "ready when selected"}
                         for name in self.segmenters}
         self._errors = {name: None for name in self.segmenters}
-        self.model_state, self.model_message = "loading", "loading SAM 3"
+        self.model_state, self.model_message = "idle", "ready when selected"
         self.last_error: str | None = None
-        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, instance PNG)
+        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, binary road mask PNG)
         self._failed: dict = {}                         # (model, chip) -> time of failure
         self._queue: list = []
         self._cond = threading.Condition()
@@ -80,64 +98,90 @@ class Analyzer:
         if self._thread.is_alive():
             self._thread.join(timeout=10)
 
-    # ---- called by request threads -------------------------------------------------
-    def request(self, view, level: int | None = None, model: str = "sam3") -> dict:
-        """Make this provider's view the work to do and report its cached results."""
+    def wait_for_model(self, model: str | None = None) -> dict:
+        """Load a segmenter once and wait for its ready or error state."""
+        model = model or self.default_model
         if model not in self.segmenters:
             raise ValueError(f"unknown segmenter: {model}")
-        osm_guided = model == "sam3" and self.osm_guide is not None
-        if osm_guided and (level is None or level == 4):
-            chips = grid.chips_in_view(view, 4, self.coverage, grid.MAX_CHIPS)
-            used = 4 if chips is not None else None
-            chips = chips or []
-        elif osm_guided:
-            used, chips = level, []
-        else:
-            used, chips = grid.plan_view(view, self.coverage, level)
+        with self._cond:
+            while self._states[model]["state"] == "loading" and not self._stop:
+                self._cond.wait()
+            if self._states[model]["state"] in {"ready", "error"}:
+                return dict(self._states[model])
+            self._states[model] = {"state": "loading", "message": f"loading {self._display_name(model)}"}
+            if self.active_model == model:
+                self.model_state, self.model_message = "loading", self._states[model]["message"]
+        try:
+            message = self.segmenters[model].load()
+            state = {"state": "ready", "message": str(message)}
+        except Exception as exc:
+            traceback.print_exc()
+            message = str(exc) if isinstance(exc, RuntimeError) else \
+                f"{self._display_name(model)} failed to load ({type(exc).__name__}); see the server log"
+            state = {"state": "error", "message": message}
+        with self._cond:
+            self._states[model] = state
+            self._errors[model] = message if state["state"] == "error" else None
+            if self.active_model == model:
+                self.model_state, self.model_message = state["state"], state["message"]
+            if state["state"] == "error":
+                self.last_error = message
+            self._cond.notify_all()
+            return dict(state)
+
+    def _display_name(self, model: str) -> str:
+        segmenter = self.segmenters[model]
+        return getattr(segmenter, "display_name", None) or model
+
+    # ---- called by request threads -------------------------------------------------
+    def request(self, view, level: int | None = None, model: str | None = None) -> dict:
+        """Make this provider's view the work to do and report its cached results."""
+        model = model or self.default_model
+        if model not in self.segmenters:
+            raise ValueError(f"unknown segmenter: {model}")
+        osm_guided = self.osm_guide is not None
+        used = grid.ANALYSIS_LEVEL
+        with self._cond:
+            now = time.monotonic()
+            skip = {chip for (name, chip), _ in self._results.items() if name == model}
+            skip.update(chip for (name, chip), failed in self._failed.items()
+                        if name == model and now - failed < RETRY_SECONDS)
+        include = self.osm_guide.has_roads if osm_guided else None
+        chips, more = grid.next_chips_in_view(
+            view, used, self.coverage, grid.MAX_CHIPS, skip, include)
         with self._cond:
             self.active_model = model
             self.model_state = self._states[model]["state"]
             self.model_message = self._states[model]["message"]
-            if osm_guided and used != 4:
+            cached_masks = self._cached_in(view, model)
+            if osm_guided and not chips and not more and not cached_masks:
                 self._queue = []
-                return {"mode": "zoom-in", "level": used, "chips": [], "pending": 0,
-                        "masks": self._cached_in(view, model), "segmenter": model,
+                return {"mode": "empty", "level": used, "fixedLevel": used, "chips": [],
+                        "pending": 0, "masks": [], "segmenter": model,
                         "summary": self.tracker(model).summary(), **self._status(model)}
-
-            if used is None:
-                self._queue = []
-                return {"mode": "overview", "level": None, "chips": [], "pending": 0,
-                        "masks": self._cached_in(view, model), "segmenter": model,
-                        "summary": self.tracker(model).summary(), **self._status(model)}
-
-            if osm_guided:
-                chips = [chip for chip in chips if self.osm_guide.has_roads(chip)]
-                if not chips:
-                    self._queue = []
-                    return {"mode": "empty", "level": used, "chips": [], "pending": 0,
-                            "masks": [], "segmenter": model,
-                            "summary": self.tracker(model).summary(), **self._status(model)}
 
             wanted = [c for c in chips if self._todo(c, model)]
-            ahead = [] if osm_guided else [c for c in grid.ring(chips, self.coverage) if self._todo(c, model)]
-            self._queue = [(model, c) for c in (wanted + ahead)] if self.model_state != "error" else []
+            self._queue = [(model, c) for c in wanted] if self.model_state != "error" else []
             self._cond.notify_all()
 
-            states, masks = [], []
+            states = []
             for chip in chips:
                 key = (model, chip)
                 if key in self._results:
                     state = "done"
                     self._results.move_to_end(key)
-                    if self._results[key] is not None:
-                        masks.append(self._describe(chip, model))
                 else:
                     state = "failed" if key in self._failed else "pending"
                 states.append({"id": chip.id, "core": chip.core, "state": state})
-            return {"mode": "detail", "level": used, "chips": states,
-                    "pending": len(wanted) if self.model_state != "error" else 0,
-                    "masks": masks, "segmenter": model,
+            response = {"mode": "detail", "level": used, "chips": states,
+                    "pending": (len(wanted) + int(more)) if self.model_state != "error" else 0,
+                    "masks": cached_masks, "segmenter": model,
                     "summary": self.tracker(model).summary(), **self._status(model)}
+            response["fixedLevel"] = used
+            response["more"] = more
+            if osm_guided:
+                response["osmGuided"] = True
+            return response
 
     def _todo(self, chip, model: str) -> bool:
         """Not segmented yet, and not failed a moment ago. The caller holds the lock."""
@@ -145,20 +189,23 @@ class Analyzer:
         failed = self._failed.get(key)
         return key not in self._results and (failed is None or time.monotonic() - failed >= RETRY_SECONDS)
 
-    def mask(self, chip, model: str = "sam3", instances: bool = False) -> bytes | None:
-        """Return the confidence or instance-label PNG for one cached chip."""
+    def mask(self, chip, model: str | None = None, instances: bool = False) -> bytes | None:
+        """Return the confidence or binary road-mask PNG for one cached chip."""
+        model = model or self.default_model
         with self._cond:
             value = self._results.get((model, chip))
             return None if value is None else value[1 if instances else 0]
 
-    def tracker(self, model: str) -> RoadTracker:
+    def tracker(self, model: str | None = None) -> RoadTracker:
+        model = model or self.default_model
         with self._cond:
             if model not in self._trackers:
                 self._trackers[model] = RoadTracker(grid.CORE, self.resolution, self._transform,
                                                     self.turn_config.turn_deg)
             return self._trackers[model]
 
-    def tracks(self, model: str = "sam3") -> list[dict]:
+    def tracks(self, model: str | None = None) -> list[dict]:
+        model = model or self.default_model
         tracks = self.tracker(model).tracks()
         if self.osm_guide is not None:
             for track in tracks:
@@ -167,7 +214,8 @@ class Analyzer:
                     track["osm_edges"] = self.osm_guide.describe(edge_ids)
         return tracks
 
-    def geojson(self, model: str = "sam3") -> dict:
+    def geojson(self, model: str | None = None) -> dict:
+        model = model or self.default_model
         info = getattr(self.source, "info", None) or {}
         document = self.tracker(model).geojson(str(info.get("crs") or "") or None)
         if self.osm_guide is not None:
@@ -177,7 +225,8 @@ class Analyzer:
                     feature["properties"]["osm_edges"] = self.osm_guide.describe(edge_ids)
         return document
 
-    def _describe(self, chip, model: str = "sam3") -> dict:
+    def _describe(self, chip, model: str | None = None) -> dict:
+        model = model or self.default_model
         return {"id": chip.id, "level": chip.level, "core": chip.core, "segmenter": model,
                 "tracks": self.tracker(model).track_map(chip)}
 
@@ -193,24 +242,7 @@ class Analyzer:
 
     # ---- worker thread --------------------------------------------------------------
     def _run(self):
-        loaded = set()
-        try:
-            message = self.segmenters["sam3"].load()
-        except Exception as exc:
-            traceback.print_exc()
-            message = str(exc) if isinstance(exc, RuntimeError) else \
-                f"sam3 failed to load ({type(exc).__name__}); see the server log"
-            with self._cond:
-                self._states["sam3"] = {"state": "error", "message": message}
-                self._errors["sam3"] = message
-                self.model_state, self.model_message = "error", message
-                self.last_error = message
-            loaded.add("sam3")
-        else:
-            with self._cond:
-                self._states["sam3"] = {"state": "ready", "message": message}
-                self.model_state, self.model_message = "ready", message
-            loaded.add("sam3")
+        self.wait_for_model(self.default_model)
         while True:
             with self._cond:
                 while not self._stop and not self._queue:
@@ -221,27 +253,12 @@ class Analyzer:
                 if not self._todo(chip, model):
                     continue
                 segmenter = self.segmenters[model]
-                state = self._states[model]["state"]
-            if model not in loaded:
-                try:
-                    message = segmenter.load()
-                except Exception as exc:
-                    traceback.print_exc()
-                    state = "error"
-                    message = str(exc) if isinstance(exc, RuntimeError) else \
-                        f"{model} failed to load ({type(exc).__name__}); see the server log"
-                    with self._cond:
-                        self._states[model] = {"state": state, "message": message}
-                        self._errors[model] = message
-                        self.model_state, self.model_message = state, message
-                        self.last_error = message
-                        self._queue = [item for item in self._queue if item[0] != model]
-                    continue
-                loaded.add(model)
+            state = self.wait_for_model(model)
+            if state["state"] != "ready":
                 with self._cond:
-                    self._states[model] = {"state": "ready", "message": message}
-                    if self.active_model == model:
-                        self.model_state, self.model_message = "ready", message
+                    self._queue = [item for item in self._queue if item[0] != model]
+                    self._cond.notify_all()
+                continue
             try:
                 png = self._segment(chip, segmenter, model)
             except Exception as exc:
@@ -267,14 +284,10 @@ class Analyzer:
         rgb, valid = self.read_chip(chip)
         if valid.mean() < MIN_VALID:
             return None
-        from .detector import RoadSegmentation
-        result = (segmenter or self.segmenters[self.active_model]).segment(rgb, SCORE_FLOOR)
-        occlusions = None
-        if isinstance(result, RoadSegmentation):
-            confidence, instances, occlusions = result.confidence, result.instances, result.occlusions
-        else:                                             # simple stand-ins may return confidence only
-            confidence = np.asarray(result, dtype=np.uint8)
-            instances = (confidence > 0).astype(np.uint8)
+        from .harness import normalize_result
+        result = normalize_result((segmenter or self.segmenters[self.active_model]).segment(rgb, SCORE_FLOOR),
+                                  rgb.shape[:2])
+        confidence, instances, occlusions = result.confidence, result.instances, result.occlusions
         core = slice(grid.MARGIN, grid.MARGIN + grid.CORE)
         kept = np.where(valid[core, core], confidence[core, core], 0).astype(np.uint8)
         labels = np.where(kept > 0, instances[core, core], 0).astype(np.uint8)
@@ -285,7 +298,10 @@ class Analyzer:
             labels[vehicles] = 0
         if not kept.any():
             return None
-        if self.split_turns:                              # every turn and junction starts a new instance
+        if self.osm_guide is not None and not self.split_turns:
+            self.osm_guide.fill_semantic_mask_gaps(chip, kept, vehicles, valid[core, core], self.resolution)
+            labels = (kept > 0).astype(np.uint8)
+        elif self.split_turns:                            # retained for callers that need instance tracks
             split = split_at_turns(labels, kept, self.resolution * chip.level, self.turn_config)
             labels = split.labels
             osm_edges = {}
@@ -304,6 +320,8 @@ class Analyzer:
                     labels = split.labels
                     osm_edges = self.osm_guide.match(chip, split.stretches)
             self.tracker(model or self.active_model).ingest(chip, split, osm_edges=osm_edges)
+        else:
+            labels = (kept > 0).astype(np.uint8)
         out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
         Image.fromarray(labels).save(instance_out, format="PNG")

@@ -1,37 +1,77 @@
-"""Model-agnostic harness: plug any road segmenter (SAM 3, a VLM, a stand-in) into the dashboard.
+"""Provider contract and adapters for dashboard road-segmentation methods.
 
-A road model is anything with ``load() -> str`` and ``segment(rgb, floor) -> RoadSegmentation``
-(``rgb``: 1008 x 1008 x 3 uint8; ``floor``: lowest score worth keeping, 0..1). The analyzer then
-does the rest for every model alike: crop to the chip core, split instances at turns and junctions
-(``turns.py``), give each a stable global track id across chips (``tracker.py``), and expose them.
+A method implements ``load() -> str`` and ``segment(rgb, floor)``. Inputs are RGB uint8 chips
+with shape 1008 x 1008 x 3, and ``floor`` is a score threshold from 0 to 1. Return either a
+``RoadSegmentation`` or a uint8 confidence image. The analyzer validates shapes and caches the
+same fixed-scale chips and semantic masks for every provider.
 
-Two ways to add a model:
+For a pixel method, implement ``segment`` and return ``RoadSegmentation``. For a polygon method,
+subclass :class:`PolygonRoadModel` and implement ``propose(rgb, floor)`` returning
+``[(points, score), ...]`` with points in chip-pixel coordinates and score in 0..1.
 
-* a pixel model (returns masks): implement ``segment`` yourself and return ``RoadSegmentation``;
-* a polygon model (VLMs that answer with outlines): subclass :class:`PolygonRoadModel` and
-  implement ``propose(rgb, floor)`` returning ``[(points, score), ...]`` with points as
-  ``[(x, y), ...]`` in chip pixels and score in 0..1.
-
-Pass models to ``Analyzer(..., segmenters={"name": model})``; give a model a ``display_name``
-attribute to control its label in the page. :func:`check_model` runs a model on one image and
-validates its output, so a new adapter can be tried before it goes into the server.
+Register methods with ``Analyzer(..., segmenters={"name": method})`` and the built-in
+``register_segmenters`` function in ``raven_dashboard.__main__``. Optional ``display_name``,
+``description``, and ``image_handling`` attributes populate the method menu and help text.
+:func:`check_model` validates a method on one sample chip before dashboard registration.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol, Sequence, runtime_checkable
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .detector import RoadSegmentation, _segmentation
-
 MAX_INSTANCES = 255
+
+
+@dataclass
+class RoadSegmentation:
+    """Common semantic-mask output, with optional instance labels and occlusions."""
+
+    confidence: np.ndarray
+    instances: np.ndarray
+    occlusions: np.ndarray | None = None
+
+
+def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None,
+                  occlusions: np.ndarray | None = None) -> RoadSegmentation:
+    confidence = np.asarray(confidence, dtype=np.uint8)
+    if instances is None:
+        instances = (confidence > 0).astype(np.uint8)
+    if occlusions is not None:
+        occlusions = np.asarray(occlusions, dtype=bool)
+    return RoadSegmentation(confidence, np.asarray(instances, dtype=np.uint8), occlusions)
+
+
+RoadOutput = RoadSegmentation | np.ndarray
 
 
 @runtime_checkable
 class RoadModel(Protocol):
     def load(self) -> str: ...
-    def segment(self, rgb: np.ndarray, floor: float) -> RoadSegmentation: ...
+    def segment(self, rgb: np.ndarray, floor: float) -> RoadOutput: ...
+
+
+def normalize_result(result, shape: tuple[int, int]) -> RoadSegmentation:
+    """Validate the shared result contract; also adapt confidence-only array methods."""
+    if isinstance(result, RoadSegmentation):
+        confidence = np.asarray(result.confidence)
+        instances = np.asarray(result.instances)
+        occlusions = None if result.occlusions is None else np.asarray(result.occlusions, dtype=bool)
+    else:
+        confidence = np.asarray(result)
+        instances = (confidence > 0).astype(np.uint8)
+        occlusions = None
+    if confidence.shape != shape or confidence.dtype != np.uint8:
+        raise ValueError(f"confidence must be uint8 with shape {shape}, got {confidence.dtype} {confidence.shape}")
+    if confidence.max(initial=0) > 100:
+        raise ValueError("confidence values must be percentages from 0 to 100")
+    if instances.shape != shape or instances.dtype != np.uint8:
+        raise ValueError(f"instances must be uint8 with shape {shape}, got {instances.dtype} {instances.shape}")
+    if occlusions is not None and occlusions.shape != shape:
+        raise ValueError(f"occlusions must have shape {shape}, got {occlusions.shape}")
+    return RoadSegmentation(confidence, instances, occlusions)
 
 
 def rasterize_polygons(shape: tuple[int, int], proposals: Sequence[tuple[Sequence[Sequence[float]], float]],
@@ -78,16 +118,4 @@ def check_model(model, rgb: np.ndarray | None = None, floor: float = 0.3) -> Roa
     if not isinstance(model, RoadModel):
         raise TypeError("a road model needs load() and segment(rgb, floor)")
     model.load()
-    result = model.segment(rgb, floor)
-    if isinstance(result, RoadSegmentation):
-        confidence, instances = result.confidence, result.instances
-    else:                                                       # confidence-only stand-ins are accepted by the analyzer
-        confidence = np.asarray(result)
-        instances = (confidence > 0).astype(np.uint8)
-    if confidence.shape != rgb.shape[:2] or instances.shape != rgb.shape[:2]:
-        raise ValueError(f"output must be {rgb.shape[:2]}, got {confidence.shape} / {instances.shape}")
-    if confidence.dtype != np.uint8 or instances.dtype != np.uint8:
-        raise ValueError("confidence and instances must be uint8")
-    if (confidence.max(initial=0) > 100):
-        raise ValueError("confidence is a percentage, 0..100")
-    return RoadSegmentation(confidence, instances) if not isinstance(result, RoadSegmentation) else result
+    return normalize_result(model.segment(rgb, floor), rgb.shape[:2])

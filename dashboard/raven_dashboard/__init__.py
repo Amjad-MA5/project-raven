@@ -1,3 +1,3 @@
-"""Browser dashboard: compare GeoTIFFs and detect road instances with SAM 3 or OpenAI Vision."""
+"""Browser dashboard: compare GeoTIFFs and inspect road masks from registered methods."""
 
 __version__ = "0.1.0"
