@@ -136,9 +136,11 @@ async function streamLaz(
         const d = new lp.ChunkDecoder();
         try {
           d.open(h.fmt, h.recLen, buf + off);
-          const v = new DataView(lp.HEAPU8.buffer, pt, 12);
+          let v = new DataView(lp.HEAPU8.buffer, pt, 12);
           for (let k = 0; k < counts[c]; k++) {
             d.getPoint(pt);
+            // getPoint may allocate; if that grew the wasm memory, the old buffer (and v) is detached.
+            if (v.buffer !== lp.HEAPU8.buffer) v = new DataView(lp.HEAPU8.buffer, pt, 12);
             add(v, 0);
           }
         } finally {

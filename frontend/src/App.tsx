@@ -79,7 +79,9 @@ export function App() {
   const [fellBack, setFellBack] = useState(false);
   const [preview, setPreview] = useState<SitePreview | undefined>();
   const [focusRange, setFocusRange] = useState<{ from: number; to: number; key: number } | undefined>();
-  const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
+  // Set once imported flights were really measured (in the browser or on the server); a simulated fallback leaves it.
+  const [measured, setMeasured] = useState(false);
+  const isExample = !measured && (contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS);
 
   const fmt = useMemo(() => makeFormat(i18n.locale, contract?.currency ?? 'EUR'), [i18n.locale, contract?.currency]);
 
@@ -239,6 +241,7 @@ export function App() {
             .then(({ bundle: b, set: s }) => {
               setBundle(b);
               setSet(s);
+              setMeasured(true);
               onProgress(COMPLETE);
             })
             .catch((e) => {
@@ -285,6 +288,7 @@ export function App() {
               setBundle(b);
               baseBundle.current = b;
               if (b.measurements) setSet(b.measurements);
+              setMeasured(true);
               onProgress(COMPLETE);
             })
             .catch((e) => {
