@@ -13,14 +13,14 @@ pixels; ``metres_per_pixel`` is the size of one of them.
 from __future__ import annotations
 
 import math
-from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import ndimage as ndi
 from skimage.morphology import skeletonize
 
-NEIGHBOURS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+from .roadgraph.skeleton import analyse, arc_length as _arc
+
 MAX_LABELS = 255                         # labels are stored as uint8 PNGs
 
 
@@ -53,43 +53,6 @@ class SplitResult:
 def angle_diff(a: float, b: float) -> float:
     """Smallest signed difference a - b of two directions in radians, in (-pi, pi]."""
     return (a - b + math.pi) % (2 * math.pi) - math.pi
-
-
-def _graph(skel: np.ndarray):
-    ys, xs = np.nonzero(skel)
-    pts = list(zip(ys.tolist(), xs.tolist()))
-    index = {p: k for k, p in enumerate(pts)}
-    adj = [[index[(y + dy, x + dx)] for dy, dx in NEIGHBOURS if (y + dy, x + dx) in index] for y, x in pts]
-    return pts, adj
-
-
-def _farthest(start: int, members: set[int], adj, cost):
-    """Dijkstra-free BFS on a small graph; hop distance weighted by the true step cost."""
-    dist, prev, queue = {start: 0.0}, {start: -1}, deque([start])
-    while queue:
-        u = queue.popleft()
-        for v in adj[u]:
-            if v in members and v not in dist:
-                dist[v] = dist[u] + cost(u, v)
-                prev[v] = u
-                queue.append(v)
-    far = max(dist, key=dist.get)
-    return far, prev
-
-
-def _longest_path(members: set[int], adj, pts) -> list[int]:
-    cost = lambda u, v: math.hypot(pts[u][0] - pts[v][0], pts[u][1] - pts[v][1])
-    a, _ = _farthest(next(iter(members)), members, adj, cost)
-    b, prev = _farthest(a, members, adj, cost)
-    path = []
-    while b != -1:
-        path.append(b)
-        b = prev[b]
-    return path[::-1]
-
-
-def _arc(path_px: np.ndarray) -> np.ndarray:
-    return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path_px, axis=0).T))]) if len(path_px) > 1 else np.zeros(1)
 
 
 def cut_path(path_xy: np.ndarray, step_px: float, min_len_px: float, turn: float) -> list[float]:
@@ -142,72 +105,11 @@ def cut_path(path_xy: np.ndarray, step_px: float, min_len_px: float, turn: float
     return cuts
 
 
-def _branches(skel: np.ndarray, cfg: TurnConfig, mpp: float, dt: np.ndarray):
-    """Prune spurs, then return ``(pts, paths)``: skeleton pixel list and ordered pixel paths of branches between junctions."""
-    skel = skel.copy()
-    for _ in range(3):
-        pts, adj = _graph(skel)
-        if not pts:
-            return pts, []
-        deg = np.array([len(a) for a in adj])
-        junction = np.zeros(skel.shape, bool)
-        for k in np.nonzero(deg >= 3)[0]:
-            junction[pts[k]] = True
-        residual = skel & ~junction
-        comp, n = ndi.label(residual, structure=np.ones((3, 3)))
-        if n == 0:
-            break
-        near = ndi.binary_dilation(junction, structure=np.ones((3, 3))) & residual
-        jl, _ = ndi.label(junction, structure=np.ones((3, 3)))
-        endpoints = np.zeros(skel.shape, bool)
-        for k in np.nonzero(deg == 1)[0]:
-            endpoints[pts[k]] = True
-        removed = False
-        for c in range(1, n + 1):
-            mask = comp == c
-            if not (mask & near).any() or not (mask & endpoints).any():
-                continue
-            touching = {int(v) for v in np.unique(jl[ndi.binary_dilation(mask, structure=np.ones((3, 3))) & junction])}
-            ys, xs = np.nonzero(mask)
-            length = float(mask.sum())
-            half = float(dt[ys, xs].mean())
-            if len(touching) == 1 and length < max(cfg.spur_factor * half, cfg.spur_min_m / mpp):
-                skel[mask] = False
-                removed = True
-        if not removed:
-            break
-        skel = skeletonize(skel)
-    pts, adj = _graph(skel)
-    if not pts:
-        return pts, []
-    deg = np.array([len(a) for a in adj])
-    junction = np.zeros(skel.shape, bool)
-    for k in np.nonzero(deg >= 3)[0]:
-        junction[pts[k]] = True
-    jl, jn = ndi.label(junction, structure=np.ones((3, 3)))
-    residual = skel & ~junction
-    comp, n = ndi.label(residual, structure=np.ones((3, 3)))
-    # A "junction" with only two branches is a pixel-staircase artefact: join it back into the path.
-    for c in range(1, jn + 1):
-        cm = jl == c
-        around = ndi.binary_dilation(cm, structure=np.ones((3, 3)))
-        if len({int(v) for v in np.unique(comp[around & residual])} - {0}) <= 2:
-            residual |= cm
-    comp, n = ndi.label(residual, structure=np.ones((3, 3)))
-    pts, adj = _graph(skel)
-    index = {p: k for k, p in enumerate(pts)}
-    paths = []
-    for c in range(1, n + 1):
-        members = {index[(int(y), int(x))] for y, x in zip(*np.nonzero(comp == c))}
-        paths.append([pts[k] for k in _longest_path(members, adj, pts)] if len(members) > 1 else [pts[next(iter(members))]])
-    return pts, paths
-
-
 def _split_component(mask: np.ndarray, cfg: TurnConfig, mpp: float):
     """Return a list of boolean masks and centre lines (x, y) for one connected piece."""
     dt = ndi.distance_transform_edt(mask)
     skel = skeletonize(mask)
-    _, paths = _branches(skel, cfg, mpp, dt)
+    paths = [b.pixels for b in analyse(skel, lambda ys, xs: dt[ys, xs], cfg.spur_factor, cfg.spur_min_m / mpp).branches]
     step_px, min_px = cfg.step_m / mpp, cfg.min_len_m / mpp
     turn = math.radians(cfg.turn_deg)
     seeds = []                                                      # (list of (y, x) pixels, centre line xy)
