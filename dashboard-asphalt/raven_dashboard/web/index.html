@@ -264,15 +264,16 @@ function hasVisibleRoadMask() {
   const threshold = minScore();
   return visibleMasks().some(([entry]) => entry.grey?.some(value => value >= threshold));
 }
-function roadMaskAt(x, y) {
+function roadMaskEntryAt(x, y) {
   for (const [entry] of visibleMasks().reverse()) {
     const [x0, y0, x1, y1] = entry.core;
     if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
     const col = Math.floor((x - x0) / entry.level), row = Math.floor((y - y0) / entry.level);
-    return entry.grey[row * entry.canvas.width + col] >= minScore();
+    if (entry.grey[row * entry.canvas.width + col] >= minScore()) return entry;
   }
-  return false;
+  return null;
 }
+function roadMaskAt(x, y) { return !!roadMaskEntryAt(x, y); }
 function drawMasks() {
   if (!$('#show').checked) return;
   if (osmMode()) {
@@ -356,9 +357,11 @@ function stretchAt(x, y) {               // the stretch drawn at a raster positi
 }
 function tooltip(sx, sy) {
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
-  tip.hidden = !s;
-  if (!s) return;
-  tip.textContent = s.osm
+  const markings = !drag && $('#show').checked && activeSegmenter === 'openai'
+    ? roadMaskEntryAt(...toRaster(sx, sy))?.markings : null;
+  tip.hidden = !s && !markings;
+  if (tip.hidden) return;
+  tip.textContent = markings ? `Road markings (tile): ${markings}` : s.osm
     ? [s.osm.name, s.osm.ref, s.osm.construction ? `Construction (${s.osm.construction})` : s.osm.highway,
        `${s.length_m.toFixed(1)} m`, `OSM way ${s.osm.osmid}`].filter(Boolean).join('\n')
     : `Stretch ${s.id}\nlength ${s.length_m.toFixed(1)} m\nmean width ${s.width_m.toFixed(1)} m\n` +

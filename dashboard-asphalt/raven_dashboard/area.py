@@ -145,10 +145,24 @@ class RoadAreaCalculation:
         bounds = self._view_bounds(source)
         frame = Frame.covering(source.width, source.height, ANALYSIS_LEVEL,
                                bounds=bounds, align=ANALYSIS_LEVEL)
+        options = {}
+        guide = self.analyzer.osm_guide if getattr(segmenter.segmenter, "osm_area", False) else None
+        if guide is not None:
+            def near_osm(chip):
+                x0, y0, x1, y1 = chip.core
+                corners = [source.transform * point for point in
+                           ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+                if source.crs != self.latest.crs:
+                    eastings, northings = zip(*corners)
+                    corners = zip(*transform_points(source.crs, self.latest.crs, eastings, northings))
+                return guide.has_roads_in_world(corners)
+
+            options = {"offsets": ((0.0, 0.0),), "select": near_osm}
         build_mosaic(
             source, coverage, segmenter, level=ANALYSIS_LEVEL, out_path=output,
             floor=SCORE_FLOOR, frame=frame,
             progress=lambda message: self._message(f"{label} survey · {message}"),
+            **options,
         )
         mask = output.with_name(f"{output.stem}-road.tif")
         self._road_mask(output, mask, self._threshold)

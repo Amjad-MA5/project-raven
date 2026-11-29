@@ -66,16 +66,17 @@ class OsmRoadGuide:
 
     def has_roads(self, chip, buffer_m: float = 10.0) -> bool:
         """Whether the OSM graph passes through or near this chip's core."""
-        if self.tree is None:
-            return False
         x0, y0, x1, y1 = chip.core
         a, b, c, d, e, f = self.transform
 
         def world(x, y):
             return a * x + b * y + c, d * x + e * y + f
 
-        footprint = Polygon([world(x0, y0), world(x1, y0), world(x1, y1), world(x0, y1)])
-        return len(self.tree.query(footprint.buffer(buffer_m))) > 0
+        return self.has_roads_in_world(
+            [world(x0, y0), world(x1, y0), world(x1, y1), world(x0, y1)], buffer_m)
+
+    def has_roads_in_world(self, corners, buffer_m: float = 10.0) -> bool:
+        return self.tree is not None and len(self.tree.query(Polygon(corners).buffer(buffer_m))) > 0
 
     def describe(self, edge_ids) -> list[dict]:
         """OSM tags for the mapped edges associated with one detected track."""

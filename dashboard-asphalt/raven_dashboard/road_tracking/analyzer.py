@@ -1,7 +1,7 @@
 """Background segmentation: one worker thread, newest view first, masks kept in memory.
 
 The unit of work is one chip, so a new view takes over after at most one
-inference. Nothing is written to disk.
+inference. Providers may persist their inference results.
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ class Analyzer:
         self._errors = {name: None for name in self.segmenters}
         self.model_state, self.model_message = "idle", "ready when selected"
         self.last_error: str | None = None
-        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, binary road mask PNG)
+        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, labels PNG, markings)
         self._failed: dict = {}                         # (model, chip) -> time of failure
         self._queue: list = []
         self._cond = threading.Condition()
@@ -227,8 +227,12 @@ class Analyzer:
 
     def _describe(self, chip, model: str | None = None) -> dict:
         model = model or self.default_model
-        return {"id": chip.id, "level": chip.level, "core": chip.core, "segmenter": model,
+        info = {"id": chip.id, "level": chip.level, "core": chip.core, "segmenter": model,
                 "tracks": self.tracker(model).track_map(chip)}
+        result = self._results.get((model, chip))
+        if result is not None and result[2] is not None:
+            info["markings"] = result[2]
+        return info
 
     def _cached_in(self, view, model: str) -> list[dict]:
         x0, y0, x1, y1 = view
@@ -280,7 +284,7 @@ class Analyzer:
         """``(rgb, valid)`` at model size; pixels outside the raster or without data are black."""
         return read_chip(self.source, chip)
 
-    def _segment(self, chip, segmenter=None, model: str | None = None) -> tuple[bytes, bytes] | None:
+    def _segment(self, chip, segmenter=None, model: str | None = None) -> tuple[bytes, bytes, str | None] | None:
         rgb, valid = self.read_chip(chip)
         if valid.mean() < MIN_VALID:
             return None
@@ -325,4 +329,4 @@ class Analyzer:
         out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
         Image.fromarray(labels).save(instance_out, format="PNG")
-        return out.getvalue(), instance_out.getvalue()
+        return out.getvalue(), instance_out.getvalue(), result.markings

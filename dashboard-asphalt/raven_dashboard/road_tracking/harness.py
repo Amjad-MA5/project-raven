@@ -32,6 +32,7 @@ class RoadSegmentation:
     confidence: np.ndarray
     instances: np.ndarray
     occlusions: np.ndarray | None = None
+    markings: str | None = None
 
 
 def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None,
@@ -71,7 +72,8 @@ def normalize_result(result, shape: tuple[int, int]) -> RoadSegmentation:
         raise ValueError(f"instances must be uint8 with shape {shape}, got {instances.dtype} {instances.shape}")
     if occlusions is not None and occlusions.shape != shape:
         raise ValueError(f"occlusions must have shape {shape}, got {occlusions.shape}")
-    return RoadSegmentation(confidence, instances, occlusions)
+    return RoadSegmentation(confidence, instances, occlusions,
+                            result.markings if isinstance(result, RoadSegmentation) else None)
 
 
 def rasterize_polygons(shape: tuple[int, int], proposals: Sequence[tuple[Sequence[Sequence[float]], float]],

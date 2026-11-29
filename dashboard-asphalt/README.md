@@ -45,7 +45,7 @@ pixi run dashboard
 
 Open <http://127.0.0.1:8097/>. On a remote machine, forward port `8097` first (VS Code: **Ports** tab). The [OpenStreetMap guide](#openstreetmap-guide) comes with the dataset. The model loads in the background; the status line at the top left shows when it is ready.
 
-Keep the imagery and everything derived from it local. `data/` is ignored by Git.
+Local methods keep imagery on this machine. Select OpenAI Vision only for imagery you can send to OpenAI. `data/` is ignored by Git.
 
 ### Choose inputs
 
@@ -112,7 +112,7 @@ You select the section with "cuts", lines drawn across the road.
 
 The edges of the road mask close the sides of the region. The map cannot be moved while cuts exist; **Clear region** releases it.
 
-The selected method then segments both surveys, using the current minimum score and leaving out detected vehicles. This calculation does not use the OSM guide: it neither skips pieces away from mapped roads nor fills vehicle gaps. The panel reports:
+The selected method then segments both surveys, using the current minimum score and leaving out detected vehicles. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
 
 - road area in each survey,
 - newly detected road and road no longer detected,
@@ -137,7 +137,11 @@ data/roadgraph/k158-261105/road_mask.tif
 | Method | Runs | Output | Setup |
 |---|---|---|---|
 | **SAM 3 with OSM guide** (default) | locally; imagery stays on this machine | pixel mask | Hugging Face access to `facebook/sam3` |
-| **OpenAI Vision · GPT-5.4 mini** | remotely; **image pieces are sent to OpenAI** | approximate polygons | set `OPENAI_API_KEY` before starting |
+| **OpenAI Vision · GPT-5.4 mini** | remotely; **image pieces are sent to OpenAI** | approximate asphalt boundaries and tile-level marking condition | set `OPENAI_API_KEY` for uncached chips |
+
+Select **OpenAI Vision** from **Method**, then hover over the asphalt mask to see the predominant marking condition for that tile: **good**, **faded**, **absent**, or **unassessable**. One request returns both the boundary and the marking condition. The boundary is rasterized for the map and area calculation.
+
+Results, including tiles with no asphalt, are cached in `data/asphalt-vision/` by image content and model. Revisiting a tile, restarting the dashboard, or changing the minimum score can reuse those results. Delete that folder to rerun the vision analysis.
 
 Both work at a fixed 10 cm per pixel on the K158 imagery, whatever the map zoom. Without a GPU, SAM 3 runs on the CPU and is far slower (not tried).
 
@@ -145,7 +149,7 @@ The live map of both methods covers only the surroundings of mapped roads. To ad
 
 ## OpenStreetMap guide
 
-The guide is part of **SAM 3 with OSM guide** and is always loaded; there is nothing to switch on.
+The dashboard loads the guide at startup and uses it for both live segmentation methods.
 
 - Only pieces within 10 m of a mapped road centreline are processed, so **roads missing from OpenStreetMap are not found**.
 - SAM 3 also detects vehicles, and short gaps they leave in the road mask are filled.
@@ -258,10 +262,10 @@ Interpret it as follows:
 
 **Application**
 
-- Live results are held in memory, lost when the server stops, and cannot be exported. Use the road graph for files.
+- Live SAM 3 masks are held in memory. OpenAI Vision caches polygon and marking results on disk. Use the road graph for a georeferenced mask export.
 - One viewer at a time: with two tabs open, the latest request steers processing.
 - 8-bit rasters only.
-- The server listens on `127.0.0.1` only and refuses other host names. It writes only temporary files; `roadgraph` writes the output you ask for.
+- The server listens on `127.0.0.1` only and refuses other host names. OpenAI Vision writes its cache under `data/`.
 
 ## For developers
 
