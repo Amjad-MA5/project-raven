@@ -59,6 +59,10 @@ def parser() -> argparse.ArgumentParser:
     design.add_argument("src", help="the orthophoto the graph was built from")
     design.add_argument("graph", help="road graph folder")
     design.add_argument("--design", required=True, help="LandXML mesh of the finished pavement")
+    osm = commands.add_parser("osm", help="build a mapped road graph with OpenStreetMap and OSMnx")
+    osm.add_argument("src", help="GeoTIFF defining the graph extent and CRS")
+    osm.add_argument("--out", required=True, help="output folder for graph.json")
+    osm.add_argument("--osm-xml", help="use a local OSM XML extract instead of Overpass")
     return main
 
 
@@ -84,6 +88,17 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     if args.command == "design":
         return _design(args)
+    if args.command == "osm":
+        from .osm import build
+
+        try:
+            edges, nodes = build(args.src, args.out, osm_xml=args.osm_xml)
+        except Exception as exc:
+            traceback.print_exc()
+            print(f"FAILED: {exc}", flush=True)
+            return 1
+        print(f"{edges} mapped road edges, {nodes} nodes in {args.out}\nDONE", flush=True)
+        return 0
     levels = list(args.levels)
     if args.level:
         levels = [v for v in levels if v > args.level and v != min(levels)] + [args.level]

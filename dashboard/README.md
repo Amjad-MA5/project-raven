@@ -22,6 +22,38 @@ The default pair is the 2026-11-05 and 2026-01-15 K158 orthophotos under `data/b
 
 On a remote machine, forward the port (VS Code → **Ports** → `8097`). SAM 3 loads in the background. The Model menu also offers **OpenAI Vision · GPT-5.4 mini**; set `OPENAI_API_KEY` in the server environment before choosing it. The model selection is per browser session.
 
+### OpenStreetMap road graph
+
+Build a mapped centerline graph for the November K158 orthophoto and use it to guide SAM 3.
+
+```bash
+pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm
+pixi run dashboard --roads data/roadgraph/k158-osm --port 8103
+```
+
+The builder queries OSM through Overpass, uses OSMnx to preserve road junctions and way IDs,
+and clips centerlines to the GeoTIFF's rectangular extent in EPSG:25832. Give the builder
+`--osm-xml path/to/extract.osm` to reuse a snapshot or work offline. For example, the OSM map
+API provides an extract covering the K158 site.
+
+```bash
+mkdir -p data/roadgraph/k158-osm
+curl -fL 'https://api.openstreetmap.org/api/0.6/map?bbox=7.340,53.071,7.388,53.102' \
+  -o data/roadgraph/k158-osm/source.osm
+pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k158-osm \
+  --osm-xml data/roadgraph/k158-osm/source.osm
+```
+
+The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 runs only at 10 cm/px for visible
+chips near OSM roads. It does not analyze coarse zoom levels or adjacent chips ahead of the view.
+It matches detected road stretches to nearby OSM edges and uses those edge IDs to keep matched stretches joined across image chips.
+SAM 3 also detects cars, vans, trucks and buses. Their pixels are removed from the road result,
+then filled as road where the image road mask connects across a short gap inside a matched OSM
+corridor. Choose **OSM reference graph** in the Model menu to inspect mapped centerlines
+and construction ways. The graph can include features outside valid survey imagery and reflects
+OSM coverage and tagging at extraction time. Unmatched image detections are retained. Road width
+and pavement area still come from the imagery segmentation. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
+
 ## Using it
 
 | Action | How |

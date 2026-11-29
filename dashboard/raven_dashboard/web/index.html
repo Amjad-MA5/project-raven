@@ -80,7 +80,7 @@
     <label for="segmenter">Model</label>
     <select id="segmenter" style="display:block;width:100%;margin:4px 0 9px"></select>
     <div class="muted" id="provider-note">One instance per continuous road stretch; turns and junctions split instances.</div>
-    <label class="row"><input type="checkbox" id="show" checked> show road mask (H)</label>
+    <label class="row"><input type="checkbox" id="show" checked> <span id="show-road-label">show road mask (H)</span></label>
     <label class="row" id="onDesignRow" hidden><input type="checkbox" id="onDesign"> only roads on the planned pavement</label>
     <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
@@ -239,7 +239,7 @@ function paint(entry) {                  // colour each preserved model instance
 function visibleMasks() {                // [mask, clip] pairs; clip limits a stand-in from another level to a pending chip
   if (!result) return [];
   const ready = [...masks.values()].filter(m => m.grey);
-  if (result.mode === 'overview') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
+  if (result.mode === 'overview' || result.mode === 'zoom-in') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
   const out = [];
   for (const chip of result.chips) {
     const own = masks.get(chip.id);
@@ -253,6 +253,23 @@ function visibleMasks() {                // [mask, clip] pairs; clip limits a st
 }
 function drawMasks() {
   if (!$('#show').checked) return;
+  if (osmMode()) {
+    ctx.save();
+    ctx.globalAlpha = +$('#opacity').value;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    for (const stretch of stretches?.values() || []) {
+      ctx.strokeStyle = stretch.osm.highway === 'construction' ? '#ffb15c' : '#63dbf7';
+      ctx.setLineDash(stretch.osm.highway === 'construction' ? [6, 4] : []);
+      for (const line of stretch.pixels) {
+        ctx.beginPath();
+        line.forEach(([x, y], i) => i ? ctx.lineTo(...toScreen(x, y)) : ctx.moveTo(...toScreen(x, y)));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
   const dpr = window.devicePixelRatio || 1;
   if (layer.width !== map.width || layer.height !== map.height) { layer.width = map.width; layer.height = map.height; }
   lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, layer.width, layer.height);
@@ -282,13 +299,31 @@ function drawPending() {
 }
 
 // ---------------------------------------------------------------- road graph tooltip
+const osmMode = () => activeSegmenter === 'graph' && Boolean(info?.graph?.osm);
 async function loadStretches() {
   const response = await fetch('/api/tracks?model=graph');
   if (!response.ok) throw new Error(`road graph: ${response.statusText}`);
-  stretches = new Map((await response.json()).tracks.map(t => [t.id, t]));
+  stretches = new Map((await response.json()).tracks.map(t => {
+    if (t.osm) t.pixels = t.lines.map(line => line.map(([e, n]) => fromWorld(e, n)));
+    return [t.id, t];
+  }));
 }
 function stretchAt(x, y) {               // the stretch drawn at a raster position, if any
   if (!$('#show').checked) return null;
+  if (osmMode()) {
+    let closest = null, best = (6 * view.scale) ** 2;
+    for (const stretch of stretches.values()) {
+      for (const line of stretch.pixels) {
+        for (let i = 1; i < line.length; i++) {
+          const [ax, ay] = line[i - 1], [bx, by] = line[i], dx = bx - ax, dy = by - ay;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+          const distance = (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
+          if (distance < best) { best = distance; closest = stretch; }
+        }
+      }
+    }
+    return closest;
+  }
   for (const [m, clip] of visibleMasks().reverse()) {
     const [x0, y0, x1, y1] = clip || m.core;
     if (x < x0 || x >= x1 || y < y0 || y >= y1 || x < m.core[0] || x >= m.core[2] || y < m.core[1] || y >= m.core[3]) continue;
@@ -301,7 +336,10 @@ function tooltip(sx, sy) {
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
   tip.hidden = !s;
   if (!s) return;
-  tip.textContent = `Stretch ${s.id}\nlength ${s.length_m.toFixed(1)} m\nmean width ${s.width_m.toFixed(1)} m\n` +
+  tip.textContent = s.osm
+    ? [s.osm.name, s.osm.ref, s.osm.construction ? `Construction (${s.osm.construction})` : s.osm.highway,
+       `${s.length_m.toFixed(1)} m`, `OSM way ${s.osm.osmid}`].filter(Boolean).join('\n')
+    : `Stretch ${s.id}\nlength ${s.length_m.toFixed(1)} m\nmean width ${s.width_m.toFixed(1)} m\n` +
     `area ${s.area_m2.toFixed(0)} m²\nscore ${s.mean_score.toFixed(2)}` +
     (s.bridged_length_m ? `\nbridged ${s.bridged_length_m.toFixed(1)} m (not seen)` : '') +
     (s.design_share === undefined ? '' : `\non planned pavement ${(100 * s.design_share).toFixed(0)} %`);
@@ -405,6 +443,10 @@ function status() {
   $('#model').replaceChildren(dot, document.createTextNode(m.message));
   if (m.state === 'error') return banner(`${m.message}: choose another road model or check its setup`);
   if (result.error) return banner(result.error);
+  if (result.mode === 'vector') return banner(
+    `${result.summary.count} mapped road edges · ${result.summary.length_m} m of centerline · dashed lines show mapped construction`);
+  if (result.mode === 'zoom-in') return banner('Zoom in to run SAM 3 at 10 cm/px');
+  if (result.mode === 'empty') return banner('No mapped road near this view');
   if (result.mode === 'overview') return banner($('#level').value === 'auto'
     ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
@@ -491,6 +533,21 @@ $('#segmenter').onchange = () => {
 function providerNote() {
   $('#tip').hidden = true;
   $('#onDesignRow').hidden = !(activeSegmenter === 'graph' && info.graph?.design);
+  const mapped = osmMode();
+  $('#show-road-label').textContent = mapped ? 'show mapped roads (H)' : 'show road mask (H)';
+  $('#score').disabled = mapped;
+  $('#level').disabled = mapped;
+  if (mapped) {
+    const attribution = document.createElement('a');
+    attribution.href = info.graph.osm.license_url;
+    attribution.textContent = info.graph.osm.attribution;
+    $('#provider-note').replaceChildren(attribution);
+    return;
+  }
+  if (activeSegmenter === 'sam3' && info.graph?.osm) {
+    $('#provider-note').textContent = 'SAM 3 runs on visible 10 cm/px chips near OSM roads. OSM links matching stretches across chips and guides short fills beneath vehicles.';
+    return;
+  }
   $('#provider-note').textContent = {
     openai: 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.',
     graph: 'Precomputed over the whole raster. Hover a road for its stretch; the score filter uses each stretch\'s mean score.',

@@ -28,15 +28,22 @@ def _write_json(path: Path, document) -> None:
     os.replace(partial, path)
 
 
-def write_graph_json(out_dir: Path, source, frame, stretches, nodes, design: dict | None = None) -> None:
+def write_graph_json(out_dir: Path, source, frame, stretches, nodes, design: dict | None = None,
+                     *, osm: dict | None = None) -> None:
     """Centre lines and nodes in frame pixels, plus what is needed to place them."""
+    records = [{**stretch_record(s), "path": np.round(s.path, 2).tolist()} for s in stretches]
+    if osm is not None:
+        for record in records:
+            for field in ("mean_width_m", "mean_score", "pixel_count", "area_m2"):
+                record[field] = None
     _write_json(Path(out_dir) / "graph.json", {
-        "version": 1, "note": NOTE, **({"design": design} if design else {}),
+        "version": 1, "note": NOTE if osm is None else "Mapped OpenStreetMap centerlines.",
+        **({"osm": osm} if osm is not None else {}), **({"design": design} if design else {}),
         "source": {"name": source.path.name, "width": source.width, "height": source.height,
                    "crs": str(source.crs) if source.crs else None, "transform": list(source.transform)[:6],
                    "resolution": source.info["resolution"][0]},
         "frame": {"x0": frame.x0, "y0": frame.y0, "width": frame.width, "height": frame.height, "level": frame.level},
-        "stretches": [{**stretch_record(s), "path": np.round(s.path, 2).tolist()} for s in stretches],
+        "stretches": records,
         "nodes": [{"id": n.id, "kind": n.kind, "x": round(float(n.x), 2), "y": round(float(n.y), 2),
                    "component": n.component} for _, n in sorted(nodes.items())]})
 

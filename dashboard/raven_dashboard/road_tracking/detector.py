@@ -21,6 +21,7 @@ MODEL_ID = "facebook/sam3"
 OPENAI_MODEL_ID = "gpt-5.4-mini"
 PROMPT = "road"
 SAM_PROMPT = "road segment: one continuous stretch between turns or junctions"
+SAM_VEHICLE_PROMPT = "cars, vans, trucks and buses"
 GRAPH_PROMPT = "road"        # the road graph only uses the union of the instances: a semantic road mask
 
 
@@ -28,13 +29,17 @@ GRAPH_PROMPT = "road"        # the road graph only uses the union of the instanc
 class RoadSegmentation:
     confidence: np.ndarray
     instances: np.ndarray
+    occlusions: np.ndarray | None = None
 
 
-def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None) -> RoadSegmentation:
+def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None,
+                  occlusions: np.ndarray | None = None) -> RoadSegmentation:
     confidence = np.asarray(confidence, dtype=np.uint8)
     if instances is None:
         instances = (confidence > 0).astype(np.uint8)
-    return RoadSegmentation(confidence, np.asarray(instances, dtype=np.uint8))
+    if occlusions is not None:
+        occlusions = np.asarray(occlusions, dtype=bool)
+    return RoadSegmentation(confidence, np.asarray(instances, dtype=np.uint8), occlusions)
 
 
 def use_flash_attention(model, device: str) -> bool:
@@ -52,10 +57,12 @@ def use_flash_attention(model, device: str) -> bool:
 
 
 class Sam3Road:
-    def __init__(self, model_id: str = MODEL_ID, device: str | None = None, prompt: str = SAM_PROMPT):
+    def __init__(self, model_id: str = MODEL_ID, device: str | None = None, prompt: str = SAM_PROMPT,
+                 detect_vehicles: bool = False):
         self.model_id = model_id
         self.device = device
         self.prompt = prompt
+        self.detect_vehicles = detect_vehicles
 
     def load(self) -> str:
         try:
@@ -81,6 +88,11 @@ class Sam3Road:
         with torch.inference_mode(), self._autocast():
             self._text = self._model.get_text_features(**tokens, return_dict=True)
         self._attention = tokens["attention_mask"]
+        if self.detect_vehicles:
+            vehicle_tokens = processor(text=SAM_VEHICLE_PROMPT, return_tensors="pt").to(self.device)
+            with torch.inference_mode(), self._autocast():
+                self._vehicle_text = self._model.get_text_features(**vehicle_tokens, return_dict=True)
+            self._vehicle_attention = vehicle_tokens["attention_mask"]
         name = torch.cuda.get_device_name() if self.device.startswith("cuda") else "CPU (slow)"
         return f"SAM 3 on {name}" + (" with FlashAttention-2" if flash else "")
 
@@ -92,12 +104,21 @@ class Sam3Road:
         torch = self._torch
         inputs = self._processor(images=Image.fromarray(rgb), return_tensors="pt").to(self.device)
         with torch.inference_mode(), self._autocast():
-            output = self._model(pixel_values=inputs["pixel_values"], text_embeds=self._text,
-                                 attention_mask=self._attention)
-        for key in ("pred_masks", "pred_boxes", "pred_logits", "presence_logits"):
-            setattr(output, key, getattr(output, key).float())
-        result = self._processor.post_process_instance_segmentation(
-            output, threshold=floor, mask_threshold=0.5, target_sizes=[list(rgb.shape[:2])])[0]
+            vision = self._model.get_vision_features(pixel_values=inputs["pixel_values"])
+            road_output = self._model(vision_embeds=vision, text_embeds=self._text,
+                                      attention_mask=self._attention)
+            if self.detect_vehicles:
+                vehicle_output = self._model(vision_embeds=vision, text_embeds=self._vehicle_text,
+                                             attention_mask=self._vehicle_attention)
+
+        def masks(output, threshold):
+            for key in ("pred_masks", "pred_boxes", "pred_logits", "presence_logits"):
+                setattr(output, key, getattr(output, key).float())
+            return self._processor.post_process_instance_segmentation(
+                output, threshold=threshold, mask_threshold=0.5, target_sizes=[list(rgb.shape[:2])])[0]
+
+        result = masks(road_output, floor)
+        vehicles = masks(vehicle_output, max(floor, 0.4)) if self.detect_vehicles else None
         confidence = np.zeros(rgb.shape[:2], dtype=np.uint8)
         instances = np.zeros(rgb.shape[:2], dtype=np.uint8)
         for instance_id, (score, mask) in enumerate(zip(result["scores"].tolist(), result["masks"]), 1):
@@ -108,7 +129,12 @@ class Sam3Road:
             better = selected & (value > confidence)
             confidence[better] = value
             instances[better] = instance_id
-        return _segmentation(confidence, instances)
+        occlusions = None
+        if vehicles is not None:
+            occlusions = np.zeros(rgb.shape[:2], dtype=bool)
+            for mask in vehicles["masks"]:
+                occlusions |= mask.bool().cpu().numpy()
+        return _segmentation(confidence, instances, occlusions)
 
 
 class OpenAIVisionRoad:

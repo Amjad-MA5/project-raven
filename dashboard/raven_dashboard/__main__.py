@@ -24,7 +24,7 @@ def main(argv=None) -> int:
     parser.add_argument("src", nargs="?", default=str(K158), help="GeoTIFF (default: the 2026-11-05 K158 orthophoto in data/bunte-geotiff/)")
     parser.add_argument("--before", help="earlier georeferenced TIFF to compare with the primary raster (defaults to the 2026-01-15 K158 survey)")
     parser.add_argument("--design", help="optional LandXML surface whose lines are drawn on the map")
-    parser.add_argument("--roads", help="folder of a precomputed road graph (pixi run roadgraph build) to show")
+    parser.add_argument("--roads", help="folder of a precomputed road graph; an OSM graph also guides SAM 3")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
@@ -44,18 +44,24 @@ def main(argv=None) -> int:
         print(f"reading the coverage of {source.path.name} …", flush=True)
         coverage = Coverage.from_source(source)
         tiles = Tiles(source, coverage)
-        analyzer = Analyzer(source, coverage, Sam3Road(),
-                            segmenters={"openai": OpenAIVisionRoad()})
-        design_path = Path(args.design).expanduser() if args.design else None
-        design = None
-        if design_path is not None:
-            design = {"name": design_path.name, "lines": load_lines(design_path, source)}
-            print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
         roads = None
         if args.roads:
             from .roadgraph import RoadGraph
             roads = RoadGraph.load(args.roads)
             print(f"road graph: {roads.summary()['count']} stretches from {args.roads}", flush=True)
+        osm_guide = None
+        sam3 = Sam3Road(detect_vehicles=roads is not None and roads.osm is not None)
+        if roads is not None and roads.osm is not None:
+            from .road_tracking.osm_guide import OsmRoadGuide
+            osm_guide = OsmRoadGuide(roads, source.info["transform"])
+            sam3.display_name = "SAM 3 with OSM guide"
+        analyzer = Analyzer(source, coverage, sam3,
+                            segmenters={"openai": OpenAIVisionRoad()}, osm_guide=osm_guide)
+        design_path = Path(args.design).expanduser() if args.design else None
+        design = None
+        if design_path is not None:
+            design = {"name": design_path.name, "lines": load_lines(design_path, source)}
+            print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
         server = make_server(source, tiles, analyzer, args.port, design, comparison, roads)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -70,6 +76,8 @@ def main(argv=None) -> int:
     finally:
         server.server_close()
         analyzer.stop()
+        if roads:
+            roads.close()
         source.close()
         if earlier:
             earlier.close()

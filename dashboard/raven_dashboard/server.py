@@ -169,8 +169,11 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                 not np.allclose(roads.source["transform"], source.info["transform"][:6]):
             raise ValueError(f"the road graph was built for {roads.source['name']}, which does not match "
                              f"{source.path.name}")
-        default_model = "graph"
-        facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
+        if roads.osm is not None:
+            facts["segmenters"].append({"id": "graph", "name": "OSM reference graph"})
+        else:
+            default_model = "graph"
+            facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
         facts["graph"] = roads.summary()
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()

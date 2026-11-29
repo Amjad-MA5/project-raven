@@ -45,8 +45,9 @@ def read_chip(source, chip) -> tuple[np.ndarray, np.ndarray]:
 
 class Analyzer:
     def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000,
-                 split_turns: bool = True, turn_config: TurnConfig | None = None):
+                 split_turns: bool = True, turn_config: TurnConfig | None = None, osm_guide=None):
         self.source, self.coverage = source, coverage
+        self.osm_guide = osm_guide
         self.split_turns, self.turn_config = split_turns, turn_config or TurnConfig()
         info = getattr(source, "info", None) or {}
         self.resolution = float((info.get("resolution") or [0.025])[0])
@@ -84,19 +85,41 @@ class Analyzer:
         """Make this provider's view the work to do and report its cached results."""
         if model not in self.segmenters:
             raise ValueError(f"unknown segmenter: {model}")
-        used, chips = grid.plan_view(view, self.coverage, level)
+        osm_guided = model == "sam3" and self.osm_guide is not None
+        if osm_guided and (level is None or level == 4):
+            chips = grid.chips_in_view(view, 4, self.coverage, grid.MAX_CHIPS)
+            used = 4 if chips is not None else None
+            chips = chips or []
+        elif osm_guided:
+            used, chips = level, []
+        else:
+            used, chips = grid.plan_view(view, self.coverage, level)
         with self._cond:
             self.active_model = model
             self.model_state = self._states[model]["state"]
             self.model_message = self._states[model]["message"]
+            if osm_guided and used != 4:
+                self._queue = []
+                return {"mode": "zoom-in", "level": used, "chips": [], "pending": 0,
+                        "masks": self._cached_in(view, model), "segmenter": model,
+                        "summary": self.tracker(model).summary(), **self._status(model)}
+
             if used is None:
                 self._queue = []
                 return {"mode": "overview", "level": None, "chips": [], "pending": 0,
                         "masks": self._cached_in(view, model), "segmenter": model,
                         "summary": self.tracker(model).summary(), **self._status(model)}
 
+            if osm_guided:
+                chips = [chip for chip in chips if self.osm_guide.has_roads(chip)]
+                if not chips:
+                    self._queue = []
+                    return {"mode": "empty", "level": used, "chips": [], "pending": 0,
+                            "masks": [], "segmenter": model,
+                            "summary": self.tracker(model).summary(), **self._status(model)}
+
             wanted = [c for c in chips if self._todo(c, model)]
-            ahead = [c for c in grid.ring(chips, self.coverage) if self._todo(c, model)]
+            ahead = [] if osm_guided else [c for c in grid.ring(chips, self.coverage) if self._todo(c, model)]
             self._queue = [(model, c) for c in (wanted + ahead)] if self.model_state != "error" else []
             self._cond.notify_all()
 
@@ -136,11 +159,23 @@ class Analyzer:
             return self._trackers[model]
 
     def tracks(self, model: str = "sam3") -> list[dict]:
-        return self.tracker(model).tracks()
+        tracks = self.tracker(model).tracks()
+        if self.osm_guide is not None:
+            for track in tracks:
+                edge_ids = track.get("osm_edge_ids", [])
+                if edge_ids:
+                    track["osm_edges"] = self.osm_guide.describe(edge_ids)
+        return tracks
 
     def geojson(self, model: str = "sam3") -> dict:
         info = getattr(self.source, "info", None) or {}
-        return self.tracker(model).geojson(str(info.get("crs") or "") or None)
+        document = self.tracker(model).geojson(str(info.get("crs") or "") or None)
+        if self.osm_guide is not None:
+            for feature in document["features"]:
+                edge_ids = feature["properties"].get("osm_edge_ids", [])
+                if edge_ids:
+                    feature["properties"]["osm_edges"] = self.osm_guide.describe(edge_ids)
+        return document
 
     def _describe(self, chip, model: str = "sam3") -> dict:
         return {"id": chip.id, "level": chip.level, "core": chip.core, "segmenter": model,
@@ -234,20 +269,41 @@ class Analyzer:
             return None
         from .detector import RoadSegmentation
         result = (segmenter or self.segmenters[self.active_model]).segment(rgb, SCORE_FLOOR)
+        occlusions = None
         if isinstance(result, RoadSegmentation):
-            confidence, instances = result.confidence, result.instances
+            confidence, instances, occlusions = result.confidence, result.instances, result.occlusions
         else:                                             # simple stand-ins may return confidence only
             confidence = np.asarray(result, dtype=np.uint8)
             instances = (confidence > 0).astype(np.uint8)
         core = slice(grid.MARGIN, grid.MARGIN + grid.CORE)
         kept = np.where(valid[core, core], confidence[core, core], 0).astype(np.uint8)
         labels = np.where(kept > 0, instances[core, core], 0).astype(np.uint8)
+        vehicles = np.zeros(kept.shape, dtype=bool)
+        if occlusions is not None:
+            vehicles = np.asarray(occlusions[core, core], dtype=bool) & valid[core, core]
+            kept[vehicles] = 0
+            labels[vehicles] = 0
         if not kept.any():
             return None
         if self.split_turns:                              # every turn and junction starts a new instance
             split = split_at_turns(labels, kept, self.resolution * chip.level, self.turn_config)
             labels = split.labels
-            self.tracker(model or self.active_model).ingest(chip, split)
+            osm_edges = {}
+            if self.osm_guide is not None:
+                osm_edges = self.osm_guide.match(chip, split.stretches)
+                painted = self.osm_guide.paint_over_vehicles(
+                    chip, kept, labels, vehicles, valid[core, core], set(osm_edges.values()), self.resolution)
+                if painted:
+                    representatives = {}
+                    remap = np.arange(256, dtype=np.uint8)
+                    for label, edge_id in osm_edges.items():
+                        representative = representatives.setdefault(edge_id, label)
+                        remap[label] = representative
+                    labels = remap[labels]
+                    split = split_at_turns(labels, kept, self.resolution * chip.level, self.turn_config)
+                    labels = split.labels
+                    osm_edges = self.osm_guide.match(chip, split.stretches)
+            self.tracker(model or self.active_model).ingest(chip, split, osm_edges=osm_edges)
         out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
         Image.fromarray(labels).save(instance_out, format="PNG")

@@ -45,6 +45,7 @@ torchvision = ">=0.21,<1"
 flash-attn = ">=2.8.3,<3"       # used on Ampere and newer GPUs (L4); older ones (T4) fall back to PyTorch's SDPA
 shapely = ">=2.0"
 scipy = ">=1.14"
+osmnx = ">=2,<3"
 
 [feature.sam3.pypi-dependencies]
 transformers = ">=5.0,<6"

@@ -108,6 +108,8 @@ def annotate(folder, source, design_path, progress=None) -> dict:
     folder = Path(folder)
     roads = RoadGraph.load(folder)
     roads.close()
+    if roads.osm is not None:
+        raise ValueError("design comparison requires a road graph with segmented pavement")
     if (roads.source["width"], roads.source["height"]) != (source.width, source.height):
         raise ValueError(f"the road graph was built for {roads.source['name']}, which does not match {source.path.name}")
     frame = roads.frame

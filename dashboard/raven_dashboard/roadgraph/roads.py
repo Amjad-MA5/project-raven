@@ -37,6 +37,7 @@ class RoadGraph:
         self.frame = Frame(**document["frame"])
         self.note = document.get("note", "")
         self.design = document.get("design")
+        self.osm = document.get("osm")
         a, b, c, d, e, f = self.source["transform"]
         x0, y0, level = self.frame.x0, self.frame.y0, self.frame.level
         self.transform = (a * level, b * level, a * x0 + b * y0 + c, d * level, e * level, d * x0 + e * y0 + f)
@@ -48,9 +49,13 @@ class RoadGraph:
             r.get("design_share"), r.get("design_area_m2"))
             for r in document["stretches"]]
         self.nodes = [Node(n["id"], n["x"], n["y"], n["kind"], n["component"]) for n in document["nodes"]]
-        if self.stretches and max(s.id for s in self.stretches) > MAX_ID:
+        if self.osm is None and self.stretches and max(s.id for s in self.stretches) > MAX_ID:
             raise ValueError(f"more than {MAX_ID} stretches: the dashboard cannot show this graph")
         self._lock = threading.Lock()
+        self._tracks = None
+        self._labels = None
+        if self.osm is not None:
+            return
         self._labels = rasterio.open(self.folder / "labels.tif")
         if (self._labels.height, self._labels.width) != self.frame.shape:
             raise ValueError("labels.tif does not match graph.json")
@@ -59,19 +64,22 @@ class RoadGraph:
             self._score[s.id] = max(1, min(100, round(s.score * 100)))      # bridged-only stretches stay visible
         self._occupied = self._occupancy()
         self._cache: OrderedDict = OrderedDict()
-        self._tracks = None
 
     @classmethod
     def load(cls, out_dir) -> "RoadGraph":
         folder = Path(out_dir).expanduser()
         graph = folder / "graph.json"
-        if not graph.is_file() or not (folder / "labels.tif").is_file():
-            raise ValueError(f"{folder} holds no finished road graph (graph.json and labels.tif)")
-        return cls(folder, json.loads(graph.read_text()))
+        if not graph.is_file():
+            raise ValueError(f"{folder} holds no finished road graph (graph.json is missing)")
+        document = json.loads(graph.read_text())
+        if "osm" not in document and not (folder / "labels.tif").is_file():
+            raise ValueError(f"{folder} holds no finished road graph (labels.tif is missing)")
+        return cls(folder, document)
 
     def close(self):
         with self._lock:
-            self._labels.close()
+            if self._labels is not None:
+                self._labels.close()
 
     def _occupancy(self) -> np.ndarray:
         shape = (-(-self.frame.height // OCCUPANCY), -(-self.frame.width // OCCUPANCY))
@@ -83,6 +91,8 @@ class RoadGraph:
         return cells
 
     def has_road(self, chip) -> bool:
+        if self._labels is None:
+            return False
         x0, y0, x1, y1 = chip.core
         step = OCCUPANCY * self.frame.level
         c0, c1 = max(0, (x0 - self.frame.x0) // step), -(-(x1 - self.frame.x0) // step)
@@ -102,7 +112,7 @@ class RoadGraph:
 
         cols, in_x = index(chip.core[0], frame.x0, frame.width)
         rows, in_y = index(chip.core[1], frame.y0, frame.height)
-        if not in_x.any() or not in_y.any():
+        if self._labels is None or not in_x.any() or not in_y.any():
             return out
         c0, c1 = cols[in_x][0], cols[in_x][-1] + 1
         r0, r1 = rows[in_y][0], rows[in_y][-1] + 1
@@ -113,6 +123,8 @@ class RoadGraph:
 
     def _images(self, chip):
         """``(labels PNG, confidence PNG)`` of a chip, or None where it has no road."""
+        if self._labels is None:
+            return None
         with self._lock:
             if chip in self._cache:
                 self._cache.move_to_end(chip)
@@ -143,6 +155,10 @@ class RoadGraph:
     # ---- what the page asks for -----------------------------------------------------
     def request(self, view, coverage, level: int | None = None) -> dict:
         """The answer to ``/api/segment`` in graph mode; same shape as the live analyzer's."""
+        if self.osm is not None:
+            return {"mode": "vector", "level": None, "chips": [], "masks": [], "segmenter": "graph",
+                    "pending": 0, "summary": self.summary(), "error": None,
+                    "model": {"state": "ready", "message": "OpenStreetMap road graph"}}
         used, chips = grid.plan_view(view, coverage, level)
         if used is None:                                       # the graph is precomputed: show it however far out
             for used in grid.LEVELS if level is None else (level,):
@@ -181,6 +197,12 @@ class RoadGraph:
 
     def tracks(self) -> list[dict]:
         """One entry per stretch, with the keys of ``RoadTracker.tracks()`` (plus widths and bridging)."""
+        if self._tracks is None and self.osm is not None:
+            self._tracks = [{
+                "id": s.id, "chips": self._chips_of(s.path), "pieces": 1, "length_m": s.length_m,
+                "lines": [self._world(s.path)], "from_node": s.from_node, "to_node": s.to_node,
+                "component": s.component, "osm": self.osm["edges"][str(s.id)],
+            } for s in self.stretches]
         if self._tracks is None:
             self._tracks = [{
                 "id": s.id, "chips": self._chips_of(s.path), "pieces": 1, "length_m": s.length_m,
@@ -192,7 +214,9 @@ class RoadGraph:
 
     def summary(self) -> dict:
         found = {"count": len(self.stretches), "length_m": round(sum(s.length_m for s in self.stretches), 1),
-                 "area_m2": round(sum(s.area_m2 for s in self.stretches), 1)}
+                 "area_m2": None if self.osm is not None else round(sum(s.area_m2 for s in self.stretches), 1)}
+        if self.osm is not None:
+            found["osm"] = {k: self.osm[k] for k in ("attribution", "license_url")}
         if self.design:
             found["design"] = self.design
         return found
@@ -200,8 +224,10 @@ class RoadGraph:
     def geojson(self) -> dict:
         keys = ("id", "pieces", "length_m", "area_m2", "mean_score", "chips", "width_m", "bridged_length_m")
         document = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "properties": {k: t[k] for k in (*keys, "design_share") if k in t},
+            {"type": "Feature", "properties": {k: t[k] for k in (*keys, "design_share", "osm", "from_node", "to_node", "component") if k in t},
              "geometry": {"type": "MultiLineString", "coordinates": t["lines"]}} for t in self.tracks() if t["lines"]]}
+        if self.osm is not None:
+            document["osm"] = self.summary()["osm"]
         if self.source.get("crs"):
             document["crs"] = {"type": "name", "properties": {"name": self.source["crs"]}}
         return document

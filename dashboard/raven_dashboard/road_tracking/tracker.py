@@ -33,6 +33,7 @@ class Node:
     score: float
     path: np.ndarray                     # (n, 2) raster pixels (x, y)
     contacts: dict = field(default_factory=dict)   # side -> list[(lo, hi, axis angle or None)]
+    osm_edge_id: int | None = None
 
 
 class RoadTracker:
@@ -44,6 +45,7 @@ class RoadTracker:
         self._nodes: dict[int, Node] = {}
         self._by_chip: dict[tuple, dict[int, int]] = {}                        # chip -> {label: node id}
         self._root: dict[int, int] = {}
+        self._osm_nodes: dict[int, int] = {}
         self._next = 1
 
     # ---- union-find (root = smallest id) ----------------------------------------
@@ -59,7 +61,7 @@ class RoadTracker:
             self._root[max(a, b)] = min(a, b)
 
     # ---- ingestion -------------------------------------------------------------------
-    def ingest(self, chip, split: SplitResult) -> dict[int, int]:
+    def ingest(self, chip, split: SplitResult, *, osm_edges: dict[int, int] | None = None) -> dict[int, int]:
         """Register one chip's instances; returns ``{local label: track id}``."""
         level = chip.level
         key = (chip.level, chip.i, chip.j)
@@ -70,13 +72,18 @@ class RoadTracker:
             x0, y0 = chip.core[0], chip.core[1]
             mpp = self.resolution * level
             for label, st in split.stretches.items():
+                osm_edge_id = (osm_edges or {}).get(label)
                 node = Node(self._next, key, label, st.parent, st.length_px * mpp,
                             st.area_px * mpp * mpp, st.score,
-                            (st.path * level + [x0, y0]) if len(st.path) else np.zeros((0, 2)))
+                            (st.path * level + [x0, y0]) if len(st.path) else np.zeros((0, 2)),
+                            osm_edge_id=osm_edge_id)
                 node.contacts = self._contacts(split.labels, label, st.path)
                 self._nodes[node.id] = node
                 self._root[node.id] = node.id
                 ids[label] = node.id
+                if osm_edge_id is not None:
+                    previous = self._osm_nodes.setdefault(osm_edge_id, node.id)
+                    self._union(node.id, previous)
                 self._next += 1
             self._by_chip[key] = ids
             for side, (di, dj, other) in {"right": (1, 0, "left"), "left": (-1, 0, "right"),
@@ -145,12 +152,16 @@ class RoadTracker:
             for tid in sorted(groups):
                 nodes = groups[tid]
                 area = sum(n.area_m2 for n in nodes)
-                out.append({
+                osm_edge_ids = sorted({n.osm_edge_id for n in nodes if n.osm_edge_id is not None})
+                track = {
                     "id": tid, "chips": sorted({"/".join(map(str, n.chip)) for n in nodes}),
                     "pieces": len(nodes), "length_m": round(sum(n.length_m for n in nodes), 2),
                     "area_m2": round(area, 2),
                     "mean_score": round(sum(n.score * n.area_m2 for n in nodes) / area / 100, 3) if area else 0.0,
-                    "lines": [self._world(n.path).tolist() for n in nodes if len(n.path) > 1]})
+                    "lines": [self._world(n.path).tolist() for n in nodes if len(n.path) > 1]}
+                if osm_edge_ids:
+                    track["osm_edge_ids"] = osm_edge_ids
+                out.append(track)
             return out
 
     def _world(self, px: np.ndarray) -> np.ndarray:
@@ -166,7 +177,8 @@ class RoadTracker:
 
     def geojson(self, crs: str | None = None) -> dict:
         features = [{"type": "Feature",
-                     "properties": {k: t[k] for k in ("id", "pieces", "length_m", "area_m2", "mean_score", "chips")},
+                     "properties": {k: t[k] for k in ("id", "pieces", "length_m", "area_m2", "mean_score", "chips",
+                                                          "osm_edge_ids") if k in t},
                      "geometry": {"type": "MultiLineString", "coordinates": t["lines"]}}
                     for t in self.tracks() if t["lines"]]
         doc = {"type": "FeatureCollection", "features": features}
