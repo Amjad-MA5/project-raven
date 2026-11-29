@@ -1,0 +1,14 @@
+.pixi/
+data/
+__pycache__/
+.env
+segment-lidar/trial-results/
+tif-loader/out/
+sceibo-data/
+# OSMnx download cache of the OpenStreetMap guide
+/cache/
+# annotation-tool/labels/*.json
+annotation-tool/labels/*.lock
+*.zip
+*.tiff
+*.laz

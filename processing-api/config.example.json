@@ -1,0 +1,21 @@
+{
+  "section_length_m": 200,
+  "detect": [
+    {
+      "oz": "05.0010",
+      "classes": ["Arrows"],
+      "weights": "data/bunte-geotiff/best.pt",
+      "roi": {
+        "previous": "data/bunte-geotiff/roadgraph/k158_261105/road_mask.tif",
+        "current": "data/bunte-geotiff/roadgraph/k158_261105/road_mask.tif"
+      },
+      "roi_buffer_m": 1.5,
+      "gsd": 0.05,
+      "tile": 640,
+      "overlap": 128,
+      "conf": 0.6,
+      "max_offset_m": 30,
+      "method": "Objekterkennung Orthofoto, YOLO11n arrows (v2_n_bal), 5 cm"
+    }
+  ]
+}
