@@ -30,6 +30,7 @@ class RoadSegmentation:
     confidence: np.ndarray
     instances: np.ndarray
     occlusions: np.ndarray | None = None
+    layers: dict | None = None          # optional extra per-pixel uint8 maps (e.g. a build state), name -> array
 
 
 def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None,

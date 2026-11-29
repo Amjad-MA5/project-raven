@@ -70,6 +70,23 @@ and pavement area still come from the imagery segmentation. [OpenStreetMap attri
 
 Dashed squares are areas still being segmented; until one is ready, it shows what another detail level found there. Masks stay in memory, so going back to a place is immediate. The overview map shows road found so far.
 
+### SegFly + 3D (raven engine)
+
+The Model menu also lists **SegFly + 3D (raven engine)**. It runs the raven surface-fusion pipeline (`raven/surface_fusion.py` on branch `danny`) on every chip you look at:
+
+1. SegFly-Firefly (DINOv3 ViT-B/16) labels the orthophoto at about 2.5 cm/px as asphalt, gravel, bare soil, vegetation or other. Coarse detail levels are read at most 4096 px per chip, so 20 and 40 cm/px chips run at about 5 and 10 cm/px. Pixels it calls vehicle or truck are removed from the road.
+2. The cleaned flight surface of the raster's survey date and the EP/OKD layer model are sampled from raven's 0.5 m grid. raven's `fuse` crosses material and height into a build state per pixel: asphalt finished, partial package, base complete, subgrade reached, side states, and review cases.
+3. **Road** = visibly paved pixels. On the planned pavement (OKD), a paved pixel counts only where its height lies inside the asphalt layer. Paved-looking pixels at the unbound-base top, below the asphalt package or above design are vetoed. Outside the design corridor and on the bridge there is no height reference, so paved pixels stay road, unchecked.
+
+```bash
+RAVEN_ROOT=/path/to/project-raven scripts/dashboard_segfly3d.sh            # SegFly + 3D first in the menu
+RAVEN_ROOT=/path/to/project-raven scripts/dashboard_segfly3d.sh other.tif --raven-date 2026-01-15 --port 8098
+```
+
+The script runs the dashboard in raven's pixi `detect` environment (PyTorch) and passes `--raven`. If no raster is given and `data/bunte-geotiff/` is missing, it uses raven's own orthophotos: 2026-11-05, compared with 2026-01-15. The raven checkout needs its cached grids (`pixi run python -m raven ingest`) and the SegFly-Firefly and DINOv3 clones under `surface_fusion.model_dir` in `config/raven.yaml`. The flight date comes from the raster's file name (`…_261105_Bestand…` or `…2026-11-05…`); `--raven-date` overrides it. Without `--raven` (or `RAVEN_ROOT`) the entry is still listed, and choosing it explains how to start.
+
+With this model, **colour by build state (B)** paints raven's fused states (the colours of `raven fuse`) and outlines the road in white. The legend lists the area of each state found so far at the current detail level. The banner shows road that was height-checked on the planned pavement, road elsewhere, and paved-looking area vetoed by height. Hover a pixel for its state. Loading takes about 15 s on an RTX 4090 (models and flight heights); a 5 cm/px chip takes a few seconds. Like `raven fuse`, the results are informational (raven assumptions V4, V5, V7 and T2) and do not feed billed quantities. SegFly is CC BY-NC-SA 4.0.
+
 ## Road graph (precomputed)
 
 Instead of segmenting the area in view, one batch run can build a **road graph of the whole orthophoto**: stable *stretches* (cut at junctions and turns) with a length, mean width, area and score each, no dependence on chip edges, and kept on disk.
@@ -118,7 +135,7 @@ That OKD is the pavement surface and EP the earthwork formation is inferred from
 - **Turns always start a new instance, whichever model is used.** Whatever the model returns, `turns.py` cuts each instance on its skeleton: wherever the centre line has bent more than 30 degrees from where the stretch began (a sharp corner or a long gradual bend), and at every junction. Stretches under 8 m are absorbed by a neighbour. The cut only relabels pixels; confidence and the road/not-road decision are untouched. Tune with `TurnConfig(turn_deg=..., min_len_m=...)`, or `Analyzer(..., split_turns=False)` for raw model instances.
 - **Each instance has its own colour, and a road keeps it across chips.** `tracker.py` joins instances of neighbouring chips (same detail level) that meet at the shared edge with headings within `turn_deg`, so a road crossing a chip edge stays one track with one id and one colour. Track ids are the page colours (golden-angle hue, so neighbours differ).
 - `/api/tracks?model=sam3` returns every track (id, pieces, length m, area m2, mean score, centre lines in EPSG:25832); `/api/tracks.geojson?model=sam3` returns the centre lines as GeoJSON. Lengths are along the centre line of the segmented area, not surveyed quantities.
-- **Any model plugs in** via `harness.py`: `load()` plus `segment(rgb, floor) -> RoadSegmentation`, or subclass `PolygonRoadModel` and return outlines from `propose()`. `check_model(model)` validates an adapter before it goes into `Analyzer(..., segmenters={"name": model})`; set `display_name` for the model menu.
+- **Any model plugs in** via `harness.py`: `load()` plus `segment(rgb, floor) -> RoadSegmentation`, or subclass `PolygonRoadModel` and return outlines from `propose()`. A model that needs to know where the chip lies (SegFly + 3D) implements `segment_window(source, chip, rgb, valid, floor)` instead. It can return extra per-pixel uint8 maps in `RoadSegmentation.layers`, served at `/layer/<model>/<name>/<level>/<i>/<j>.png`, and running totals through `summary(level)`, which the page receives as `extra`. `check_model(model)` validates an adapter before it goes into `Analyzer(..., segmenters={"name": model})`; set `display_name` for the model menu.
 - The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 5, 10, 20 or 40 cm/px. **auto** picks the level from the size of the view (zoomed right out, 40 cm/px); fix it with the **detail** menu.
 - Only the central 756 × 756 pixels of each result are kept (38, 76, 152 or 305 m). These squares tile the raster without overlap; the surrounding margin gives the model context.
 - One worker processes one chip at a time. The newest view goes to the front, nearest the centre first; when the view is finished, the surrounding chips are done ahead.
@@ -137,4 +154,4 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 
 ## Files
 
-`raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).
+`raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `segfly3d.py` (SegFly + 3D through the raven engine), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).

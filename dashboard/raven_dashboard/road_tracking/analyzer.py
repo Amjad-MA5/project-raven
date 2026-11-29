@@ -45,7 +45,8 @@ def read_chip(source, chip) -> tuple[np.ndarray, np.ndarray]:
 
 class Analyzer:
     def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000,
-                 split_turns: bool = True, turn_config: TurnConfig | None = None, osm_guide=None):
+                 split_turns: bool = True, turn_config: TurnConfig | None = None, osm_guide=None,
+                 preload: str = "sam3"):
         self.source, self.coverage = source, coverage
         self.osm_guide = osm_guide
         self.split_turns, self.turn_config = split_turns, turn_config or TurnConfig()
@@ -55,14 +56,17 @@ class Analyzer:
         self._trackers: dict[str, RoadTracker] = {}
         self.segmenters = {"sam3": segmenter}
         self.segmenters.update(segmenters or {})
+        if preload not in self.segmenters:
+            raise ValueError(f"unknown segmenter to preload: {preload}")
+        self.preload = preload                          # loaded at start; the others when first chosen
         self.cache_entries = cache_entries
-        self.active_model = "sam3"
+        self.active_model = preload
         self._states = {name: {"state": "loading", "message": f"loading {name}"}
                         for name in self.segmenters}
         self._errors = {name: None for name in self.segmenters}
-        self.model_state, self.model_message = "loading", "loading SAM 3"
+        self.model_state, self.model_message = "loading", "loading SAM 3" if preload == "sam3" else f"loading {preload}"
         self.last_error: str | None = None
-        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, instance PNG)
+        self._results: OrderedDict = OrderedDict()      # (model, chip) -> (confidence PNG, instance PNG[, {layer: PNG}])
         self._failed: dict = {}                         # (model, chip) -> time of failure
         self._queue: list = []
         self._cond = threading.Condition()
@@ -137,7 +141,17 @@ class Analyzer:
             return {"mode": "detail", "level": used, "chips": states,
                     "pending": len(wanted) if self.model_state != "error" else 0,
                     "masks": masks, "segmenter": model,
-                    "summary": self.tracker(model).summary(), **self._status(model)}
+                    "summary": self.tracker(model).summary(), "extra": self._extra(model, used),
+                    **self._status(model)}
+
+    def _extra(self, model: str, level: int | None):
+        """A model's own running totals for this level (``summary(level)``), if it keeps any."""
+        summary = getattr(self.segmenters[model], "summary", None)
+        try:
+            return summary(level) if callable(summary) else None
+        except Exception:
+            traceback.print_exc()
+            return None
 
     def _todo(self, chip, model: str) -> bool:
         """Not segmented yet, and not failed a moment ago. The caller holds the lock."""
@@ -150,6 +164,12 @@ class Analyzer:
         with self._cond:
             value = self._results.get((model, chip))
             return None if value is None else value[1 if instances else 0]
+
+    def layer(self, chip, model: str, name: str) -> bytes | None:
+        """The PNG of a model's extra per-pixel layer (e.g. ``state``) for one cached chip."""
+        with self._cond:
+            value = self._results.get((model, chip))
+            return None if value is None or len(value) < 3 else value[2].get(name)
 
     def tracker(self, model: str) -> RoadTracker:
         with self._cond:
@@ -194,23 +214,26 @@ class Analyzer:
     # ---- worker thread --------------------------------------------------------------
     def _run(self):
         loaded = set()
+        first = self.preload
         try:
-            message = self.segmenters["sam3"].load()
+            message = self.segmenters[first].load()
         except Exception as exc:
             traceback.print_exc()
             message = str(exc) if isinstance(exc, RuntimeError) else \
-                f"sam3 failed to load ({type(exc).__name__}); see the server log"
+                f"{first} failed to load ({type(exc).__name__}); see the server log"
             with self._cond:
-                self._states["sam3"] = {"state": "error", "message": message}
-                self._errors["sam3"] = message
-                self.model_state, self.model_message = "error", message
+                self._states[first] = {"state": "error", "message": message}
+                self._errors[first] = message
+                if self.active_model == first:
+                    self.model_state, self.model_message = "error", message
                 self.last_error = message
-            loaded.add("sam3")
+            loaded.add(first)
         else:
             with self._cond:
-                self._states["sam3"] = {"state": "ready", "message": message}
-                self.model_state, self.model_message = "ready", message
-            loaded.add("sam3")
+                self._states[first] = {"state": "ready", "message": message}
+                if self.active_model == first:
+                    self.model_state, self.model_message = "ready", message
+            loaded.add(first)
         while True:
             with self._cond:
                 while not self._stop and not self._queue:
@@ -268,10 +291,16 @@ class Analyzer:
         if valid.mean() < MIN_VALID:
             return None
         from .detector import RoadSegmentation
-        result = (segmenter or self.segmenters[self.active_model]).segment(rgb, SCORE_FLOOR)
-        occlusions = None
+        segmenter = segmenter or self.segmenters[self.active_model]
+        segment_window = getattr(segmenter, "segment_window", None)
+        if callable(segment_window):                      # geo-aware models also get the source and the chip
+            result = segment_window(self.source, chip, rgb, valid, SCORE_FLOOR)
+        else:
+            result = segmenter.segment(rgb, SCORE_FLOOR)
+        occlusions, layers = None, {}
         if isinstance(result, RoadSegmentation):
             confidence, instances, occlusions = result.confidence, result.instances, result.occlusions
+            layers = result.layers or {}
         else:                                             # simple stand-ins may return confidence only
             confidence = np.asarray(result, dtype=np.uint8)
             instances = (confidence > 0).astype(np.uint8)
@@ -283,9 +312,16 @@ class Analyzer:
             vehicles = np.asarray(occlusions[core, core], dtype=bool) & valid[core, core]
             kept[vehicles] = 0
             labels[vehicles] = 0
-        if not kept.any():
+        extra = {}
+        for name, values in layers.items():               # extra layers: core only, nothing outside the data
+            cropped = np.where(valid[core, core], np.asarray(values)[core, core], 0).astype(np.uint8)
+            if cropped.any():
+                buffer = io.BytesIO()
+                Image.fromarray(cropped).save(buffer, format="PNG")
+                extra[name] = buffer.getvalue()
+        if not kept.any() and not extra:
             return None
-        if self.split_turns:                              # every turn and junction starts a new instance
+        if self.split_turns and kept.any():                              # every turn and junction starts a new instance
             split = split_at_turns(labels, kept, self.resolution * chip.level, self.turn_config)
             labels = split.labels
             osm_edges = {}
@@ -307,4 +343,6 @@ class Analyzer:
         out, instance_out = io.BytesIO(), io.BytesIO()
         Image.fromarray(kept).save(out, format="PNG")
         Image.fromarray(labels).save(instance_out, format="PNG")
+        if extra:
+            return out.getvalue(), instance_out.getvalue(), extra
         return out.getvalue(), instance_out.getvalue()

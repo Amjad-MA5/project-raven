@@ -11,6 +11,10 @@ Two ways to add a model:
 * a polygon model (VLMs that answer with outlines): subclass :class:`PolygonRoadModel` and
   implement ``propose(rgb, floor)`` returning ``[(points, score), ...]`` with points as
   ``[(x, y), ...]`` in chip pixels and score in 0..1.
+* a geo-aware model (it needs the chip's position, e.g. SegFly + 3D, which samples flight heights):
+  implement ``segment_window(source, chip, rgb, valid, floor)``; the analyzer calls it instead of
+  ``segment``. It may return extra per-pixel uint8 maps in ``RoadSegmentation.layers`` and offer
+  running totals through ``summary(level)``.
 
 Pass models to ``Analyzer(..., segmenters={"name": model})``; give a model a ``display_name``
 attribute to control its label in the page. :func:`check_model` runs a model on one image and

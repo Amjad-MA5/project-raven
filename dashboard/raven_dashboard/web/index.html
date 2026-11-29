@@ -19,6 +19,9 @@
   .value { color: #8da2b3; font-variant-numeric: tabular-nums; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #e8b93c; }
   .dot.ready { background: #45cf7a; } .dot.error { background: #ef5b5b; }
+  #stateLegend { margin: 6px 0 4px; display: grid; grid-template-columns: 12px 1fr auto; gap: 3px 7px; align-items: center; }
+  #stateLegend[hidden] { display: none; }
+  #stateLegend i { width: 11px; height: 11px; border-radius: 2px; }
   button, select { font: inherit; color: inherit; background: #26313c; border: 1px solid #455768; border-radius: 5px; padding: 5px 8px; }
   button { cursor: pointer; } button:hover { background: #31404e; }
   input[type=range] { padding: 0; border: 0; background: none; width: 100%; }
@@ -82,6 +85,8 @@
     <div class="muted" id="provider-note">One instance per continuous road stretch; turns and junctions split instances.</div>
     <label class="row"><input type="checkbox" id="show" checked> <span id="show-road-label">show road mask (H)</span></label>
     <label class="row" id="onDesignRow" hidden><input type="checkbox" id="onDesign"> only roads on the planned pavement</label>
+    <label class="row" id="stateRow" hidden><input type="checkbox" id="showState"> colour by build state (B)</label>
+    <div id="stateLegend" class="muted" hidden></div>
     <div class="row" style="margin-top:10px"><span style="flex:1">Opacity</span><span class="value" id="opacityValue">0.45</span></div>
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
     <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.50</span></div>
@@ -114,6 +119,20 @@ let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
 let activeSegmenter = 'sam3';
 let stretches = null;                    // road graph mode: stretch id -> quantities
+const layersOf = id => (info?.segmenters || []).find(s => s.id === id)?.layers || null;
+const stateMode = () => $('#showState').checked && Boolean(layersOf(activeSegmenter)?.state);
+const stateName = code => layersOf(activeSegmenter)?.state?.classes?.[code]?.name;
+let statePalette = null;                 // code -> [r, g, b] of the active model's build-state legend
+function makePalette() {
+  const classes = layersOf(activeSegmenter)?.state?.classes;
+  statePalette = null;
+  if (!classes) return;
+  statePalette = new Uint8Array(256 * 3);
+  for (const [code, c] of Object.entries(classes)) {
+    const hex = c.colour.replace('#', '');
+    for (let k = 0; k < 3; k++) statePalette[3 * code + k] = parseInt(hex.slice(2 * k, 2 * k + 2), 16);
+  }
+}
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -197,6 +216,16 @@ async function fetchMask(m) {
     const wide = root === 'graph';     // the road graph's ids exceed 255: red + 256 * green
     entry.graph = wide;
     for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i] + (wide ? 256 * ids[4 * i + 1] : 0); }
+    if (layersOf(root)?.state) {       // SegFly + 3D: the build state of every pixel (raven fused codes)
+      const stateResponse = await fetch(`/layer/${root}/state/${m.id}.png`);
+      if (stateResponse.ok) {
+        const bitmap = await createImageBitmap(await stateResponse.blob(), { colorSpaceConversion: 'none' });
+        g.clearRect(0, 0, c.width, c.height); g.drawImage(bitmap, 0, 0);
+        const codes = g.getImageData(0, 0, c.width, c.height).data;
+        entry.states = new Uint8Array(c.width * c.height);
+        for (let i = 0; i < entry.states.length; i++) entry.states[i] = codes[4 * i];
+      }
+    }
     entry.canvas = c; draw();
   } catch { masks.delete(m.id); }
 }
@@ -218,9 +247,21 @@ function offDesign(entry, id) {          // road graph with a design: is this st
   return !(stretches.get(id)?.design_share >= 0.5);
 }
 function paint(entry) {                  // colour each preserved model instance; its rim is brighter
-  const threshold = minScore(), key = `${threshold}/${$('#onDesign').checked && !!stretches}`;
+  const states = stateMode() && statePalette ? entry.states : null;
+  const threshold = minScore(), key = `${threshold}/${$('#onDesign').checked && !!stretches}/${!!states}`;
   if (entry.score === key) return entry.canvas;
   const { width: w, height: h } = entry.canvas, g = entry.canvas.getContext('2d'), image = g.createImageData(w, h), grey = entry.grey;
+  if (stateMode() && statePalette) {     // build state: every corridor pixel in its state colour, road outlined in white
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const road = entry.labels[i] && grey[i] >= threshold, p = 4 * i, code = states ? states[i] : 0;
+      const edge = road && ((x > 0 && grey[i - 1] < threshold) || (x < w - 1 && grey[i + 1] < threshold) ||
+                            (y > 0 && grey[i - w] < threshold) || (y < h - 1 && grey[i + w] < threshold));
+      if (edge) { image.data.set([255, 255, 255, 255], p); continue; }
+      if (!code) continue;
+      image.data.set([statePalette[3 * code], statePalette[3 * code + 1], statePalette[3 * code + 2], 255], p);
+    }
+    g.putImageData(image, 0, 0); entry.score = key; return entry.canvas;
+  }
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
     const id = entry.labels[i];
     if (!id || grey[i] < threshold || offDesign(entry, id)) continue;
@@ -332,7 +373,28 @@ function stretchAt(x, y) {               // the stretch drawn at a raster positi
   }
   return null;
 }
+function stateAt(x, y) {                 // [state code, road?] of the build-state map at a raster position
+  for (const [m, clip] of visibleMasks().reverse()) {
+    const [x0, y0, x1, y1] = clip || m.core;
+    if (!m.states || x < x0 || x >= x1 || y < y0 || y >= y1 || x < m.core[0] || x >= m.core[2] || y < m.core[1] || y >= m.core[3]) continue;
+    const i = Math.floor((y - m.core[1]) / m.level) * m.canvas.width + Math.floor((x - m.core[0]) / m.level);
+    return [m.states[i], Boolean(m.labels[i] && m.grey[i] >= minScore()), m.grey[i]];
+  }
+  return null;
+}
 function tooltip(sx, sy) {
+  if (stateMode() && $('#show').checked && !drag) {
+    const tip = $('#tip'), found = stateAt(...toRaster(sx, sy));
+    tip.hidden = !found || (!found[0] && !found[1]);
+    if (tip.hidden) return;
+    const [code, road, score] = found;
+    tip.textContent = [code ? stateName(code)?.replaceAll('_', ' ') : 'outside the design corridor',
+      road ? `road, paved score ${(score / 100).toFixed(2)}${code ? ' (height checked)' : ' (no height reference)'}` : null]
+      .filter(Boolean).join('\n');
+    tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
+    return;
+  }
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
   tip.hidden = !s;
   if (!s) return;
@@ -458,6 +520,13 @@ function status() {
   }
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
   const done = result.chips.filter(c => c.state === 'done').length;
+  stateLegend();
+  const x = result.extra;
+  if (x && layersOf(activeSegmenter)?.state) {
+    const head = result.pending ? `SegFly + 3D at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `SegFly + 3D at ${cm} cm/px`;
+    return banner(`${head} · road ${x.road_checked_m2} m² height-checked on the planned pavement, ${x.road_unchecked_m2} m² elsewhere` +
+      ` · ${x.vetoed_m2} m² paved-looking vetoed by height (${x.chips} areas so far)`);
+  }
   const found = result.summary?.count ? ` · ${result.summary.count} road instances, ${result.summary.length_m} m of centre line so far` : '';
   banner((result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} areas` : `Road segmented at ${cm} cm/px`) + found);
 }
@@ -509,6 +578,7 @@ window.addEventListener('keydown', e => {
   else if (key === '-') zoomBy(1.4);
   else if (key === '0') fit();
   else if (key === 'h') { $('#show').checked = !$('#show').checked; draw(); }
+  else if (key === 'b' && layersOf(activeSegmenter)?.state) { $('#showState').checked = !$('#showState').checked; $('#showState').onchange(); }
   else if (key === 'o' && info.design) { $('#showDesign').checked = !$('#showDesign').checked; $('#showDesign').onchange(); }
   else return;
   e.preventDefault();
@@ -522,6 +592,7 @@ $('#fit').onclick = fit;
 for (const id of ['score', 'opacity']) $('#' + id).oninput = () => { $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); save(id, $('#' + id).value); draw(); };
 $('#level').onchange = () => { generation++; ask(); };
 $('#show').onchange = draw;
+$('#showState').onchange = () => { save('state', $('#showState').checked); $('#tip').hidden = true; stateLegend(); draw(); };
 $('#onDesign').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 $('#segmenter').onchange = () => {
@@ -530,8 +601,24 @@ $('#segmenter').onchange = () => {
   providerNote();
   draw(); ask();
 };
+function stateLegend() {                // build-state colours, with the area of each state found so far at this level
+  const legend = $('#stateLegend'), classes = layersOf(activeSegmenter)?.state?.classes;
+  legend.hidden = !stateMode() || !classes;
+  if (legend.hidden) return;
+  const areas = result?.extra?.states_m2 || {}, shown = Object.entries(classes).filter(([, c]) => c.name in areas);
+  const rows = (shown.length ? shown.sort((a, b) => areas[b[1].name] - areas[a[1].name]) : Object.entries(classes)).flatMap(([, c]) => {
+    const swatch = document.createElement('i'); swatch.style.background = c.colour;
+    const name = document.createElement('span'); name.textContent = c.name.replaceAll('_', ' ');
+    const area = document.createElement('span'); area.className = 'value'; area.textContent = c.name in areas ? `${areas[c.name]} m²` : '';
+    return [swatch, name, area];
+  });
+  legend.replaceChildren(...rows);
+}
 function providerNote() {
   $('#tip').hidden = true;
+  makePalette();
+  $('#stateRow').hidden = !layersOf(activeSegmenter)?.state;
+  stateLegend();
   $('#onDesignRow').hidden = !(activeSegmenter === 'graph' && info.graph?.design);
   const mapped = osmMode();
   $('#show-road-label').textContent = mapped ? 'show mapped roads (H)' : 'show road mask (H)';
@@ -550,6 +637,7 @@ function providerNote() {
   }
   $('#provider-note').textContent = {
     openai: 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.',
+    segfly3d: 'Raven engine: SegFly labels the surface at about 2.5 cm/px, the flight height is checked against EP/OKD. On the planned pavement, paved pixels count as road only inside the asphalt layer. Runs locally.',
     graph: 'Precomputed over the whole raster. Hover a road for its stretch; the score filter uses each stretch\'s mean score.',
   }[activeSegmenter] || 'SAM 3 runs locally. One instance represents a continuous stretch; turns and junctions split it.';
 }
@@ -613,7 +701,9 @@ async function start() {
   for (const provider of info.segmenters || [{ id: 'sam3', name: 'SAM 3' }])
     $('#segmenter').add(new Option(provider.name, provider.id));
   activeSegmenter = $('#segmenter').value || 'sam3';
-  if (info.graph) { providerNote(); loadStretches().then(draw).catch(error => banner(error.message)); }
+  $('#showState').checked = load('state', false) === true;
+  providerNote();
+  if (info.graph) loadStretches().then(draw).catch(error => banner(error.message));
   for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);

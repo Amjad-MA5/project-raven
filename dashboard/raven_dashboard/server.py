@@ -8,6 +8,8 @@
   /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
   /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
   /instances/<model>/<level>/<i>/<j>.png instance labels for one chip's core
+  /layer/<model>/<name>/<level>/<i>/<j>.png  a model's extra per-pixel layer for one chip's core
+                             (segfly3d: ``state``, raven's fused build-state codes; legend in /api/info)
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
   /compare/earlier/<z>/<x>/<y>.jpg and /compare/difference/<z>/<x>/<y>.jpg
                              earlier survey or visual RGB difference, aligned to the latest raster
@@ -50,6 +52,8 @@ TILE_PATH = re.compile(r"^/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 COMPARE_PATH = re.compile(r"^/compare/(earlier|difference)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MASK_PATH = re.compile(r"^/mask/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
 INSTANCE_PATH = re.compile(r"^/instances/(?:([a-z0-9-]+)/)?(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
+LAYER_PATH = re.compile(r"^/layer/([a-z0-9-]+)/([a-z0-9_-]+)/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png$")
+MODEL_NAME = re.compile(r"^[a-z0-9-]{1,32}$")
 HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
 
@@ -133,8 +137,8 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
         raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
     model = params.get("model", ["sam3"])[0]
-    if model not in {"sam3", "openai", "graph"}:
-        raise BadRequest("model must be sam3, openai or graph")
+    if not MODEL_NAME.match(model):                  # which names exist is checked against the loaded models
+        raise BadRequest("model must be a model id such as sam3, openai, segfly3d or graph")
     return view, None if raw_level == "auto" else int(raw_level)
 
 
@@ -154,16 +158,25 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None) -> ThreadingHTTPServer:
+                comparison=None, roads=None, prefer: str | None = None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
-    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
+    ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``prefer`` names the model
+    listed first in the page's menu (its default).
     """
     facts = source_info(source, tiles, design, comparison)
-    facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
-        "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
-        for key, seg in analyzer.segmenters.items()]
-    default_model = "sam3"
+    facts["segmenters"] = []
+    for key, seg in analyzer.segmenters.items():
+        entry = {"id": key, "name": getattr(seg, "display_name", None) or (
+            "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
+        if getattr(seg, "layers", None):          # extra per-pixel layers and their legends (segfly3d: build state)
+            entry["layers"] = seg.layers
+        facts["segmenters"].append(entry)
+    if prefer is not None:
+        if prefer not in analyzer.segmenters:
+            raise ValueError(f"unknown model to prefer: {prefer}")
+        facts["segmenters"].sort(key=lambda entry: entry["id"] != prefer)
+    default_model = prefer or "sam3"
     if roads is not None:
         if (roads.source["width"], roads.source["height"]) != (source.width, source.height) or \
                 not np.allclose(roads.source["transform"], source.info["transform"][:6]):
@@ -171,6 +184,8 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                              f"{source.path.name}")
         if roads.osm is not None:
             facts["segmenters"].append({"id": "graph", "name": "OSM reference graph"})
+        elif prefer is not None:                  # an explicitly preferred model stays first
+            facts["segmenters"].append({"id": "graph", "name": "Road graph (precomputed)"})
         else:
             default_model = "graph"
             facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
@@ -236,6 +251,15 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     else:
                         raise BadRequest(f"unknown segmenter: {model}")
                     return self._send(200, json.dumps(result).encode(), "application/json")
+                match = LAYER_PATH.match(url.path)
+                if match:
+                    model, name, level, i, j = match.groups()
+                    body = None
+                    if model in analyzer.segmenters:
+                        body = analyzer.layer(grid.Chip(int(level), int(i), int(j)), model, name)
+                    if body is not None:
+                        return self._send(200, body, "image/png")
+                    return self._error(404, "not found")
                 for pattern, instances in ((MASK_PATH, False), (INSTANCE_PATH, True)):
                     match = pattern.match(url.path)
                     if not match:
