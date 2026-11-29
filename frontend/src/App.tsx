@@ -18,6 +18,9 @@ import { BoQReadError, flattenItems, readBoQ } from './lib/gaeb/readBoQ.ts';
 import { MeasurementReadError, parseMeasurementFile } from './lib/measurements.ts';
 import { lineTotalCents } from './lib/numbers.ts';
 import { stageResults } from './lib/pipeline.ts';
+import { jobRequest } from './lib/processing/request.ts';
+import { demoRun, serviceRun, type Run } from './lib/processing/run.ts';
+import { useService } from './lib/processing/useService.ts';
 import { findRisks, risksByMeasurement } from './lib/risks.ts';
 import type { ContractBoQ, MeasurementSet, Risk } from './lib/types.ts';
 
@@ -65,7 +68,10 @@ export function App() {
   const [flights, setFlights] = useState<FlightSelection>({});
   const [focus, setFocus] = useState<Focus | null>(null);
   const [message, setMessage] = useState<Message>(null);
-  const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS;
+  const [service, serviceActions] = useService();
+  const [run, setRun] = useState<{ run: Run; note: string } | null>(null);
+  // Prepared quantities: the example file, or a service that only simulated its steps.
+  const isExample = contract?.source === EXAMPLE_CONTRACT || set?.source === EXAMPLE_MEASUREMENTS || set?.simulated === true;
 
   const fmt = useMemo(() => makeFormat(i18n.locale, contract?.currency ?? 'EUR'), [i18n.locale, contract?.currency]);
 
@@ -160,23 +166,52 @@ export function App() {
     [itemsByOz],
   );
   const openRisks = risks.filter((r) => r.severity !== 'info').length;
-  const results = useMemo(
-    () =>
-      contract && set && flights.previous && flights.current
-        ? stageResults({ previous: flights.previous, current: flights.current }, contract, set, risks)
+  // The step results come from the measurements the run produced, so they are the bill's numbers.
+  const resultsFor = useCallback(
+    (measured: MeasurementSet) =>
+      contract && flights.previous && flights.current
+        ? stageResults({ previous: flights.previous, current: flights.current }, contract, measured, findRisks(contract, measured))
         : null,
-    [contract, set, risks, flights],
+    [contract, flights],
   );
 
   const startImport = () => {
     setMessage(null);
     setView('import');
   };
+  /** Starts on the click, not when a view mounts, so a job goes to the service once. */
   const startProcessing = () => {
+    if (!contract || !flights.previous || !flights.current) return;
+    run?.run.stop();
     setOverrides({});
     setFocus(null);
     setMessage(null);
+    const { health, client } = service;
+    if (service.status === 'connected' && client && health) {
+      const next = serviceRun(client, jobRequest({ previous: flights.previous, current: flights.current }, contract));
+      next.result.then(
+        (measured) => {
+          setSet(measured);
+          setOverrides({});
+          setFocus(null);
+        },
+        () => {},
+      );
+      const note = health.pipeline.simulated
+        ? i18n.t('serviceSimulatedRun')
+        : i18n.t('serviceRunning', { pipeline: health.pipeline.name, device: health.device });
+      setRun({ run: next, note });
+    } else if (set) {
+      setRun({ run: demoRun(set), note: i18n.t('simulatedNote') });
+    } else {
+      return;
+    }
     setView('processing');
+  };
+  const leaveProcessing = () => {
+    run?.run.stop();
+    setRun(null);
+    setView('import');
   };
   const showBill = () => {
     setTab('quantities');
@@ -246,9 +281,13 @@ export function App() {
             onError={(text) => setMessage({ kind: 'error', text })}
             onStart={startProcessing}
             onBack={() => setView('start')}
+            service={service}
+            serviceActions={serviceActions}
           />
         )}
-        {view === 'processing' && results && <ProcessingView results={results} fmt={fmt} onShowBill={showBill} />}
+        {view === 'processing' && run && (
+          <ProcessingView run={run.run} resultsFor={resultsFor} note={run.note} fmt={fmt} onShowBill={showBill} onBack={leaveProcessing} />
+        )}
         {view === 'results' && isExample && (
           <div className="banner banner-example">
             <p>{t('exampleBanner')}</p>

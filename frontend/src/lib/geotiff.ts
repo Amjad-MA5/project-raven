@@ -5,6 +5,8 @@
  * read here. Classic TIFF and BigTIFF, in either byte order.
  */
 
+import { fingerprint } from './processing/fingerprint.ts';
+
 /** An elevation model holds one height per pixel; an orthophoto holds colour. */
 export type RasterKind = 'elevation' | 'orthophoto';
 
@@ -33,8 +35,12 @@ export interface RasterFile {
   crsName: string;
   /** EPSG code of the coordinate system; 0 when unknown or user-defined. */
   epsg: number;
-  /** Flight date, YYYY-MM-DD: from the file name, else the file's DateTime tag, else ''. */
+  /** Flight date, YYYY-MM-DD: from the file name (2026-11-05, 20261105 or 261105), else the file's DateTime tag, else ''. */
   date: string;
+  /** Identity shared with the processing service (lib/processing/fingerprint.ts); absent for example data. */
+  fingerprint?: string;
+  /** Where the processing service keeps the file, for files chosen from its list. */
+  location?: string;
 }
 
 export class TiffReadError extends Error {}
@@ -125,6 +131,11 @@ function dateFrom(fileName: string, dateTime: string): string {
   const named = /(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(fileName);
   if (named && +named[2] >= 1 && +named[2] <= 12 && +named[3] >= 1 && +named[3] <= 31) {
     return `${named[1]}-${named[2]}-${named[3]}`;
+  }
+  // Survey exports such as "…_VerlegungK158_261105_Bestand_…" write YYMMDD.
+  const short = /(?<!\d)(2\d)(\d{2})(\d{2})(?!\d)/.exec(fileName);
+  if (short && +short[2] >= 1 && +short[2] <= 12 && +short[3] >= 1 && +short[3] <= 31) {
+    return `20${short[1]}-${short[2]}-${short[3]}`;
   }
   const tag = /^(\d{4}):(\d{2}):(\d{2})/.exec(dateTime);
   if (tag && +tag[1] > 1990 && +tag[2] >= 1 && +tag[2] <= 12 && +tag[3] >= 1 && +tag[3] <= 31) {
@@ -303,6 +314,8 @@ export async function parseTiff(read: ByteSource, fileName: string, sizeBytes: n
   };
 }
 
-export function readRasterFile(file: File): Promise<RasterFile> {
-  return parseTiff(fileSource(file), file.name, file.size);
+/** The header facts and the fingerprint that matches the file to its copy on the processing service. */
+export async function readRasterFile(file: File): Promise<RasterFile> {
+  const [raster, id] = await Promise.all([parseTiff(fileSource(file), file.name, file.size), fingerprint(file)]);
+  return { ...raster, fingerprint: id };
 }

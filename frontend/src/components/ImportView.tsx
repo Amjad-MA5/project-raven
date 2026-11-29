@@ -1,11 +1,13 @@
-import { ArrowLeft, ArrowRight, FileCode2, Image as ImageIcon, Images, Mountain, TriangleAlert, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleCheck, FileCode2, Image as ImageIcon, Images, Mountain, TriangleAlert, Upload, X } from 'lucide-react';
 import { useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from 'react';
 import type { Format } from '../format.ts';
 import { useI18n } from '../i18n.ts';
 import { addRaster, EXAMPLE_FLIGHTS, flightRasters, removeRaster, type Flight } from '../lib/flights.ts';
 import { flattenItems } from '../lib/gaeb/readBoQ.ts';
 import { readRasterFile, type RasterFile, type RasterKind } from '../lib/geotiff.ts';
+import type { ServiceActions, ServiceState } from '../lib/processing/useService.ts';
 import type { ContractBoQ } from '../lib/types.ts';
+import { ServicePanel } from './ServicePanel.tsx';
 import { Term } from './Term.tsx';
 
 export interface FlightSelection {
@@ -22,11 +24,15 @@ interface Props {
   onError: (text: string) => void;
   onStart: () => void;
   onBack: () => void;
+  service: ServiceState;
+  serviceActions: ServiceActions;
 }
 
 type Slot = 'previous' | 'current';
+/** Whether the processing service holds a file: undefined while Raven is not connected to one. */
+type OnServer = 'yes' | 'no' | 'ambiguous' | undefined;
 
-function RasterCard({ raster, fmt, onRemove }: { raster: RasterFile; fmt: Format; onRemove: () => void }) {
+function RasterCard({ raster, fmt, onServer, onRemove }: { raster: RasterFile; fmt: Format; onServer: OnServer; onRemove: () => void }) {
   const { t } = useI18n();
   const elevation = raster.kind === 'elevation';
   const container = raster.georeferenced ? (raster.bigTiff ? 'GeoTIFF (BigTIFF)' : 'GeoTIFF') : raster.bigTiff ? 'BigTIFF' : 'TIFF';
@@ -67,15 +73,23 @@ function RasterCard({ raster, fmt, onRemove }: { raster: RasterFile; fmt: Format
         ) : (
           <li className="warn">{t('fileNoGeoref')}</li>
         )}
+        {onServer === 'yes' && (
+          <li className="ok">
+            <CircleCheck size={13} aria-hidden /> {t('onServer')}
+          </li>
+        )}
+        {onServer === 'no' && <li className="warn">{t('notOnServer')}</li>}
+        {onServer === 'ambiguous' && <li className="warn">{t('serviceAmbiguous')}</li>}
       </ul>
     </li>
   );
 }
 
-function FlightSlot({ slot, flight, fmt, onFiles, onRemove, onDate }: {
+function FlightSlot({ slot, flight, fmt, onServer, onFiles, onRemove, onDate }: {
   slot: Slot;
   flight?: Flight;
   fmt: Format;
+  onServer: (raster: RasterFile) => OnServer;
   onFiles: (files: File[]) => void;
   onRemove: (kind: RasterKind) => void;
   onDate: (date: string) => void;
@@ -116,7 +130,7 @@ function FlightSlot({ slot, flight, fmt, onFiles, onRemove, onDate }: {
         <div className="flight-card">
           <ul className="rasters">
             {flightRasters(flight).map((r) => (
-              <RasterCard key={`${r.kind}-${r.fileName}`} raster={r} fmt={fmt} onRemove={() => onRemove(r.kind)} />
+              <RasterCard key={`${r.kind}-${r.fileName}`} raster={r} fmt={fmt} onServer={onServer(r)} onRemove={() => onRemove(r.kind)} />
             ))}
           </ul>
           {missing?.map((key) => (
@@ -152,7 +166,7 @@ function FlightSlot({ slot, flight, fmt, onFiles, onRemove, onDate }: {
   );
 }
 
-export function ImportView({ contract, flights, fmt, onFlights, onContractFile, onError, onStart, onBack }: Props) {
+export function ImportView({ contract, flights, fmt, onFlights, onContractFile, onError, onStart, onBack, service, serviceActions }: Props) {
   const { t } = useI18n();
   const contractInput = useRef<HTMLInputElement>(null);
 
@@ -174,7 +188,14 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
       return flight ? { ...f, [slot]: { ...flight, date } } : f;
     });
 
-  const ready = Boolean(flights.previous && flights.current && contract);
+  const connected = service.status === 'connected';
+  const onServer = (raster: RasterFile): OnServer => {
+    if (!connected) return undefined;
+    const copies = service.rasters.filter((r) => r.fingerprint === raster.fingerprint);
+    return copies.length === 0 ? 'no' : copies.length > 1 || copies[0].ambiguous ? 'ambiguous' : 'yes';
+  };
+  const allOnServer = [flights.previous, flights.current].every((f) => !f || flightRasters(f).every((r) => onServer(r) === 'yes'));
+  const ready = Boolean(flights.previous && flights.current && contract) && (!connected || allOnServer);
   const reversed = Boolean(
     flights.previous?.date && flights.current?.date && flights.previous.date >= flights.current.date,
   );
@@ -197,12 +218,20 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
             slot={slot}
             flight={flights[slot]}
             fmt={fmt}
+            onServer={onServer}
             onFiles={(files) => void addFiles(slot, files)}
             onRemove={(kind) => remove(slot, kind)}
             onDate={(d) => setDate(slot, d)}
           />
         ))}
       </div>
+
+      <ServicePanel
+        service={service}
+        actions={serviceActions}
+        fmt={fmt}
+        onAdd={(slot, raster) => onFlights((f) => ({ ...f, [slot]: addRaster(f[slot], raster) }))}
+      />
 
       <div className="import-foot">
         <button type="button" className="btn" onClick={() => onFlights({ ...EXAMPLE_FLIGHTS })}>
@@ -242,7 +271,7 @@ export function ImportView({ contract, flights, fmt, onFlights, onContractFile, 
         <button type="button" className="btn btn-primary btn-large" disabled={!ready} onClick={onStart}>
           {t('startAnalysis')} <ArrowRight size={18} aria-hidden />
         </button>
-        {!ready && <span className="muted">{t('needBothFlights')}</span>}
+        {!ready && <span className="muted">{t(connected && !allOnServer ? 'needOnServer' : 'needBothFlights')}</span>}
       </div>
     </section>
   );

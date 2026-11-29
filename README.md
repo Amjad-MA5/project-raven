@@ -36,13 +36,14 @@ Raven measures from the air and keeps the paper trail:
   for Excel.
 - **It follows the German rules.** Every item is billed by its DIN trade standard (VOB/C), and every
   step names the rule it follows. See [the rules each step follows](#regelwerk-the-rules-each-step-follows).
-- **Data stays on the computer.** Raven runs in the browser; no file is uploaded.
+- **Data stays with the team.** Raven runs in the browser. The GeoTIFFs stay on the team's own GPU
+  machine: Raven names them by a fingerprint and sends only that and the contract items.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  F["Drone flights as GeoTIFF<br/>previous + current"] --> P["Processing<br/>align · ground · detect · measure<br/>(separate service, simulated here)"]
+  F["Drone flights as GeoTIFF<br/>previous + current"] --> P["Processing service on the GPU machine<br/>align · ground · detect · measure<br/>(processing-api/)"]
   P -- "measured quantities" --> R["Raven<br/>15 checks · review per section"]
   C["Contract bill<br/>GAEB X83 / X84 / X86"] --> R
   R --> X31["X31 takeoff"]
@@ -55,9 +56,9 @@ flowchart LR
    elevation model (*Höhenmodell*) for volumes and layer areas, and the orthophoto (*Orthofoto*) for
    manholes, gullies and kerbs. Both flights need an elevation model; the orthophoto is needed from
    the current flight. The contract bill is loaded from the company's GAEB file.
-2. **Measure.** The processing aligns the two flights, keeps only the ground, detects manholes,
-   gullies and kerbs, compares the surface with the design, and measures every contract item per
-   road section.
+2. **Measure.** The processing service on the GPU machine aligns the two flights, keeps only the
+   ground, detects manholes, gullies and kerbs, compares the surface with the design, and measures
+   every contract item per road section. Raven shows each step as the service reports it.
 3. **Check.** Raven runs its checks. Sections with critical findings stay out of the bill until
    someone decides; warnings ask for a look.
 4. **Review and bill.** The site manager goes through the items, takes sections in or out, and
@@ -108,7 +109,8 @@ check both.
 
 | Works today | Not yet |
 | --- | --- |
-| Reading the contract bill (GAEB DA XML 3.2 and 3.3: X83, X84, X86) | The processing of the GeoTIFFs is a separate service. Here its eight steps are simulated, and the results come from a prepared measurement file. |
+| Reading the contract bill (GAEB DA XML 3.2 and 3.3: X83, X84, X86) | Most of the measuring. The processing service counts objects in the orthophotos today; aligning the flights, terrain models, volumes and layer areas are not built yet, and it reports those steps as skipped. Without a connection, Raven simulates the steps over a prepared measurement file. |
+| Jobs on the processing service (GPU machine), followed step by step; GeoTIFFs matched by fingerprint, never uploaded | |
 | Reading measured quantities (JSON or CSV), 15 checks, review per section | The invoice as an e-invoice (XRechnung), which public clients usually require; Raven's files go with it as supporting documents |
 | Exports X31, X89, PDF and CSV; screens and PDF in German and English | Evidence images inside the PDF; for now the sheets it names are attached by hand |
 | Billing rules per trade (VOB/C) shown and checked | A first test import of X31 and X89 into the company's billing software |
@@ -193,8 +195,10 @@ Trade standards (ATV) Raven knows, assigned from each item's text and its sectio
 ## For developers
 
 This repository holds **Raven**, the billing front end of Project Raven, in [`frontend/`](frontend/).
-It is a static React app with no backend. The processing of the flights' GeoTIFFs is built
-separately and hands over one file ([format below](#input-format-for-the-processing-team)).
+It is a static React app. The GPU work runs in the **processing service**,
+[`processing-api/`](processing-api/README.md), on the machine with the models and the GeoTIFFs. Raven
+calls it over HTTP ([API.md](processing-api/API.md)) and receives one file
+([format below](#input-format-for-the-processing-team)).
 
 ### Run it
 
@@ -246,18 +250,24 @@ thousandths and money in cents, as integers, so totals never drift.
 | [`lib/billing.ts`](frontend/src/lib/billing.ts), [`lib/numbers.ts`](frontend/src/lib/numbers.ts) | What goes into the bill and what it adds up to, in exact integer arithmetic |
 | [`lib/gaeb/exports.ts`](frontend/src/lib/gaeb/exports.ts) | X31, X89 and CSV writers |
 | [`lib/report.ts`](frontend/src/lib/report.ts), [`lib/pdf/reportPdf.ts`](frontend/src/lib/pdf/reportPdf.ts) | What the PDF contains, and its layout |
-| [`lib/pipeline.ts`](frontend/src/lib/pipeline.ts) | The processing steps; simulated for now |
+| [`lib/pipeline.ts`](frontend/src/lib/pipeline.ts) | The processing steps, their results, and the simulation |
+| [`lib/processing/`](frontend/src/lib/processing/) | The processing service: client, fingerprints, job request, following a run, the connection |
 | [`i18n.ts`](frontend/src/i18n.ts) | All wording, in German and English |
 
-### Connect the real processing
+### Connect the processing service
 
-Until the processing service is connected, the app plays its eight steps with fixed durations and
-labels them as a demo; the results shown come from the loaded measurement file, so the numbers
-during processing match the bill. To connect the service, replace `simulateProcessing` in
-[`lib/pipeline.ts`](frontend/src/lib/pipeline.ts) with a call that uploads the flights, reports each
-step's progress through the same callback and returns the service's measurement file. The service
-has to measure each trade by its ATV rule (see [Regelwerk](#regelwerk-the-rules-each-step-follows))
-and say which one it used in `atv`.
+The service lives in [`processing-api/`](processing-api/README.md) and runs on the GPU machine, next to
+the models and the data. Raven does not move any of that work into the browser; the service exposes it:
+
+1. On the GPU machine: `PYTHONPATH=processing-api python -m raven_api --pipeline demo` (no GPU needed) or
+   `--pipeline k158 --config …` (object detection with `roadmarks`). It listens on `127.0.0.1:8100`.
+2. Forward port 8100 to your computer (VS Code **Ports** tab, or `ssh -L 8100:127.0.0.1:8100 …`).
+3. In Raven, **Import GeoTIFFs** → **Processing service** → connect to `http://localhost:8100`. Add the
+   server's GeoTIFFs to the flights, or pick your own copies (matched by fingerprint), and start.
+
+`VITE_RAVEN_API_URL` sets the address Raven suggests. The service must measure each trade by its ATV
+rule (see [Regelwerk](#regelwerk-the-rules-each-step-follows)) and say which one it used in `atv`; each
+contract item arrives with its ATV. The service README explains how to add a measurement.
 
 ### Input format for the processing team
 

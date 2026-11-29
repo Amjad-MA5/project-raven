@@ -127,6 +127,7 @@ export function parseMeasurementJson(text: string, fileName: string): Measuremen
     },
     measurements: finish(data.measurements as Raw[], false),
     source: fileName,
+    ...(((data.processing ?? {}) as Raw).simulated === true && { simulated: true }),
   };
 }
 

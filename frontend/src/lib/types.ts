@@ -100,6 +100,8 @@ export interface MeasurementSet {
   };
   measurements: Measurement[];
   source: string;
+  /** The processing only played its steps (its demo pipeline): the quantities are prepared, not measured. */
+  simulated?: boolean;
 }
 
 export type Severity = 'critical' | 'warning' | 'info';

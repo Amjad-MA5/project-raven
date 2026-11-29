@@ -1561,6 +1561,140 @@ thead th.num {
   max-width: 200px;
 }
 
+.flight-facts .ok {
+  color: var(--ok);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The connection to the processing service on the GPU machine. */
+.service {
+  background: var(--surface);
+  box-shadow: var(--card);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.service-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.service-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-status {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.service-status.warn {
+  color: var(--warning);
+}
+
+.service-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.service-rasters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+
+.service-rasters-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.service-rasters-head .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.service-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.service-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'file add' 'facts add';
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.service-list li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.service-file {
+  grid-area: file;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.service-facts {
+  grid-area: facts;
+  font-size: 0.85rem;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.service-add,
+.service-warn {
+  grid-area: add;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.service-warn {
+  color: var(--warning);
+  font-size: 0.85rem;
+  align-items: center;
+  max-width: 260px;
+}
+
+@media (max-width: 700px) {
+  .service-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .service-list li {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'file' 'facts' 'add';
+  }
+}
+
 .import-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1679,6 +1813,23 @@ thead th.num {
 
 .step-done .step-icon {
   color: var(--ok);
+}
+
+.step-skipped .step-icon,
+.step-skipped .step-result {
+  color: var(--warning);
+}
+
+.step-failed .step-icon,
+.step-failed .step-title {
+  color: var(--critical);
+}
+
+/* The service's own words for the running step, e.g. "tile 120 of 284". */
+.step-message {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-3);
 }
 
 .step-body {
