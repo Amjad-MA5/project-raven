@@ -304,9 +304,10 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     raise ValueError("draw cuts across the road mask and select a side first")
                 payload = json.loads(self.rfile.read(length))
                 outline = path == "/api/area/outline"
-                action = area_calculation.outline if outline else area_calculation.start
-                answer = action(payload.get("cuts"), payload.get("side"), payload.get("view"),
-                                payload.get("model"), payload.get("threshold", 50))
+                drawn = payload.get("cuts"), payload.get("side")
+                options = payload.get("model"), payload.get("threshold", 50)
+                answer = area_calculation.outline(*drawn, *options) if outline else \
+                    area_calculation.start(*drawn, payload.get("view"), *options)
             except (ValueError, TypeError, AttributeError) as exc:
                 return self._error(400, str(exc))
             except Exception:

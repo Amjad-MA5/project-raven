@@ -102,21 +102,22 @@ Hatched areas lack imagery for the comparison. **Difference** compares colours o
 
 ### Measure a road section
 
-You select the section with "cuts", lines drawn across the road.
+You select the section with "cuts", lines drawn across the road. It can be long, curved or branched.
 
-1. Zoom to the section and wait for the blue road mask to appear.
-2. Click **Draw first cut** and drag a line all the way across the mask.
+1. Zoom to one end of the section and wait for the blue road mask to appear.
+2. Click **Draw first cut** and drag a line all the way across the mask, starting and ending outside it.
 3. Click inside the mask on the side you want to measure.
-4. Click **Draw second cut** and drag across the road at the far end. **Add another cut** replaces this far boundary.
-5. Click **Measure area**.
+4. Pan or zoom to where the section ends and **Draw second cut** there.
+5. **Add another cut** across every other road leaving the section (up to 20 cuts). **Undo cut** removes the last one.
+6. Click **Measure area**.
 
-A white polygon appears around the road between the cuts, with its area for the latest survey. This is immediate and works at any zoom, because it outlines the mask already on the map and segments nothing. The polygon stays within 0.5 m of the mask edge, and gaps in the mask under 10 m² count as road. The panel also shows the area of the mask pixels, so you can see how closely the polygon fits.
+The edges of the road mask close the sides of the region. The map moves freely between cuts; while you are drawing one, use the wheel or keys to move.
 
-If the road between the cuts reaches a part without a mask, no area is given: clear the region, show the whole section, wait for the mask and redraw. A very wide view over a large mask (more than 144 model pieces) is also refused.
+A white polygon appears around the region, with its area for the latest survey. It outlines the mask the map has already computed and segments nothing, however large the region. The polygon stays within 0.5 m of the mask edge, and gaps in the mask under 10 m² count as road. The panel also shows the area of the mask pixels, so you can see how closely the polygon fits.
+
+The whole region needs a mask first, which the map computes for what you show on screen. If parts are missing, red boxes mark them: show them, wait for the mask and click **Measure area** again. A box on a road you do not want means that road needs a cut.
 
 For change since the earlier survey, then click **Compare with earlier survey**.
-
-The edges of the road mask close the sides of the region. The map cannot be moved while cuts exist; **Clear region** releases it.
 
 The selected method segments both surveys using the current minimum score. The hybrid method fills enclosed vehicle-sized gaps and restores detected vehicle pixels enclosed by the selected mask. Other detected vehicle pixels are excluded from the area calculation. SAM 3 processes the selected view without the OSM guide or vehicle-gap filling. OpenAI Vision uses one fixed grid near mapped roads for both surveys and reuses chips already analyzed on the map. The panel reports:
 
@@ -125,7 +126,7 @@ The selected method segments both surveys using the current minimum score. The h
 - net change,
 - the area covered by both surveys.
 
-The comparison covers the whole visible map and is limited to 16 model pieces. If it says the view is too large, clear the region, zoom in and redraw. Its latest-survey area can differ from **Measure area**, since the two do not always treat vehicle gaps the same way.
+The comparison covers the measured region and 15 m around it, and is limited to 16 model pieces (about 225 m square). Larger regions can be measured but not yet compared. Its latest-survey area can differ from **Measure area**, since the two do not always treat vehicle gaps the same way.
 
 Read the result with care. Misalignment between the surveys and differences in segmentation show up as change, especially along road edges, so check with **Swipe**. Resurfacing an existing road does not count as new road.
 

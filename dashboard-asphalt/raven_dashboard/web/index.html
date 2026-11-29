@@ -65,8 +65,8 @@
     <h2>Survey comparison</h2>
     <p id="new-road-area" class="muted">Draw a region to measure its road area.</p>
     <button id="draw-region" type="button">Draw first cut</button>
-    <div class="row"><button id="finish-region" type="button" disabled>Measure area</button><button id="clear-region" type="button" disabled>Clear region</button></div>
-    <p id="region-status" class="muted" aria-live="polite">Draw a cut across the road mask, choose the side to include, then draw a second cut. The mask edge closes the region's sides.</p>
+    <div class="row"><button id="finish-region" type="button" disabled>Measure area</button><button id="clear-region" type="button" disabled>Clear region</button><button id="undo-cut" type="button" disabled>Undo cut</button></div>
+    <p id="region-status" class="muted" aria-live="polite">Draw a cut across the road mask, choose the side to include, then draw more cuts to close the region. The mask edge closes its sides.</p>
     <div id="road-area-summary" class="muted" style="white-space:pre-line;font-variant-numeric:tabular-nums" hidden></div>
     <button id="calculate-area" type="button" disabled>Compare with earlier survey</button>
     <p id="area-calculation-status" class="muted" aria-live="polite" hidden></p>
@@ -124,10 +124,12 @@ let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
 let activeSegmenter = '';
 let stretches = null;                    // road graph mode: stretch id -> quantities
-let areaCuts = [], areaSide = null, areaView = null, areaDrawing = false, areaChoosingSide = false;
+let areaCuts = [], areaSide = null, areaDrawing = false, areaChoosingSide = false;
 let areaReady = false, areaStroke = null, areaCursor = null, areaPointer = null;
 let areaOutline = null;                  // rings (raster pixels) of the polygon around the measured road
-const areaMapLocked = () => areaDrawing || areaChoosingSide || areaCuts.length > 0;
+let areaMissing = [];                    // chips (raster pixels) the measured road runs into that have no mask yet
+const MAX_CUTS = 20;
+const areaMapLocked = () => areaStroke !== null;           // the map moves freely except while a cut is being dragged
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -440,6 +442,11 @@ function frame() {
 function drawAreaPolygon() {
   if (!areaCuts.length && !areaStroke && !areaSide) return;
   ctx.save();
+  ctx.strokeStyle = '#ef5b5b'; ctx.lineWidth = 2;
+  for (const [x0, y0, x1, y1] of areaMissing) {
+    const [ax, ay] = toScreen(x0, y0), [bx, by] = toScreen(x1, y1);
+    ctx.strokeRect(ax, ay, bx - ax, by - ay);
+  }
   if (areaOutline) {
     ctx.beginPath();
     for (const ring of areaOutline) {
@@ -587,7 +594,7 @@ map.addEventListener('pointerdown', e => {
     }
     areaSide = selected;
     areaChoosingSide = false;
-    $('#region-status').textContent = 'Side selected. Draw a second cut across the road mask to set the far boundary.';
+    $('#region-status').textContent = 'Side selected. Pan or zoom as needed, then draw a cut where the region ends.';
     map.classList.toggle('drawing-area', areaDrawing || areaChoosingSide);
     refreshAreaControls(); draw(); e.preventDefault(); return;
   }
@@ -599,7 +606,6 @@ map.addEventListener('pointerdown', e => {
     map.setPointerCapture(e.pointerId);
     areaCursor = areaStroke[0]; draw(); e.preventDefault(); return;
   }
-  if (areaCuts.length) { e.preventDefault(); return; }
   drag = { at: local(e) }; map.setPointerCapture(e.pointerId); map.classList.add('dragging');
 });
 map.addEventListener('pointermove', e => {
@@ -622,10 +628,9 @@ map.addEventListener('pointerleave', () => { $('#tip').hidden = true; });
 map.addEventListener('pointerup', e => {
   if (areaDrawing && areaStroke && areaPointer === e.pointerId) {
     if (areaStroke.length >= 2) {
-      if (areaStroke.length > 500)
-        areaStroke = Array.from({length: 500}, (_, i) => areaStroke[Math.round(i * (areaStroke.length - 1) / 499)]);
-      if (areaCuts.length < 2) areaCuts.push(areaStroke);
-      else areaCuts[1] = areaStroke;
+      if (areaStroke.length > 90)                              // all cuts together stay within the server's limit
+        areaStroke = Array.from({length: 90}, (_, i) => areaStroke[Math.round(i * (areaStroke.length - 1) / 89)]);
+      areaCuts.push(areaStroke);
       areaStroke = null; areaPointer = null; areaDrawing = false;
       if (!areaSide) {
         areaChoosingSide = true;
@@ -633,7 +638,7 @@ map.addEventListener('pointerup', e => {
       } else {
         areaReady = false;
         $('#region-status').textContent = areaCuts.length >= 2
-          ? 'Using the side with the earlier cut. The mask closes the sides; add another cut to move the far boundary, or finish the region.'
+          ? 'Add a cut across every other road leaving the region, or click Measure area. You can pan and zoom between cuts.'
           : 'Draw one more cut across the road mask to set the far boundary.';
       }
     } else {
@@ -696,7 +701,7 @@ function providerNote() {
   const mapped = osmMode();
   const osmGuided = !!info.osm_guidance?.enabled && activeSegmenter !== 'graph';
   $('#show-road-label').textContent = mapped ? 'show mapped roads (H)' : 'show road mask (H)';
-  $('#score').disabled = mapped || areaMapLocked();
+  $('#score').disabled = mapped || areaDrawing || areaCuts.length > 0;
   const cm = (info.analysis_level * info.resolution[0] * 100).toFixed(0);
   $('#segmentation-scale').textContent = activeSegmenter === 'graph'
     ? 'Precomputed mask detail follows the map view'
@@ -756,16 +761,16 @@ function startComparison(pair) {
   function areaControls(busy = false) {
     const method = (info.segmenters || []).find(item => item.id === activeSegmenter);
     const methodSupportsInference = method?.inference !== false && activeSegmenter !== 'graph';
-    $('#score').disabled = activeSegmenter === 'graph' || areaMapLocked();
-    $('#draw-region').disabled = busy || areaDrawing || areaChoosingSide || !methodSupportsInference;
+    $('#score').disabled = activeSegmenter === 'graph' || areaDrawing || areaCuts.length > 0;
+    $('#draw-region').disabled = busy || areaDrawing || areaChoosingSide || areaCuts.length >= MAX_CUTS || !methodSupportsInference;
     $('#draw-region').textContent = areaDrawing ? 'Drawing cut…' :
       !areaCuts.length ? 'Draw first cut' : !areaSide ? 'Choose a side' :
       areaCuts.length === 1 ? 'Draw second cut' : 'Add another cut';
     $('#finish-region').disabled = busy || areaDrawing || areaChoosingSide || areaCuts.length < 2;
     $('#clear-region').disabled = busy || (!areaCuts.length && !areaSide);
+    $('#undo-cut').disabled = busy || areaDrawing || !areaCuts.length;
     $('#calculate-area').disabled = busy || !areaReady || !methodSupportsInference;
-    mode.disabled = busy || areaMapLocked();
-    for (const id of ['in', 'out', 'fit']) $('#' + id).disabled = busy || areaMapLocked();
+    mode.disabled = busy || areaDrawing || areaChoosingSide;
   }
   function clearAreaResult() {
     $('#road-area-summary').hidden = true;
@@ -824,20 +829,26 @@ function startComparison(pair) {
     }
     if (surveyMode !== 'latest') { mode.value = 'latest'; changeMode(); }
     if (!$('#show').checked) { $('#show').checked = true; draw(); }
-    if (!areaCuts.length) areaView = visibleRasterBounds();
-    areaReady = false; areaDrawing = true; areaStroke = null; areaCursor = null; areaOutline = null;
+    areaReady = false; areaDrawing = true; areaStroke = null; areaCursor = null; areaOutline = null; areaMissing = [];
     map.classList.add('drawing-area');
     clearAreaResult(); areaControls(false);
     $('#region-status').textContent = !areaCuts.length
       ? 'Drag the first cut all the way across the asphalt mask.'
       : areaCuts.length === 1
         ? 'Drag a second cut across the road mask on the side you selected.'
-        : 'Drag another cut farther along the road to move the region boundary.';
+        : 'Drag another cut across a road leaving the region.';
     draw();
   };
-  const areaRequest = () => ({method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({cuts: areaCuts, side: areaSide, view: areaView || visibleRasterBounds(), model: activeSegmenter,
-      threshold: minScore()})});
+  const areaRequest = view => ({method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cuts: areaCuts, side: areaSide, view, model: activeSegmenter, threshold: minScore()})});
+  function comparisonBounds() {          // the measured region with 15 m around it, else what is on screen
+    if (!areaOutline) return visibleRasterBounds();
+    const points = [areaSide, ...areaCuts.flat(), ...areaOutline[0]], pad = 15 / info.resolution[0];
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const low = values => values.reduce((a, b) => Math.min(a, b)), high = values => values.reduce((a, b) => Math.max(a, b));
+    return [Math.max(0, low(xs) - pad), Math.max(0, low(ys) - pad),
+      Math.min(info.width, high(xs) + pad), Math.min(info.height, high(ys) + pad)];
+  }
   async function measureOutline() {
     const cuts = areaCuts, count = cuts.length;
     const stale = () => !areaReady || areaCuts !== cuts || areaCuts.length !== count;
@@ -846,11 +857,17 @@ function startComparison(pair) {
       const outline = await response.json();
       if (!response.ok) throw new Error(outline.error || response.statusText);
       if (stale()) return;
+      if (outline.missing) {
+        areaMissing = outline.missing; areaReady = false;
+        $('#region-status').textContent = `The road runs into ${areaMissing.length} map area(s) without a mask yet ` +
+          '(red boxes). Show them and wait for the mask, then click Measure area again. ' +
+          'If a box is on a road you do not want, add a cut across that road.';
+        areaControls(false); draw(); return;
+      }
       areaOutline = outline.rings;
       const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
       $('#region-status').textContent = `${latest} asphalt-road area ≈ ${format.format(outline.area_m2)} m² ` +
-        `(${outline.corners}-corner polygon; mask pixels ${format.format(outline.mask_area_m2)} m²). ` +
-        'Clear the region to pan or zoom.';
+        `(${outline.corners}-corner polygon; mask pixels ${format.format(outline.mask_area_m2)} m²).`;
       draw();
     } catch (error) {
       if (!stale()) $('#region-status').textContent = `Could not measure the area: ${error.message}`;
@@ -858,16 +875,27 @@ function startComparison(pair) {
   }
   $('#finish-region').onclick = () => {
     if (areaDrawing || areaChoosingSide || areaCuts.length < 2) return;
-    areaReady = true; areaCursor = null;
+    areaReady = true; areaCursor = null; areaOutline = null; areaMissing = [];
     map.classList.remove('drawing-area');
     $('#region-status').textContent = 'Measuring the road between the cuts…';
     areaControls(false); draw(); measureOutline();
   };
-  $('#clear-region').onclick = () => {
-    areaCuts = []; areaSide = null; areaView = null; areaReady = false; areaDrawing = false;
-    areaChoosingSide = false; areaStroke = null; areaPointer = null; areaCursor = null; areaOutline = null;
+  function resetArea(message) {
+    areaCuts = []; areaSide = null; areaReady = false; areaDrawing = false; areaChoosingSide = false;
+    areaStroke = null; areaPointer = null; areaCursor = null; areaOutline = null; areaMissing = [];
     map.classList.remove('drawing-area');
-    $('#region-status').textContent = 'Draw a cut across the road mask, choose the side to include, then draw a second cut.';
+    $('#region-status').textContent = message;
+  }
+  $('#clear-region').onclick = () => {
+    resetArea('Draw a cut across the road mask, choose the side to include, then draw more cuts to close the region.');
+    clearAreaResult(); areaControls(false); draw();
+  };
+  $('#undo-cut').onclick = () => {
+    areaCuts = areaCuts.slice(0, -1);
+    areaReady = false; areaChoosingSide = false; areaOutline = null; areaMissing = [];
+    if (!areaCuts.length) areaSide = null;
+    map.classList.remove('drawing-area');
+    $('#region-status').textContent = areaCuts.length ? 'Last cut removed.' : 'Draw a cut across the road mask.';
     clearAreaResult(); areaControls(false); draw();
   };
   $('#calculate-area').onclick = async () => {
@@ -876,7 +904,7 @@ function startComparison(pair) {
     const provider = (info.segmenters || []).find(item => item.id === activeSegmenter);
     $('#area-calculation-status').textContent = `Starting ${provider?.name || 'selected method'} on both surveys inside the selected region…`;
     try {
-      const response = await fetch('/api/area/calculate', areaRequest());
+      const response = await fetch('/api/area/calculate', areaRequest(comparisonBounds()));
       const status = await response.json();
       if (!response.ok) throw new Error(status.error || response.statusText);
       $('#area-calculation-status').textContent = status.message;
@@ -887,10 +915,7 @@ function startComparison(pair) {
     }
   };
   window.addEventListener('raven-segmenter-change', () => {
-    areaCuts = []; areaSide = null; areaView = null; areaReady = false; areaDrawing = false;
-    areaChoosingSide = false; areaStroke = null; areaPointer = null; areaCursor = null; areaOutline = null;
-    map.classList.remove('drawing-area');
-    $('#region-status').textContent = 'The method changed. Draw a new cut across the road mask.';
+    resetArea('The method changed. Draw a new cut across the road mask.');
     areaControls(false); draw();
   });
   window.addEventListener('raven-area-change', () => areaControls(false));
