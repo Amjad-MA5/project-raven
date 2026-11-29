@@ -10,7 +10,7 @@ Start the server with the November 2026 TIFF as the latest survey and the Januar
 
 ```bash
 cd annotation-tool
-pixi run python -m raven_dashboard.annotate \
+pixi run python -m annotation_tool \
   ../data/bunte-geotiff/24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff \
   --before ../data/bunte-geotiff/24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff
 ```

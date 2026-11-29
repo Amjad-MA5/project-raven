@@ -1,4 +1,4 @@
-"""``python -m raven_dashboard [raster.tif] [--port 8097]``"""
+"""``python -m annotation_tool [raster.tif] [--before TIFF] [--labels-dir DIR] [--port 8098]``"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ def main(argv=None, *, annotate=False) -> int:
         parser.add_argument("--before", type=Path, metavar="OLDER_TIFF",
                             help="compare an earlier georeferenced survey with the primary TIFF")
         parser.add_argument("--labels-dir", type=Path, default=Path(__file__).resolve().parents[1] / "labels",
-                            help="directory for per-image annotation JSON files (default: dashboard/labels)")
+                            help="directory for per-image annotation JSON files (default: annotation-tool/labels)")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
@@ -69,4 +69,4 @@ def main(argv=None, *, annotate=False) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(annotate=True))

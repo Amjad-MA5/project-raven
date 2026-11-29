@@ -14,11 +14,11 @@ from PIL import Image
 from rasterio.transform import from_origin
 from tif_loader import TifSource
 
-from raven_dashboard.analyzer import Analyzer
-from raven_dashboard.annotations import AnnotationStore, Conflict
-from raven_dashboard.comparison import SurveyComparison
-from raven_dashboard.grid import Coverage
-from raven_dashboard.server import TILE, Tiles, make_server
+from annotation_tool.analyzer import Analyzer
+from annotation_tool.annotations import AnnotationStore, Conflict
+from annotation_tool.comparison import SurveyComparison
+from annotation_tool.grid import Coverage
+from annotation_tool.server import TILE, Tiles, make_server
 
 
 @pytest.fixture
