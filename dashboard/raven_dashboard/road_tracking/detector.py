@@ -10,7 +10,6 @@ import base64
 import json
 import os
 import threading
-from dataclasses import dataclass
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -18,29 +17,14 @@ from urllib.request import Request, urlopen
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .harness import RoadSegmentation, _segmentation
+
 MODEL_ID = "facebook/sam3"
 OPENAI_MODEL_ID = "gpt-5.4-mini"
 SAM_PROMPT = "asphalt road surface"
 PROMPT = SAM_PROMPT
 SAM_VEHICLE_PROMPT = "cars, vans, trucks and buses"
 GRAPH_PROMPT = SAM_PROMPT     # the road graph uses the union as one semantic asphalt-road mask
-
-
-@dataclass
-class RoadSegmentation:
-    confidence: np.ndarray
-    instances: np.ndarray
-    occlusions: np.ndarray | None = None
-
-
-def _segmentation(confidence: np.ndarray, instances: np.ndarray | None = None,
-                  occlusions: np.ndarray | None = None) -> RoadSegmentation:
-    confidence = np.asarray(confidence, dtype=np.uint8)
-    if instances is None:
-        instances = (confidence > 0).astype(np.uint8)
-    if occlusions is not None:
-        occlusions = np.asarray(occlusions, dtype=bool)
-    return RoadSegmentation(confidence, np.asarray(instances, dtype=np.uint8), occlusions)
 
 
 def use_flash_attention(model, device: str) -> bool:
@@ -58,6 +42,10 @@ def use_flash_attention(model, device: str) -> bool:
 
 
 class Sam3Road:
+    display_name = "SAM 3"
+    description = "Segments the asphalt road surface locally."
+    image_handling = "local"
+
     def __init__(self, model_id: str = MODEL_ID, device: str | None = None, prompt: str = SAM_PROMPT,
                  detect_vehicles: bool = False):
         self.model_id = model_id
@@ -145,6 +133,10 @@ class Sam3Road:
 
 class OpenAIVisionRoad:
     """Polygon-based road instance proposal using OpenAI's vision API."""
+
+    display_name = "OpenAI Vision · GPT-5.4 mini"
+    description = "Returns approximate asphalt-road polygons; visible chips are sent to OpenAI."
+    image_handling = "remote"
 
     def __init__(self, model_id: str = OPENAI_MODEL_ID, api_key: str | None = None):
         self.model_id = model_id

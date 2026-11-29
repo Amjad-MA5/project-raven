@@ -1,4 +1,4 @@
-"""The fixed analysis grid: which chips of the raster SAM 3 looks at.
+"""The fixed analysis grid: which chips a segmentation provider processes.
 
 All coordinates are full-resolution raster pixels (x = column, y = row). A chip
 at ``level`` L covers ``CHIP * L`` raster pixels and is resampled to ``CHIP``
@@ -15,10 +15,11 @@ from typing import NamedTuple
 
 import numpy as np
 
-CHIP = 1008                  # SAM 3's input size
+CHIP = 1008                  # common provider input size
 MARGIN = 126
 CORE = CHIP - 2 * MARGIN     # 756
 LEVELS = (2, 4, 8, 16)       # raster pixels per model pixel, finest first
+ANALYSIS_LEVEL = 4           # fixed dashboard segmentation scale; map zoom only selects visible chips
 AUTO_MAX_CHIPS = 12          # "auto" detail: the finest level whose typical chip count for the view size is at most this
 MAX_CHIPS = 64               # never queue more than this for one view
 

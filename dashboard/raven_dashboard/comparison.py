@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import math
+from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -40,9 +41,10 @@ class SurveyComparison:
         self.missing = np.where((x + y) % 12 < 3, 69, 43).astype("uint8")
         self.get = lru_cache(maxsize=512)(self._tile)
 
-    def measure_roads(self, earlier_mask, latest_mask, region=None):
-        """Measure observed road gain, optionally inside a map-coordinate polygon."""
-        with (rasterio.open(latest_mask) as new, rasterio.open(earlier_mask) as old,
+    def measure_roads(self, earlier_mask, latest_mask, region=None, region_mask=None):
+        """Measure road gain inside an optional polygon or same-grid region mask."""
+        region_context = rasterio.open(region_mask) if region_mask is not None else nullcontext(None)
+        with (region_context as roi, rasterio.open(latest_mask) as new, rasterio.open(earlier_mask) as old,
               rasterio.open(self.latest.path) as latest, rasterio.open(self.earlier.path) as earlier):
             if not new.crs or not new.crs.is_projected or not old.crs:
                 raise ValueError("road comparison requires georeferenced masks and a projected latest mask")
@@ -51,6 +53,9 @@ class SurveyComparison:
             _, to_metres = new.crs.linear_units_factor
             pixel_area = abs(new.transform.determinant) * to_metres ** 2
             grid = dict(crs=new.crs, transform=new.transform, width=new.width, height=new.height)
+            if roi is not None and (roi.crs != new.crs or roi.width != new.width or roi.height != new.height
+                                    or not np.allclose(tuple(roi.transform)[:6], tuple(new.transform)[:6])):
+                raise ValueError("road comparison region mask must share the latest road-mask grid")
             self._road_dir = TemporaryDirectory(prefix="raven-road-change-")
             self._road_path = Path(self._road_dir.name) / "gain.tif"
             counts = {"earlier": 0, "latest": 0, "added": 0, "removed": 0, "compared": 0}
@@ -64,7 +69,9 @@ class SurveyComparison:
                 for _, window in result.block_windows(1):
                     current = new.read(1, window=window, masked=True).filled(255)
                     prior = previous.read(1, window=window)
-                    if region is None:
+                    if roi is not None:
+                        inside = roi.read(1, window=window) > 0
+                    elif region is None:
                         inside = np.ones(current.shape, dtype=bool)
                     else:
                         ring = [*region, region[0]]

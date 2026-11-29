@@ -3,8 +3,8 @@
   /                          the page (web/index.html)
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
-  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=sam3|openai|graph
-  /api/area/calculate        start an area comparison inside a drawn polygon
+  /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=<registered-id>
+  /api/area/calculate        compare road masks between user-drawn cut lines
   /api/area/status           area-comparison progress and result
                              queue this view for road-area segmentation
   /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
@@ -17,8 +17,8 @@
 
 The server binds to 127.0.0.1 and refuses requests whose Host header is not a
 loopback name (any port, so a forwarded port works). Tiles and masks live in
-memory only. If OpenAI Vision is selected, analyzed image chips are sent to the
-OpenAI API; SAM 3 runs locally.
+memory only. Provider metadata in ``/api/info`` describes each method and whether
+its image chips leave the machine.
 
 With a precomputed road graph (``--roads``) the model "graph" answers from it: its
 instance PNGs hold stretch ids as red + 256 * green, and it is the default model.
@@ -41,8 +41,6 @@ import numpy as np
 from PIL import Image
 
 from .road_tracking import grid
-from .road_tracking.detector import PROMPT
-
 PAGE = Path(__file__).with_name("web") / "index.html"
 TILE = 256
 BACKGROUND = (18, 22, 27)
@@ -134,13 +132,10 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
     raw_level = params.get("level", ["auto"])[0]
     if raw_level != "auto" and raw_level not in {str(v) for v in grid.LEVELS}:
         raise BadRequest(f"level must be auto or one of {', '.join(map(str, grid.LEVELS))}")
-    model = params.get("model", ["sam3"])[0]
-    if model not in {"sam3", "openai", "graph"}:
-        raise BadRequest("model must be sam3, openai or graph")
     return view, None if raw_level == "auto" else int(raw_level)
 
 
-def requested_model(query: str, default: str = "sam3") -> str:
+def requested_model(query: str, default: str) -> str:
     params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     return params.get("model", [default])[0]
 
@@ -152,8 +147,8 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
                 **({"road_change": comparison.road_change} if comparison.road_change is not None else {})},
             "name": source.path.name, "width": source.width, "height": source.height, "crs": source.info["crs"],
             "transform": source.info["transform"], "resolution": source.info["resolution"],
-            "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS), "core": grid.CORE,
-            "prompt": PROMPT}
+            "tile": TILE, "max_level": tiles.max_level, "levels": list(grid.LEVELS),
+            "analysis_level": grid.ANALYSIS_LEVEL, "core": grid.CORE}
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
@@ -163,21 +158,29 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
     ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None.
     """
     facts = source_info(source, tiles, design, comparison)
-    facts["segmenters"] = [{"id": key, "name": getattr(seg, "display_name", None) or (
-        "SAM 3" if key == "sam3" else "OpenAI Vision · GPT-5.4 mini" if key == "openai" else key)}
-        for key, seg in analyzer.segmenters.items()]
-    default_model = "sam3"
+    facts["segmenters"] = [{
+        "id": key,
+        "name": getattr(seg, "display_name", None) or key,
+        "description": getattr(seg, "description", "Road segmentation method."),
+        "image_handling": getattr(seg, "image_handling", "unspecified"),
+        "inference": True,
+    } for key, seg in analyzer.segmenters.items()]
+    default_model = analyzer.default_model
     if roads is not None:
         if (roads.source["width"], roads.source["height"]) != (source.width, source.height) or \
                 not np.allclose(roads.source["transform"], source.info["transform"][:6]):
             raise ValueError(f"the road graph was built for {roads.source['name']}, which does not match "
                              f"{source.path.name}")
         if roads.osm is not None:
-            facts["segmenters"].append({"id": "graph", "name": "OSM reference graph"})
+            facts["segmenters"].append({"id": "graph", "name": "OSM reference graph",
+                                         "description": "Mapped OSM centerlines.", "inference": False})
+            facts["osm_guidance"] = {"enabled": True, "buffer_m": 10}
         else:
             default_model = "graph"
-            facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)"})
+            facts["segmenters"].insert(0, {"id": "graph", "name": "Road graph (precomputed)",
+                                            "description": "Precomputed road mask.", "inference": False})
         facts["graph"] = roads.summary()
+    facts["default_segmenter"] = default_model
     info = json.dumps(facts).encode()
     design_body = None if design is None else json.dumps(design).encode()
     overview = tiles.overview()
@@ -252,7 +255,7 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                         if roads is not None and chip.level in grid.LEVELS:
                             body = roads.labels_png(chip) if instances else roads.confidence_png(chip)
                     else:
-                        body = analyzer.mask(chip, model or "sam3", instances=instances)
+                        body = analyzer.mask(chip, model or default_model, instances=instances)
                     if body is not None:
                         return self._send(200, body, "image/png")
                 match = COMPARE_PATH.fullmatch(url.path)
@@ -281,9 +284,11 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= 100_000:
-                    raise ValueError("a drawn region is required")
+                    raise ValueError("draw cuts across the road mask and select a side first")
                 payload = json.loads(self.rfile.read(length))
-                status = area_calculation.start(payload.get("region"))
+                status = area_calculation.start(payload.get("cuts"), payload.get("side"),
+                                               payload.get("view"), payload.get("model"),
+                                               payload.get("threshold", 50))
             except (ValueError, TypeError, AttributeError) as exc:
                 return self._error(400, str(exc))
             return self._send(202, json.dumps(status).encode(), "application/json")
