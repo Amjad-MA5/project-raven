@@ -1,6 +1,16 @@
-"""Raven's local processing server (docs/superpowers/specs/2026-11-29-any-site-backend-design.md).
+"""Raven's local processing server: LandXML design + 2-3 flights -> site bundle (site_pipeline.build).
 Binds to 127.0.0.1 only: the files never leave this computer. Jobs live in the system temp folder.
-Run: python raven_server.py [port]   (the Vite dev server proxies /api here)"""
+Run: python raven_server.py [port]   (the Vite dev server proxies /api here)
+
+API
+  POST /api/jobs                      -> {"id"}
+  PUT  /api/jobs/<id>/files/<name>    raw body (design .xml, flight .las/.laz)
+  POST /api/jobs/<id>/run             {"design": [name...], "flights": [{"name", "date"}...], "project"?: {...}}
+  GET  /api/jobs/<id>                 -> {"state": queued|running|done|error, "stage": 0..8, "fraction", "error"?,
+                                          "preview_seq"}   (stages = the frontend's STAGES)
+  GET  /api/jobs/<id>/preview         -> newest live picture: {seq, grid {x0, y0 = north edge, cell, w, h}, z, zRange,
+                                          dz, outline, axis, ticks, machines, flight}; z/dz base64 float32, row 0 north
+  GET  /api/jobs/<id>/site/<file>     -> the finished site bundle (same format as frontend/public/local-site/)"""
 import json, mimetypes, shutil, sys, tempfile, threading, traceback, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path

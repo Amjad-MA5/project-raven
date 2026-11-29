@@ -1,4 +1,4 @@
-"""Export a Raven site bundle (docs/superpowers/specs/2026-11-28-raven-site-view-design.md) from our analysis outputs.
+"""Export a Raven site bundle (read by frontend/src/site/bundle.ts) from our analysis outputs.
 Reads analysis/out/{design_rasters,K158_<date>}.npz (one shared 1 m grid, row 0 = south edge) and the orthophoto;
 writes site.json, float32 rasters (row 0 = north, NaN = no data), machine masks, orthophoto JPEG overview + tiles, and Raven's
 measurements.json for the contract items we can measure.

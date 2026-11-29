@@ -46,8 +46,8 @@ in the bill can be shown on the map, and a station range on the map can be shown
 The tab reads a **site bundle**, a folder made by
 [`abhay_core/analysis/export_site_bundle.py`](abhay_core/analysis/export_site_bundle.py) from the
 analysis output and the orthophoto. The format (`site.json` plus float32 grids on one 1 m grid
-in EPSG:25832) is the contract in
-[`docs/superpowers/specs/2026-11-28-raven-site-view-design.md`](docs/superpowers/specs/2026-11-28-raven-site-view-design.md).
+in EPSG:25832) is read by
+[`frontend/src/site/bundle.ts`](frontend/src/site/bundle.ts).
 Put the bundle in `frontend/public/local-site/` to have it load at start, or open the folder from
 the tab. That folder is git-ignored: the bundle is built from the hackathon data and is never
 committed.

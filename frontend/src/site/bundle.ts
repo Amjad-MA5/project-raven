@@ -1,6 +1,6 @@
 /**
- * Site bundle: the backend's map data for the Site view (contract in
- * docs/superpowers/specs/2026-11-28-raven-site-view-design.md). One shared grid, rasters as float32 (NaN = no data)
+ * Site bundle: the backend's map data for the Site view (written by abhay_core/analysis/export_site_bundle.py
+ * and site_pipeline.py). One shared grid, rasters as float32 (NaN = no data)
  * or int16 centimetres, row 0 = north, everything in EPSG:25832 metres.
  */
 import { parseMeasurementJson } from '../lib/measurements.ts';

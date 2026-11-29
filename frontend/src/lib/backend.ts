@@ -1,5 +1,5 @@
 /**
- * Processing on Raven's local server (docs/superpowers/specs/2026-11-29-any-site-backend-design.md): the design
+ * Processing on Raven's local server (API in abhay_core/analysis/raven_server.py): the design
  * surfaces and flights are uploaded, the server builds the site bundle, and the app loads it from `siteUrl`.
  */
 import { STAGES, type Progress } from './pipeline.ts';
