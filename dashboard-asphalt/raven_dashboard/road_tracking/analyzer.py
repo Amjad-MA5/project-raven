@@ -98,6 +98,10 @@ class Analyzer:
         if self._thread.is_alive():
             self._thread.join(timeout=10)
 
+    def clear_queue(self):
+        with self._cond:
+            self._queue.clear()
+
     def wait_for_model(self, model: str | None = None) -> dict:
         """Load a segmenter once and wait for its ready or error state."""
         model = model or self.default_model

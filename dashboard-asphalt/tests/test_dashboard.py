@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -452,3 +453,63 @@ def test_only_8_bit_rasters_are_shown(tmp_path):
     src = TifSource(path)
     with pytest.raises(ValueError, match="8-bit"):
         Tiles(src, Coverage(np.ones((1, 1)), 8, 8))
+
+
+def test_swipe_serves_each_surveys_mask_on_the_latest_grid(source, coverage, tmp_path):
+    from raven_dashboard.comparison import AlignedEarlierSource, SurveyComparison
+
+    path = tmp_path / "earlier.tif"
+    offset = 400
+    with rasterio.open(source.path) as original:
+        profile = original.profile
+        profile.update(transform=TRANSFORM @ Affine.translation(offset, 0))
+        with rasterio.open(path, "w", **profile) as dst:
+            dst.colorinterp = original.colorinterp
+            dst.write(original.read())
+
+    earlier = TifSource(path)
+    comparison = SurveyComparison(source, earlier, 256)
+    aligned = AlignedEarlierSource(comparison)
+    model = ColourSegmenter()
+    latest_analyzer = Analyzer(source, coverage, model).start()
+    earlier_analyzer = Analyzer(aligned, Coverage.from_source(aligned), model).start()
+    server = make_server(source, Tiles(source, coverage), latest_analyzer, 0,
+                         comparison=comparison, earlier_analyzer=earlier_analyzer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def get(url):
+        with closing(http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)) as connection:
+            connection.request("GET", url)
+            response = connection.getresponse()
+            return response.status, response.read()
+
+    try:
+        assert json.loads(get("/api/info")[1])["comparison"]["live_earlier"]
+        query = "/api/segment?view=0,0,2900,1800&level=4&model=sam3"
+        assert "earlier" not in json.loads(get(query)[1])
+        deadline = time.monotonic() + 10
+        while True:
+            code, body = get(query + "&swipe=1")
+            assert code == 200
+            result = json.loads(body)
+            if not result["pending"] and not result["earlier"]["pending"]:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+
+        chip_id = result["masks"][0]["id"]
+        assert chip_id in {mask["id"] for mask in result["earlier"]["masks"]}
+        for prefix, shift in (("", 0), ("/earlier", offset)):
+            status, png = get(f"{prefix}/mask/sam3/{chip_id}.png")
+            assert status == 200
+            scores = np.array(Image.open(io.BytesIO(png)))
+            x, y = BLUE[:2]
+            level = int(chip_id.split("/")[0])
+            assert scores[(y + 20) // level, (x + shift + 20) // level] == 40
+            assert scores[(y + 20) // level, (x + offset - shift + 20) // level] == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        earlier_analyzer.stop()
+        latest_analyzer.stop()
+        earlier.close()

@@ -4,12 +4,13 @@
   /api/info                  raster facts and the analysis grid
   /api/design                the design surface's lines (raster pixel coordinates)
   /api/segment?view=x0,y0,x1,y1&level=auto|2|4|8|16&model=<registered-id>
+                             queue segmentation, including the earlier survey with &swipe=1
   /api/area/outline          polygon and area of the road between the cuts, from the cached masks
   /api/area/calculate        compare road masks between user-drawn cut lines
   /api/area/status           area-comparison progress and result
-                             queue this view for road-area segmentation
   /api/tracks and /api/tracks.geojson    road instances found so far, or the precomputed stretches
   /mask/<model>/<level>/<i>/<j>.png      confidence map for one chip's core
+  /earlier/mask/<model>/<level>/<i>/<j>.png  earlier survey confidence on the same grid
   /instances/<model>/<level>/<i>/<j>.png binary road mask for one chip's core
   /tiles/<z>/<x>/<y>.jpg     256 px map tile at 1 : 2^z
   /compare/{earlier,difference,new-road}/<z>/<x>/<y>.jpg
@@ -121,7 +122,7 @@ def parse_segment(query: str) -> tuple[tuple, int | None]:
         params = parse_qs(query, keep_blank_values=True, max_num_fields=4)
     except ValueError:
         raise BadRequest("too many parameters") from None
-    extra = set(params) - {"view", "level", "model"}
+    extra = set(params) - {"view", "level", "model", "swipe"}
     if extra:
         raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
     try:
@@ -153,13 +154,16 @@ def source_info(source, tiles, design=None, comparison=None) -> dict:
 
 
 def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None = None,
-                comparison=None, roads=None, area_calculation=None, *, osm_guided: bool = False) -> ThreadingHTTPServer:
+                comparison=None, roads=None, area_calculation=None, *, osm_guided: bool = False,
+                earlier_analyzer=None) -> ThreadingHTTPServer:
     """``design`` is ``{"name": file name, "lines": design.load_lines(...)}`` or None.
 
     ``roads`` is a loaded ``roadgraph.RoadGraph`` of the same raster, or None. ``osm_guided`` says the
     analyzer has an OSM guide even when ``roads`` is not that OSM graph.
     """
     facts = source_info(source, tiles, design, comparison)
+    if comparison is not None and earlier_analyzer is not None:
+        facts["comparison"]["live_earlier"] = True
     facts["segmenters"] = [{
         "id": key,
         "name": getattr(seg, "display_name", None) or key,
@@ -247,19 +251,27 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                         result = analyzer.request(view, level, model)
                     else:
                         raise BadRequest(f"unknown segmenter: {model}")
+                    if earlier_analyzer is not None:
+                        if model != "graph" and parse_qs(url.query).get("swipe") == ["1"]:
+                            result["earlier"] = earlier_analyzer.request(view, level, model)
+                        else:
+                            earlier_analyzer.clear_queue()
                     return self._send(200, json.dumps(result).encode(), "application/json")
+                earlier_mask = url.path.startswith("/earlier/")
+                mask_analyzer = earlier_analyzer if earlier_mask else analyzer
+                mask_path = url.path.removeprefix("/earlier") if earlier_mask else url.path
                 for pattern, instances in ((MASK_PATH, False), (INSTANCE_PATH, True)):
-                    match = pattern.match(url.path)
-                    if not match:
+                    match = pattern.fullmatch(mask_path)
+                    if not match or mask_analyzer is None:
                         continue
                     model, level, i, j = match.groups()
                     chip = grid.Chip(int(level), int(i), int(j))
                     body = None
                     if model == "graph":
-                        if roads is not None and chip.level in grid.LEVELS:
+                        if not earlier_mask and roads is not None and chip.level in grid.LEVELS:
                             body = roads.labels_png(chip) if instances else roads.confidence_png(chip)
                     else:
-                        body = analyzer.mask(chip, model or default_model, instances=instances)
+                        body = mask_analyzer.mask(chip, model or default_model, instances=instances)
                     if body is not None:
                         return self._send(200, body, "image/png")
                 match = COMPARE_PATH.fullmatch(url.path)

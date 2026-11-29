@@ -188,16 +188,16 @@ function drawTiles(layerPath, left, right, need) {
 
 // ---------------------------------------------------------------- road masks
 // A mask is a grey image of one chip's core: the value is the score (in percent) of the road found there.
+const earlierMasks = new Map();
 const masks = new Map();                 // id -> {id, level, core, grey, optional graph labels, canvas, score}
 const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 const minScore = () => Math.round(+$('#score').value * 100);
 function refreshAreaControls() { window.dispatchEvent(new Event('raven-area-change')); }
-async function fetchMask(m) {
+async function fetchMask(m, cache, root, prefix) {
   const entry = { ...m, grey: null, labels: null, canvas: null, score: -1 };
-  masks.set(m.id, entry);
+  cache.set(m.id, entry);
   try {
-    const root = m.segmenter || result.segmenter || activeSegmenter;
-    const scoreResponse = await fetch(`/mask/${root}/${m.id}.png`);
+    const scoreResponse = await fetch(`${prefix}/mask/${root}/${m.id}.png`);
     if (!scoreResponse.ok) throw new Error('road mask unavailable');
     const scoreBitmap = await createImageBitmap(await scoreResponse.blob(), { colorSpaceConversion: 'none' });
     const c = document.createElement('canvas'); c.width = scoreBitmap.width; c.height = scoreBitmap.height;
@@ -216,18 +216,18 @@ async function fetchMask(m) {
       entry.graph = true;
     }
     entry.canvas = c; draw();
-  } catch { masks.delete(m.id); }
+  } catch { if (cache.get(m.id) === entry) cache.delete(m.id); }
 }
-function loadMasks() {
-  const listed = new Set(result.masks.map(m => m.id));
-  for (const m of result.masks) {
-    const entry = masks.get(m.id);
-    if (!entry) fetchMask(m);
+function loadMasks(surveyResult, cache, prefix = '') {
+  const listed = new Set(surveyResult.masks.map(m => m.id));
+  for (const m of surveyResult.masks) {
+    const entry = cache.get(m.id);
+    if (!entry) fetchMask(m, cache, m.segmenter || surveyResult.segmenter || activeSegmenter, prefix);
     else {
-      masks.delete(m.id); masks.set(m.id, entry);                    // most recently used last
+      cache.delete(m.id); cache.set(m.id, entry);                    // most recently used last
     }
   }
-  for (const id of masks.keys()) { if (masks.size <= 160) break; if (!listed.has(id)) masks.delete(id); }
+  for (const id of cache.keys()) { if (cache.size <= 160) break; if (!listed.has(id)) cache.delete(id); }
 }
 function offDesign(entry, id) {          // road graph with a design: is this stretch filtered out?
   if (!$('#onDesign').checked || !stretches || !entry.graph) return false;
@@ -248,15 +248,15 @@ function paint(entry) {
   }
   g.putImageData(image, 0, 0); entry.score = key; return entry.canvas;
 }
-function visibleMasks() {
-  if (!result) return [];
-  const ready = [...masks.values()].filter(m => m.grey);
-  if (result.fixedLevel !== undefined)
-    return ready.filter(m => m.level === result.fixedLevel).map(m => [m, null]);
-  if (result.mode === 'overview' || result.mode === 'zoom-in') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
+function visibleMasks(surveyResult = result, cache = masks) {
+  if (!surveyResult) return [];
+  const ready = [...cache.values()].filter(m => m.grey);
+  if (surveyResult.fixedLevel !== undefined)
+    return ready.filter(m => m.level === surveyResult.fixedLevel).map(m => [m, null]);
+  if (surveyResult.mode === 'overview' || surveyResult.mode === 'zoom-in') { const ids = new Set(surveyResult.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
   const out = [];
-  for (const chip of result.chips) {
-    const own = masks.get(chip.id);
+  for (const chip of surveyResult.chips) {
+    const own = cache.get(chip.id);
     if (own?.grey) { out.push([own, null]); continue; }
   }
   return out;
@@ -265,8 +265,9 @@ function hasVisibleRoadMask() {
   const threshold = minScore();
   return visibleMasks().some(([entry]) => entry.grey?.some(value => value >= threshold));
 }
-function roadMaskEntryAt(x, y) {
-  for (const [entry] of visibleMasks().reverse()) {
+function roadMaskEntryAt(x, y, earlier = false) {
+  const entries = earlier ? visibleMasks(result?.earlier ?? null, earlierMasks) : visibleMasks();
+  for (const [entry] of entries.reverse()) {
     const [x0, y0, x1, y1] = entry.core;
     if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
     const col = Math.floor((x - x0) / entry.level), row = Math.floor((y - y0) / entry.level);
@@ -275,7 +276,7 @@ function roadMaskEntryAt(x, y) {
   return null;
 }
 function roadMaskAt(x, y) { return !!roadMaskEntryAt(x, y); }
-function drawMasks() {
+function drawMasks(earlier = false) {
   if (!$('#show').checked) return;
   if (osmMode()) {
     ctx.save();
@@ -299,7 +300,8 @@ function drawMasks() {
   lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, layer.width, layer.height);
   lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.imageSmoothingEnabled = false;
   const s = size();
-  for (const [m, clip] of visibleMasks()) {
+  const entries = earlier ? visibleMasks(result?.earlier ?? null, earlierMasks) : visibleMasks();
+  for (const [m, clip] of entries) {
     const [ax, ay] = toScreen(m.core[0], m.core[1]), [bx, by] = toScreen(m.core[2], m.core[3]);
     if (bx < 0 || by < 0 || ax > s.w || ay > s.h) continue;
     lctx.save();
@@ -311,10 +313,10 @@ function drawMasks() {
   }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = +$('#opacity').value; ctx.drawImage(layer, 0, 0); ctx.restore();
 }
-function drawPending() {
-  if (result?.mode !== 'detail') return;
+function drawPending(surveyResult = result) {
+  if (surveyResult?.mode !== 'detail') return;
   ctx.setLineDash([6, 6]); ctx.lineWidth = 1;
-  for (const c of result.chips) {
+  for (const c of surveyResult.chips) {
     if (c.state === 'done') continue;
     const [ax, ay] = toScreen(c.core[0], c.core[1]), [bx, by] = toScreen(c.core[2], c.core[3]);
     ctx.strokeStyle = c.state === 'failed' ? '#ef5b5b' : '#ffffffaa'; ctx.strokeRect(ax, ay, bx - ax, by - ay);
@@ -358,8 +360,10 @@ function stretchAt(x, y) {               // the stretch drawn at a raster positi
 }
 function tooltip(sx, sy) {
   const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
-  const markings = !drag && $('#show').checked && activeSegmenter === 'openai'
-    ? roadMaskEntryAt(...toRaster(sx, sy))?.markings : null;
+  const earlier = surveyMode === 'swipe' && sx < size().w * split;
+  const showMarkings = surveyMode === 'swipe' || surveyMode === 'latest';
+  const markings = showMarkings && !drag && $('#show').checked && activeSegmenter === 'openai'
+    ? roadMaskEntryAt(...toRaster(sx, sy), earlier)?.markings : null;
   tip.hidden = !s && !markings;
   if (tip.hidden) return;
   tip.textContent = markings ? `Road markings (tile): ${markings}` : s.osm
@@ -412,7 +416,13 @@ function frame() {
   const need = [];
   if (info.comparison) {
     const divider = surveyMode === 'swipe' ? s.w * split : 0;
-    if (surveyMode === 'swipe') drawTiles('compare/earlier', 0, divider, need);
+    if (surveyMode === 'swipe') {
+      drawTiles('compare/earlier', 0, divider, need);
+      if (result?.earlier) {
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, divider, s.h); ctx.clip();
+        drawMasks(true); drawPending(result.earlier); ctx.restore();
+      }
+    }
     if (surveyMode === 'latest' || surveyMode === 'swipe') {
       drawTiles('tiles', divider, s.w, need);
       ctx.save(); ctx.beginPath(); ctx.rect(divider, 0, s.w - divider, s.h); ctx.clip();
@@ -487,16 +497,24 @@ async function segment() {
   const asked = ++generation;
   const level = activeSegmenter === 'graph' ? 'auto' : info.analysis_level;
   const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level, model: activeSegmenter });
+  if (surveyMode === 'swipe' && info.comparison?.live_earlier && activeSegmenter !== 'graph')
+    q.set('swipe', '1');
   let next = null;
   try {
     const response = await fetch(`/api/segment?${q}`);
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || response.statusText);
-    if (asked === generation) { result = body; status(); loadMasks(); draw(); }
-    const current = asked === generation ? body : result;
-    if (current?.model.state === 'loading') next = 1000;
-    else if (current?.pending) next = 500;
-    else if (current?.error) next = 5000;
+    if (asked === generation) {
+      result = body;
+      status();
+      loadMasks(body, masks);
+      if (body.earlier) loadMasks(body.earlier, earlierMasks, '/earlier');
+      draw();
+    }
+    const current = [result, result?.earlier];
+    if (current.some(r => r?.model.state === 'loading')) next = 1000;
+    else if (current.some(r => r?.pending)) next = 500;
+    else if (current.some(r => r?.error)) next = 5000;
   } catch (error) {
     banner(`Server not reachable: ${error.message}`); next = 2000;
   }
@@ -509,6 +527,8 @@ function status() {
   $('#model').replaceChildren(dot, document.createTextNode(m.message));
   if (m.state === 'error') return banner(`${m.message}: choose another road model or check its setup`);
   if (result.error) return banner(result.error);
+  if (result.earlier?.error) return banner(`Earlier survey · ${result.earlier.error}`);
+  if (result.earlier?.pending && !result.pending) return banner('Segmenting the earlier survey…');
   if (result.mode === 'vector') return banner(
     `${result.summary.count} mapped road edges · ${result.summary.length_m} m of centerline · dashed lines show mapped construction`);
   if (result.mode === 'empty') return banner('No asphalt road detected near OSM lines in this view');
@@ -665,7 +685,7 @@ $('#onDesign').onchange = () => { $('#tip').hidden = true; draw(); };
 $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); draw(); };
 $('#segmenter').onchange = () => {
   activeSegmenter = $('#segmenter').value;
-  generation++; result = null; masks.clear(); tiles.clear();
+  generation++; result = null; masks.clear(); earlierMasks.clear(); tiles.clear();
   providerNote();
   window.dispatchEvent(new Event('raven-segmenter-change'));
   draw(); ask();
@@ -723,6 +743,7 @@ function startComparison(pair) {
     draw();
   }
   function changeMode() {
+    if (surveyMode !== mode.value) { generation++; ask(); }
     surveyMode = mode.value;
     const swipe = surveyMode === 'swipe';
     divider.hidden = $('#swipe-controls').hidden = !swipe;

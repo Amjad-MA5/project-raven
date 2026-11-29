@@ -93,7 +93,7 @@ With two surveys loaded, the **View** menu offers:
 
 | View | Shows |
 |---|---|
-| **Swipe** (default) | earlier on the left, latest on the right; drag the handle |
+| **Swipe** (default) | earlier on the left, latest on the right, each with its own live road mask when a segmentation model is selected. Drag the handle |
 | **Latest**, **Earlier** | one survey |
 | **Difference** | larger colour changes in amber |
 | **Newly detected road** | pixels detected as road only in the latest survey (appears once an area has been compared) |

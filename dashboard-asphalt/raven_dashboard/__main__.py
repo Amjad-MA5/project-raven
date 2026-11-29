@@ -120,6 +120,13 @@ def main(argv=None) -> int:
         osm_guide = OsmRoadGuide(osm_graph, source.info["transform"])
         analyzer = Analyzer(source, coverage, segmenters=register_segmenters(),
                             split_turns=False, osm_guide=osm_guide)
+        earlier_analyzer = None
+        if comparison:
+            from .comparison import AlignedEarlierSource
+            aligned = AlignedEarlierSource(comparison)
+            earlier_analyzer = Analyzer(aligned, Coverage.from_source(aligned),
+                                        segmenters=analyzer.segmenters, default_model=analyzer.default_model,
+                                        split_turns=False, osm_guide=osm_guide)
         area_calculation = RoadAreaCalculation(comparison, earlier, source, analyzer) if comparison else None
         design_path = Path(args.design).expanduser() if args.design else None
         design = None
@@ -127,11 +134,13 @@ def main(argv=None) -> int:
             design = {"name": design_path.name, "lines": load_lines(design_path, source)}
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
         server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, area_calculation,
-                             osm_guided=True)
+                             osm_guided=True, earlier_analyzer=earlier_analyzer)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     analyzer.start()                              # loads the default method in the background
+    if earlier_analyzer:
+        earlier_analyzer.start()
     print(f"dashboard: http://127.0.0.1:{args.port}/   (forward this port to open it remotely; Ctrl-C stops)",
           flush=True)
     try:
@@ -140,6 +149,8 @@ def main(argv=None) -> int:
         print("stopping")
     finally:
         server.server_close()
+        if earlier_analyzer:
+            earlier_analyzer.stop()
         analyzer.stop()
         if roads:
             roads.close()

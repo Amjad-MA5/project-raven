@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import numpy as np
 import rasterio
@@ -104,10 +105,11 @@ class SurveyComparison:
             "compared_area_m2": counts["compared"] * pixel_area,
         }
 
-    def _rgba(self, source, target_grid):
+    def _rgba(self, source, target_grid, shape=None):
         # Choose a suitable overview so a zoomed-out tile never reads the full raster.
-        mid = self.tile_size / 2
-        points = [target_grid @ p for p in ((mid, mid), (mid + 1, mid), (mid, mid + 1))]
+        height, width = shape or (self.tile_size, self.tile_size)
+        x, y = width / 2, height / 2
+        points = [target_grid @ p for p in ((x, y), (x + 1, y), (x, y + 1))]
         if source.crs != self.latest.crs:
             points = list(zip(*project_points(self.latest.crs, source.crs, *zip(*points))))
         a, b, c = [(~source.transform) @ point for point in points]
@@ -118,7 +120,7 @@ class SurveyComparison:
         with rasterio.open(source.path, **options) as ds:
             has_alpha = ColorInterp.alpha in ds.colorinterp
             with WarpedVRT(ds, crs=self.latest.crs, transform=target_grid,
-                           width=self.tile_size, height=self.tile_size,
+                           width=width, height=height,
                            resampling=Resampling.bilinear, add_alpha=not has_alpha) as warped:
                 rgb = [ds.colorinterp.index(channel) + 1 for channel in
                        (ColorInterp.red, ColorInterp.green, ColorInterp.blue)
@@ -160,3 +162,19 @@ class SurveyComparison:
             earlier = ((1 - strength) * gray + strength * [255, 165, 46]).astype("uint8")
         earlier[~valid] = self.missing[~valid, None]
         return _jpeg(earlier)
+
+
+class AlignedEarlierSource:
+    """Read earlier imagery in the latest survey's pixel coordinates."""
+
+    def __init__(self, comparison):
+        self.comparison = comparison
+        latest = comparison.latest
+        self.width, self.height = latest.width, latest.height
+        self.info = latest.info
+
+    def pixel_window(self, row, col, height, width, *, out_shape):
+        target = (self.comparison.latest.transform @ Affine.translation(col, row)
+                  @ Affine.scale(width / out_shape[1], height / out_shape[0]))
+        rgb, valid = self.comparison._rgba(self.comparison.earlier, target, out_shape)
+        return SimpleNamespace(array=rgb.transpose(2, 0, 1), mask=valid, count=3)
