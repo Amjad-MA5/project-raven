@@ -23,6 +23,26 @@ MIN_VALID = 0.002            # a chip with less valid data than this is not segm
 RETRY_SECONDS = 30.0
 
 
+def read_chip(source, chip) -> tuple[np.ndarray, np.ndarray]:
+    """``(rgb, valid)`` of a chip's window at model size; pixels outside the raster or without data are black."""
+    x0, y0, x1, y1 = chip.window
+    rgb = np.zeros((grid.CHIP, grid.CHIP, 3), dtype=np.uint8)
+    valid = np.zeros((grid.CHIP, grid.CHIP), dtype=bool)
+    cx0, cy0 = max(x0, 0), max(y0, 0)
+    cx1, cy1 = min(x1, source.width), min(y1, source.height)
+    if cx0 >= cx1 or cy0 >= cy1:
+        return rgb, valid
+    left, top = (cx0 - x0) // chip.level, (cy0 - y0) // chip.level
+    width = max(1, min(grid.CHIP - left, round((cx1 - cx0) / chip.level)))
+    height = max(1, min(grid.CHIP - top, round((cy1 - cy0) / chip.level)))
+    batch = source.pixel_window(cy0, cx0, cy1 - cy0, cx1 - cx0, out_shape=(height, width))
+    bands = batch.array[:3] if batch.count >= 3 else np.repeat(batch.array[:1], 3, axis=0)
+    part = np.where(batch.mask[None], bands, 0)
+    rgb[top:top + height, left:left + width] = np.moveaxis(part, 0, -1)
+    valid[top:top + height, left:left + width] = batch.mask
+    return rgb, valid
+
+
 class Analyzer:
     def __init__(self, source, coverage, segmenter, *, segmenters=None, cache_entries: int = 5000,
                  split_turns: bool = True, turn_config: TurnConfig | None = None):
@@ -206,22 +226,7 @@ class Analyzer:
 
     def read_chip(self, chip) -> tuple[np.ndarray, np.ndarray]:
         """``(rgb, valid)`` at model size; pixels outside the raster or without data are black."""
-        x0, y0, x1, y1 = chip.window
-        rgb = np.zeros((grid.CHIP, grid.CHIP, 3), dtype=np.uint8)
-        valid = np.zeros((grid.CHIP, grid.CHIP), dtype=bool)
-        cx0, cy0 = max(x0, 0), max(y0, 0)
-        cx1, cy1 = min(x1, self.source.width), min(y1, self.source.height)
-        if cx0 >= cx1 or cy0 >= cy1:
-            return rgb, valid
-        left, top = (cx0 - x0) // chip.level, (cy0 - y0) // chip.level
-        width = max(1, min(grid.CHIP - left, round((cx1 - cx0) / chip.level)))
-        height = max(1, min(grid.CHIP - top, round((cy1 - cy0) / chip.level)))
-        batch = self.source.pixel_window(cy0, cx0, cy1 - cy0, cx1 - cx0, out_shape=(height, width))
-        bands = batch.array[:3] if batch.count >= 3 else np.repeat(batch.array[:1], 3, axis=0)
-        part = np.where(batch.mask[None], bands, 0)
-        rgb[top:top + height, left:left + width] = np.moveaxis(part, 0, -1)
-        valid[top:top + height, left:left + width] = batch.mask
-        return rgb, valid
+        return read_chip(self.source, chip)
 
     def _segment(self, chip, segmenter=None, model: str | None = None) -> tuple[bytes, bytes] | None:
         rgb, valid = self.read_chip(chip)

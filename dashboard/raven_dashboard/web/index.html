@@ -42,6 +42,7 @@
   .overlay { position: absolute; background: #1a2129e6; border: 1px solid #2c3742; border-radius: 7px; padding: 7px 10px; }
   #banner { top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; }
   #coords { left: 10px; bottom: 10px; font-variant-numeric: tabular-nums; font-size: 12px; }
+  #tip { pointer-events: none; white-space: pre; font-size: 12px; font-variant-numeric: tabular-nums; z-index: 2; }
   #mini { position: absolute; right: 10px; bottom: 10px; border: 1px solid #455768; border-radius: 7px; background: #12161b; cursor: pointer; touch-action: none; }
   #zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 5px; }
   #zoom button { min-width: 38px; }
@@ -99,6 +100,7 @@
   <div class="overlay" id="banner" hidden></div>
   <div id="zoom"><button id="in" title="Zoom in (+)">+</button><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Whole raster (0)">⤢</button></div>
   <div class="overlay" id="coords">–</div>
+  <div class="overlay" id="tip" role="tooltip" hidden></div>
   <canvas id="mini" aria-label="Overview map: click to move"></canvas>
 </main>
 <script>
@@ -109,6 +111,7 @@ let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale
 let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
 let activeSegmenter = 'sam3';
+let stretches = null;                    // road graph mode: stretch id -> quantities
 
 // ---------------------------------------------------------------- settings kept in this browser
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem('raven.' + key)) ?? fallback; } catch { return fallback; } }
@@ -188,8 +191,9 @@ async function fetchMask(m) {
     const scores = g.getImageData(0, 0, c.width, c.height).data;
     g.clearRect(0, 0, c.width, c.height); g.drawImage(instanceBitmap, 0, 0);
     const ids = g.getImageData(0, 0, c.width, c.height).data;
-    entry.grey = new Uint8Array(c.width * c.height); entry.labels = new Uint8Array(c.width * c.height);
-    for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i]; }
+    entry.grey = new Uint8Array(c.width * c.height); entry.labels = new Uint16Array(c.width * c.height);
+    const wide = root === 'graph';     // the road graph's ids exceed 255: red + 256 * green
+    for (let i = 0; i < entry.grey.length; i++) { entry.grey[i] = scores[4 * i]; entry.labels[i] = ids[4 * i] + (wide ? 256 * ids[4 * i + 1] : 0); }
     entry.canvas = c; draw();
   } catch { masks.delete(m.id); }
 }
@@ -268,6 +272,33 @@ function drawPending() {
     ctx.strokeStyle = c.state === 'failed' ? '#ef5b5b' : '#ffffffaa'; ctx.strokeRect(ax, ay, bx - ax, by - ay);
   }
   ctx.setLineDash([]);
+}
+
+// ---------------------------------------------------------------- road graph tooltip
+async function loadStretches() {
+  const response = await fetch('/api/tracks?model=graph');
+  if (!response.ok) throw new Error(`road graph: ${response.statusText}`);
+  stretches = new Map((await response.json()).tracks.map(t => [t.id, t]));
+}
+function stretchAt(x, y) {               // the stretch drawn at a raster position, if any
+  if (!$('#show').checked) return null;
+  for (const [m, clip] of visibleMasks().reverse()) {
+    const [x0, y0, x1, y1] = clip || m.core;
+    if (x < x0 || x >= x1 || y < y0 || y >= y1 || x < m.core[0] || x >= m.core[2] || y < m.core[1] || y >= m.core[3]) continue;
+    const w = m.canvas.width, i = Math.floor((y - m.core[1]) / m.level) * w + Math.floor((x - m.core[0]) / m.level);
+    if (m.labels[i] && m.grey[i] >= minScore()) return stretches.get(m.labels[i]) || null;
+  }
+  return null;
+}
+function tooltip(sx, sy) {
+  const tip = $('#tip'), s = activeSegmenter === 'graph' && stretches && !drag ? stretchAt(...toRaster(sx, sy)) : null;
+  tip.hidden = !s;
+  if (!s) return;
+  tip.textContent = `Stretch ${s.id}\nlength ${s.length_m.toFixed(1)} m\nmean width ${s.width_m.toFixed(1)} m\n` +
+    `area ${s.area_m2.toFixed(0)} m²\nscore ${s.mean_score.toFixed(2)}` +
+    (s.bridged_length_m ? `\nbridged ${s.bridged_length_m.toFixed(1)} m (not seen)` : '');
+  tip.style.left = `${Math.min(sx + 14, size().w - tip.offsetWidth - 4)}px`;
+  tip.style.top = `${Math.min(sy + 14, size().h - tip.offsetHeight - 4)}px`;
 }
 
 // ---------------------------------------------------------------- design lines
@@ -370,6 +401,7 @@ function status() {
     ? 'Zoom in to segment · showing road found here before' : 'Too far out for this detail level: zoom in or choose auto');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
   if (!result.chips.length) return banner('No image data here');
+  if (result.segmenter === 'graph') return banner(`Road graph: ${result.summary.count} stretches, ${result.summary.length_m} m of centre line, ${result.summary.area_m2} m² of road mask`);
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
   const done = result.chips.filter(c => c.state === 'done').length;
   const found = result.summary?.count ? ` · ${result.summary.count} road instances, ${result.summary.length_m} m of centre line so far` : '';
@@ -381,6 +413,7 @@ function showCoords(x, y) {
   $('#coords').textContent = `E ${E.toFixed(2)}  N ${N.toFixed(2)}  ·  view ${(size().w * view.scale * info.resolution[0]).toFixed(0)} m wide`;
 }
 function moved() {
+  $('#tip').hidden = true;
   clampView(); showCoords(view.x, view.y); draw();
   // While moving, ask at most every 600 ms; once the view rests, ask soon after.
   ask(performance.now() - lastAsk > 600 ? 0 : 200);
@@ -405,7 +438,9 @@ map.addEventListener('pointermove', e => {
   const [sx, sy] = local(e);
   if (drag) { view.x -= (sx - drag.at[0]) * view.scale; view.y -= (sy - drag.at[1]) * view.scale; drag.at = [sx, sy]; moved(); }
   showCoords(...toRaster(sx, sy));
+  tooltip(sx, sy);
 });
+map.addEventListener('pointerleave', () => { $('#tip').hidden = true; });
 map.addEventListener('pointerup', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('pointercancel', () => { drag = null; map.classList.remove('dragging'); });
 map.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0025), ...local(e)); }, { passive: false });
@@ -437,11 +472,16 @@ $('#showDesign').onchange = () => { save('design', $('#showDesign').checked); dr
 $('#segmenter').onchange = () => {
   activeSegmenter = $('#segmenter').value;
   generation++; result = null; masks.clear(); tiles.clear();
-  $('#provider-note').textContent = activeSegmenter === 'openai'
-    ? 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.'
-    : 'SAM 3 runs locally. One instance represents a continuous stretch; turns and junctions split it.';
+  providerNote();
   draw(); ask();
 };
+function providerNote() {
+  $('#tip').hidden = true;
+  $('#provider-note').textContent = {
+    openai: 'GPT-5.4 mini returns approximate road polygons. Selected image chips are sent to OpenAI.',
+    graph: 'Precomputed over the whole raster. Hover a road for its stretch; the score filter uses each stretch\'s mean score.',
+  }[activeSegmenter] || 'SAM 3 runs locally. One instance represents a continuous stretch; turns and junctions split it.';
+}
 window.addEventListener('resize', () => info && moved());
 
 // ---------------------------------------------------------------- survey comparison
@@ -502,6 +542,7 @@ async function start() {
   for (const provider of info.segmenters || [{ id: 'sam3', name: 'SAM 3' }])
     $('#segmenter').add(new Option(provider.name, provider.id));
   activeSegmenter = $('#segmenter').value || 'sam3';
+  if (info.graph) { providerNote(); loadStretches().catch(error => banner(error.message)); }
   for (const L of info.levels) $('#level').add(new Option(`${(L * info.resolution[0] * 100).toFixed(0)} cm/px (${(info.core * L * info.resolution[0]).toFixed(0)} m areas)`, L));
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);

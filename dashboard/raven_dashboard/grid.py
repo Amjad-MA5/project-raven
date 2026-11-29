@@ -43,6 +43,57 @@ class Chip(NamedTuple):
         return x0, y0, x0 + CORE * self.level, y0 + CORE * self.level
 
 
+class ShiftedChip(NamedTuple):
+    """A chip off the fixed grid: its core starts ``(shift_x, shift_y)`` model pixels before cell ``(i, j)``."""
+    level: int
+    i: int
+    j: int
+    shift_x: int
+    shift_y: int
+
+    @property
+    def id(self) -> str:
+        return f"{self.level}/{self.i}/{self.j}+{self.shift_x},{self.shift_y}"
+
+    @property
+    def core(self) -> tuple[int, int, int, int]:
+        x0, y0 = (self.i * CORE - self.shift_x) * self.level, (self.j * CORE - self.shift_y) * self.level
+        return x0, y0, x0 + CORE * self.level, y0 + CORE * self.level
+
+    @property
+    def window(self) -> tuple[int, int, int, int]:
+        x0, y0, x1, y1 = self.core
+        pad = MARGIN * self.level
+        return x0 - pad, y0 - pad, x1 + pad, y1 + pad
+
+
+def window_at(x: float, y: float, level: int, origin: tuple[int, int] = (0, 0)) -> ShiftedChip:
+    """A chip centred on raster pixel ``(x, y)``, its pixels aligned to the level grid through ``origin``."""
+    shifts = []
+    for centre, start in zip((x, y), origin):
+        core_start = start + round((centre - start) / level - CORE / 2) * level
+        shifts.append(-(core_start // level))
+    return ShiftedChip(level, 0, 0, shifts[0], shifts[1])
+
+
+def shifted_chips(level: int, offset: tuple[float, float], coverage, bounds=None) -> list:
+    """All chips with data of a grid shifted by ``offset`` (fractions of a core), in row-major order.
+
+    Offset (0, 0) is the fixed grid; (0.5, 0.5) puts each of its seams in the middle of a core.
+    ``bounds`` (raster pixels) limits the chips to those whose core meets it.
+    """
+    shift_x, shift_y = (round(v * CORE) % CORE for v in offset)
+    x0, y0, x1, y1 = bounds or (0, 0, coverage.width, coverage.height)
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(coverage.width, x1), min(coverage.height, y1)
+    if x0 >= x1 or y0 >= y1:
+        return []
+    step = CORE * level
+    cols = range(int((x0 + shift_x * level) // step), int(math.ceil((x1 + shift_x * level) / step)))
+    rows = range(int((y0 + shift_y * level) // step), int(math.ceil((y1 + shift_y * level) / step)))
+    chips = (ShiftedChip(level, i, j, shift_x, shift_y) for j in rows for i in cols)
+    return [c for c in chips if coverage.has_data(*c.core)]
+
+
 class Coverage:
     """A coarse valid-data map, so that empty parts of the raster are never analysed."""
 
