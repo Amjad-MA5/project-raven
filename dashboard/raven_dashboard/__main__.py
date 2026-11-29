@@ -28,12 +28,18 @@ def main(argv=None) -> int:
     parser.add_argument("--roads", help="folder of a precomputed road graph; an OSM graph also guides SAM 3")
     marks = parser.add_argument_group("road-marking detector (always runs in the background when weights are given)")
     marks.add_argument("--marks-weights", help="YOLO weights of the roadmarks detector (e.g. v2_n_bal/weights/best.pt)")
-    marks.add_argument("--marks-roi", help="road map of the latest survey: raster (>0 = road) or polygons")
+    marks.add_argument("--marks-roi", default="live",
+                       help="road map the detector scans: 'live' (default) = the road the dashboard's selected "
+                            "segmentation model has found so far, or a raster (>0 = road) / polygon file")
     marks.add_argument("--marks-roi-earlier", help="road map of the earlier survey (default: the latest one's)")
+    marks.add_argument("--marks-roi-score", type=float, default=0.5,
+                       help="live road map: lowest segmentation score that counts as road (default 0.5)")
     marks.add_argument("--roadmarks", help="folder that contains the roadmarks package (<raven checkout>/detection)")
-    marks.add_argument("--marks-gsd", type=float, default=0.05,
-                       help="metres per model pixel the detector was trained at; each raster is downsampled to it")
-    marks.add_argument("--marks-scale", type=float, help="fixed downsampling for every raster instead of --marks-gsd")
+    marks.add_argument("--marks-scale", type=float, default=2.0,
+                       help="downsampling of every raster, as in training and the batch runs (default 2)")
+    marks.add_argument("--marks-gsd", type=float,
+                       help="instead of --marks-scale: read each raster at this many metres per model pixel "
+                            "(0.05 = training resolution)")
     marks.add_argument("--marks-conf", type=float, default=0.25, help="lowest detection score kept")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
@@ -74,12 +80,17 @@ def main(argv=None) -> int:
             print(f"design lines: {len(design['lines'])} from {design_path.name}", flush=True)
         detector = None
         if args.marks_weights:
-            from .marks import MarkingDetector
+            from .live_roi import LiveRoadMap
+            from .marks import LIVE, MarkingDetector
             surveys = {"latest": (source.path, args.marks_roi, source.path.name)}
             if earlier is not None:
                 surveys["earlier"] = (earlier.path, args.marks_roi_earlier or args.marks_roi, earlier.path.name)
+            live = None
+            if LIVE in (spec[1] for spec in surveys.values()):
+                live = LiveRoadMap(analyzer, source.info["transform"], source.crs, source.width, source.height,
+                                   threshold=args.marks_roi_score)
             detector = MarkingDetector(surveys, args.marks_weights, roadmarks_path=args.roadmarks,
-                                       scale=args.marks_scale, gsd=args.marks_gsd, conf=args.marks_conf)
+                                       scale=args.marks_scale, gsd=args.marks_gsd, conf=args.marks_conf, live=live)
         server = make_server(source, tiles, analyzer, args.port, design, comparison, roads, marks=detector)
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
         print(f"error: {exc}", file=sys.stderr)

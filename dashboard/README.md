@@ -112,6 +112,56 @@ That OKD is the pavement surface and EP the earthwork formation is inferred from
 - Model output measured on a mask, not surveyed quantities; accuracy has not been measured.
 - On the full K158 run with default settings: bare fields and the railway are detected as road; a narrow verge between road and cycle path gets filled in (`--close-m`, `--hole-m2`), which breaks some straight roads into short stretches; the pixel veto drops road the coarse level cannot see.
 
+## Road markings (detector in the background)
+
+Danny's road-marking detector (`roadmarks`, YOLO11n trained on arrows at 5 cm) runs in the background from the
+moment the server starts, on both surveys, whatever road model is selected. In **Swipe**, the earlier survey's
+boxes are drawn left of the divider and the latest survey's on the right. The **Road markings** panel shows the
+counts per survey, in total and in the view, how far the scan has got, a score slider (default 0.60; the detector
+keeps everything from 0.25) and **M** to show or hide the boxes. Hovering over a box shows its class, score and date.
+
+```bash
+RAVEN_ROOT=/path/to/project-raven scripts/dashboard_detector.sh --port 8097
+```
+
+The script runs the dashboard in raven's pixi `detect` environment (ultralytics and PyTorch; `pixi install -e
+detect` there). It needs `detection/roadmarks` and `outputs/detection/runs/v2_n_bal/weights/best.pt` from the raven
+checkout (branch `danny`), or `MARKS_WEIGHTS=...`.
+
+**Road map: the dashboard's own segmentation.** By default (`--marks-roi live`) the detector looks only at the road
+that the selected segmentation model has found so far, so it gives no hits on yards, fields or parked cars off the
+road:
+
+- Every chip segmented with the selected model, at score 0.5 or more (`--marks-roi-score`), is painted onto a
+  0.4 m grid and grown by 1.5 m.
+- The model sees only those pixels; the rest is blacked out. A box counts only if its centre is on that map.
+- The map grows while you look along the road, because the analyzer also segments the chips around each view.
+  Newly reached tiles are scanned, tiles whose road changed are scanned again, and the counts follow.
+- Switching the model switches the map. Boxes off the new map disappear.
+- Until a model has segmented some road, the panel says it is waiting.
+- The earlier survey uses the same map (the latest survey's road), since the dashboard segments the latest raster.
+- The counts therefore cover only the road segmented so far. They are not a whole-site figure until the whole road
+  has been segmented.
+- The precomputed road graph (`--roads`) is not used as a road map.
+- A fixed road map works too: `MARKS_ROI=<raster (>0 = road) or polygons>` (and `MARKS_ROI_EARLIER`). For example,
+  `outputs/segmentation/latest/pavement.tif` reproduces the batch detections in
+  `outputs/detection/detections/dated/` (172 boxes on 2026-11-05). On that site-wide pavement map it also finds
+  cars and pallets in paved yards.
+
+Other options: `--marks-scale` (downsampling, default 2 as in training and the batch runs), `--marks-gsd 0.05`
+(read each raster at 5 cm instead of a fixed scale), `--marks-conf` (lowest score kept, 0.25).
+
+`GET /api/marks/export?date=latest|earlier[&score=]` returns every box of one survey in world coordinates, with
+the orthophoto's file name and size, the road map and the scan state. The processing API (`processing-api/` on
+`main`, pipeline `k158` with `"source": "dashboard"`) takes its counts from there instead of scanning again.
+
+**Cost.** The site-wide pavement map has 1,627 + 2,112 tiles: about 7 minutes for both surveys on one RTX 4090. A
+live map costs time only for the road segmented so far. Results stay in memory; nothing is written.
+
+**Limits.** These are unchecked model output: arrows only, trained on K158 (test AP 0.85, precision 1.00, recall
+0.79 at score 0.6). On 2026-01-15 (2.1 cm/px) the counts depend on the downsampling: the same site-wide map gives
+145 boxes at scale 2 and 105 at 5 cm, against 119 in the batch run, so treat January counts with care.
+
 ## How it works
 
 - SAM 3 uses the prompt `road segment: one continuous stretch between turns or junctions` and preserves its returned instance masks. The OpenAI option asks GPT-5.4 mini for one polygon per road stretch, splitting at turns and junctions, then rasterizes those polygons. The OpenAI polygons are approximate; this model is not a pixel-mask segmenter.
@@ -137,4 +187,4 @@ The server binds to `127.0.0.1`, refuses other Host names, loads no outside scri
 
 ## Files
 
-`raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).
+`raven_dashboard/road_tracking/`: `grid.py` (chips), `analyzer.py` (queue and mask cache), `detector.py` (SAM 3 and OpenAI Vision providers), `turns.py` (split at turns and junctions), `tracker.py` (track ids across chips, quantities, GeoJSON), `harness.py` (plug in any model). `raven_dashboard/`: `marks.py` (road-marking detector in the background), `live_roi.py` (live road map), `design.py` (LandXML lines and meshes), `server.py` (tiles, masks and API), `web/index.html` (the page). `roadgraph/`: `mosaic.py`, `multiscale.py`, `clean.py`, `skeleton.py`, `graph.py`, `stretches.py`, `assign.py`, `trace.py`, `planned.py` (design comparison), `export.py`, `roads.py` (loaded graph), `pipeline.py`, `report.py` (overlays and comparison).

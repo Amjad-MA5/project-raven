@@ -151,6 +151,12 @@ class Analyzer:
             value = self._results.get((model, chip))
             return None if value is None else value[1 if instances else 0]
 
+    def segmented(self, model: str, skip=frozenset()) -> list:
+        """``(chip, confidence PNG)`` of every cached chip of ``model`` with road, except the chips in ``skip``."""
+        with self._cond:
+            return [(chip, value[0]) for (name, chip), value in self._results.items()
+                    if name == model and value is not None and chip not in skip]
+
     def tracker(self, model: str) -> RoadTracker:
         with self._cond:
             if model not in self._trackers:

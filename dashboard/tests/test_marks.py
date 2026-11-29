@@ -137,13 +137,36 @@ def test_counts_in_view_and_score_filter(surveys):
         det.stop()
 
 
-def test_each_raster_is_read_at_the_training_resolution(surveys):
+def test_scale_2_by_default_or_each_raster_at_a_given_resolution(surveys):
     det = detector_for(surveys)
+    det._load()
+    assert det.scans["latest"].scale == det.scans["earlier"].scale == 2.0     # as in training and the batch runs
+    for s in det.scans.values():
+        s.tiler.close()
+    det = detector_for(surveys, gsd=0.05)
     det._load()
     assert det.scans["latest"].scale == pytest.approx(2.0)            # 0.05 m / 0.025 m
     assert det.scans["earlier"].scale == pytest.approx(0.05 / 0.03)
     for s in det.scans.values():
         s.tiler.close()
+
+
+def test_export_gives_every_box_in_world_coordinates_with_the_raster_facts(surveys):
+    latest, earlier, road = surveys
+    det = detector_for(surveys).start()
+    try:
+        wait_done(det)
+        out = det.export("earlier")
+        assert out["file_name"] == earlier.name and out["size_bytes"] == earlier.stat().st_size
+        assert out["crs"] == "EPSG:25832" and out["road_map"] == road.name and out["state"] == "done"
+        assert out["tiles_done"] == out["tiles_total"] and out["classes"] == ["Arrows"]
+        got = sorted(((b["left"] + b["right"]) / 2, (b["bottom"] + b["top"]) / 2) for b in out["boxes"])
+        for (e, n), (fe, fn) in zip(sorted(BOTH + EARLY_ONLY), got):
+            assert abs(e - fe) < 0.1 and abs(n - fn) < 0.1
+        assert det.export("earlier", min_score=0.95)["boxes"] == []
+        assert "/" not in json.dumps({k: v for k, v in out.items() if k != "boxes"}).replace("EPSG:", "")
+    finally:
+        det.stop()
 
 
 def test_tiles_under_the_view_are_scanned_first(surveys):
@@ -227,6 +250,9 @@ def test_server_returns_boxes_in_latest_pixels_for_both_surveys(surveys):
             assert abs(gx - wx) < 4 and abs(gy - wy) < 4
         assert get("/api/marks?date=latest&view=0,0,10,10")[1]["boxes"] == []
         assert get("/api/marks?date=nope&view=0,0,10,10")[0] == 400
+        status, body = get("/api/marks/export?date=latest&score=0.5")
+        assert status == 200 and len(body["boxes"]) == 2 and body["file_name"] == latest.name
+        assert get("/api/marks/export?date=latest&view=0,0,1,1")[0] == 400
         assert get("/api/segment?view=0,0,3000,2000&level=8")[0] == 200   # road models unaffected
     finally:
         server.shutdown()
@@ -247,10 +273,130 @@ def test_without_the_detector_info_says_so(surveys):
         connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
         connection.request("GET", "/api/info", headers={"Host": "localhost"})
         assert json.loads(connection.getresponse().read())["marks"] is None
-        connection.request("GET", "/api/marks?date=latest&view=0,0,5,5", headers={"Host": "localhost"})
-        assert connection.getresponse().status == 404
+        for path in ("/api/marks?date=latest&view=0,0,5,5", "/api/marks/export?date=latest"):
+            connection.request("GET", path, headers={"Host": "localhost"})
+            response = connection.getresponse()
+            response.read()
+            assert response.status == 404
         connection.close()
     finally:
         server.shutdown()
         server.server_close()
+        source.close()
+
+
+# ---- live road map: the dashboard's own segmentation is the detector's road map -----------------------------
+STRIP = (E0 + 15.0, N0 - 15.0, E0 + 35.0, N0 - 5.0)     # the only road: under the first square of BOTH
+
+
+class StripRoad:
+    """Stand-in road model: the grey strip is road (its markings are holes the 1.5 m growth closes)."""
+
+    def load(self):
+        return "ready"
+
+    def segment(self, rgb, floor):
+        return np.where(np.abs(rgb.astype(int) - 130).max(axis=-1) <= 15, 100, 0).astype(np.uint8)
+
+
+@pytest.fixture(scope="module")
+def strip_surveys(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("live")
+    latest = write_ortho(folder / "K158_2026-11-05.tif", 0.025, (E0, N0), 3000, 2000, BOTH)
+    earlier = write_ortho(folder / "K158_2026-01-15.tif", 0.03, (E0 - 3.0, N0 + 2.0), 2700, 1800, BOTH + EARLY_ONLY)
+    for path in (latest, earlier):                     # paint the road strip, keeping the red markings on it
+        with rasterio.open(path, "r+") as dst:
+            data = dst.read()
+            inverse = ~dst.transform
+            c0, r0 = inverse * (STRIP[0], STRIP[3])
+            c1, r1 = inverse * (STRIP[2], STRIP[1])
+            block = data[:3, int(r0):int(r1), int(c0):int(c1)]
+            block[block == 90] = 130
+            dst.write(data)
+    return latest, earlier
+
+
+def live_detector(strip_surveys, segmenters):
+    from raven_dashboard.live_roi import LiveRoadMap
+    latest, earlier = strip_surveys
+    source = TifSource(latest)
+    analyzer = Analyzer(source, Coverage.from_source(source), segmenters["sam3"], segmenters=segmenters,
+                        split_turns=False).start()
+    live = LiveRoadMap(analyzer, source.info["transform"], source.crs, source.width, source.height)
+    det = MarkingDetector({"latest": (latest, "live", latest.name), "earlier": (earlier, "live", earlier.name)},
+                          None, detector=RedSquares(), live=live)
+    return source, analyzer, det
+
+
+def wait_for(det, states, timeout=60):
+    end = time.monotonic() + timeout
+    world = (E0 - 10, N0 - 60, E0 + 80, N0 + 10)
+    while time.monotonic() < end:
+        results = {k: det.request(k, world) for k in det.scans}
+        if all(r["state"] in states for r in results.values()):
+            return results
+        time.sleep(0.05)
+    raise AssertionError(f"not {states}: {results}")
+
+
+def segment_everything(analyzer, model="sam3", timeout=60):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        r = analyzer.request((0, 0, 3000, 2000), 2, model)
+        if r["mode"] == "detail" and all(c["state"] != "pending" for c in r["chips"]):
+            return
+        time.sleep(0.05)
+    raise AssertionError("segmentation did not finish")
+
+
+def test_live_road_map_only_the_segmented_road_is_scanned(strip_surveys, monkeypatch):
+    import raven_dashboard.marks as marks_module
+    monkeypatch.setattr(marks_module, "LIVE_EVERY", 0.0)
+    source, analyzer, det = live_detector(strip_surveys, {"sam3": StripRoad(), "none": NoRoad()})
+    det.start()
+    try:
+        first = wait_for(det, ("waiting",))                         # nothing segmented yet: nothing scanned
+        assert first["latest"]["boxes"] == [] and first["latest"]["tiles_total"] == 0
+
+        segment_everything(analyzer)
+        done = wait_for(det, ("done",))
+        for key in ("latest", "earlier"):                         # far square and earlier-only square: off the road
+            r = done[key]
+            assert r["counts"] == {"Arrows": 1}, (key, r["counts"])
+            (fe, fn), = centres(r)
+            assert abs(fe - BOTH[0][0]) < 0.1 and abs(fn - BOTH[0][1]) < 0.1
+            assert r["road_map"].startswith("live: sam3") and r["live"]
+        assert det.export("earlier")["road_map"].startswith("live: sam3")
+        # every scanned tile touches the strip (grown by 1.5 m)
+        for left, bottom, right, top in det.scans["latest"].bounds.values():
+            assert left < STRIP[2] + 2 and right > STRIP[0] - 2 and bottom < STRIP[3] + 2 and top > STRIP[1] - 2
+
+        segment_everything(analyzer, "none")                      # another model with no road: map and boxes go
+        gone = wait_for(det, ("waiting",))
+        assert gone["latest"]["counts"] == {} and "none" in gone["latest"]["message"]
+    finally:
+        det.stop()
+        analyzer.stop()
+        source.close()
+
+
+def test_live_road_map_paints_chips_onto_its_grid(strip_surveys):
+    from raven_dashboard.live_roi import LiveRoadMap
+    import roadmarks
+    latest, _ = strip_surveys
+    source = TifSource(latest)
+    analyzer = Analyzer(source, Coverage.from_source(source), StripRoad(), split_turns=False).start()
+    try:
+        live = LiveRoadMap(analyzer, source.info["transform"], source.crs, source.width, source.height)
+        assert live.update() == ("sam3", 0) and live.roi(roadmarks) is None
+        segment_everything(analyzer)
+        model, chips = live.update()
+        assert model == "sam3" and chips >= 1 and live.update() == (model, chips)   # no change: same key
+        roi = live.roi(roadmarks)
+        left, bottom, right, top = roi.bounds()
+        for got, want in zip((left, bottom, right, top), (STRIP[0] - 1.5, STRIP[1] - 1.5, STRIP[2] + 1.5, STRIP[3] + 1.5)):
+            assert abs(got - want) < 1                             # the strip, grown by 1.5 m
+        assert roi.contains(*BOTH[0])                              # the marking's hole is closed by the growth and not roi.contains(*BOTH[1]) and not roi.contains(*EARLY_ONLY[0])
+    finally:
+        analyzer.stop()
         source.close()

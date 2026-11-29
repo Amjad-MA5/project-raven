@@ -8,8 +8,10 @@
 #   - its pixi `detect` environment (ultralytics + PyTorch):  pixi install -e detect
 #   - detection/roadmarks (the detector package)
 #   - the weights outputs/detection/runs/v2_n_bal/weights/best.pt   (or set MARKS_WEIGHTS)
-#   - the road map outputs/segmentation/latest/pavement.tif from `raven segment`, used for both surveys as in the
-#     batch detections (outputs/detection/detections/dated/). Override with MARKS_ROI / MARKS_ROI_EARLIER.
+# Road map: by default `live`, the road the dashboard's selected segmentation model (SAM 3, ...) has found so
+# far; the detector scans only there and follows it as it grows. MARKS_ROI=<raster or polygons> (and
+# MARKS_ROI_EARLIER) use a fixed file instead, e.g. outputs/segmentation/latest/pavement.tif as in the batch
+# detections (outputs/detection/detections/dated/).
 # Results stay in memory; nothing is written to disk.
 set -euo pipefail
 
@@ -24,12 +26,13 @@ ORTHO="$RAVEN/data/raw/challenges/eyes-in-the-sky/orthophotos"
 LATEST="${MARKS_LATEST:-$ORTHO/K158_2026-11-05.tif}"
 EARLIER="${MARKS_EARLIER:-$ORTHO/24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff}"
 WEIGHTS="${MARKS_WEIGHTS:-$RAVEN/outputs/detection/runs/v2_n_bal/weights/best.pt}"
-ROI_LATEST="${MARKS_ROI:-$RAVEN/outputs/segmentation/latest/pavement.tif}"   # site-wide road map (raven segment)
-ROI_EARLIER="${MARKS_ROI_EARLIER:-}"                                            # empty: the same road map
+ROI_LATEST="${MARKS_ROI:-live}"                  # live: the dashboard's own road segmentation
+ROI_EARLIER="${MARKS_ROI_EARLIER:-}"             # empty: the same road map
 
-for f in "$LATEST" "$WEIGHTS" "$ROI_LATEST"; do
+for f in "$LATEST" "$WEIGHTS"; do
   [[ -f "$f" ]] || { echo "missing: $f" >&2; exit 1; }
 done
+[[ "$ROI_LATEST" == live || -f "$ROI_LATEST" ]] || { echo "missing: $ROI_LATEST" >&2; exit 1; }
 ARGS=("$LATEST" --marks-weights "$WEIGHTS" --marks-roi "$ROI_LATEST" --roadmarks "$RAVEN/detection")
 if [[ -f "$EARLIER" ]]; then
   ARGS+=(--before "$EARLIER")

@@ -15,6 +15,9 @@
   /api/marks?date=latest|earlier&view=x0,y0,x1,y1[&score=0.6]
                              road-marking boxes and counts of one survey (marks.py, always running in the
                              background); view and boxes in pixels of the latest raster
+  /api/marks/export?date=latest|earlier[&score=0.25]
+                             every box of one survey in world coordinates (the rasters' CRS), with the file
+                             name and size of its orthophoto, for the processing API (no pixels, no paths)
 
 The server binds to 127.0.0.1 and refuses requests whose Host header is not a
 loopback name (any port, so a forwarded port works). Tiles and masks live in
@@ -167,6 +170,27 @@ def parse_marks(query: str) -> tuple[str, tuple, float]:
     return date, view, score
 
 
+def parse_export(query: str) -> tuple[str, float]:
+    """``(date, minimum score)`` of a /api/marks/export request."""
+    try:
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+    except ValueError:
+        raise BadRequest("too many parameters") from None
+    extra = set(params) - {"date", "score"}
+    if extra:
+        raise BadRequest(f"unknown parameter: {', '.join(sorted(extra))}")
+    date = params.get("date", ["latest"])[0]
+    if date not in {"latest", "earlier"}:
+        raise BadRequest("date must be latest or earlier")
+    try:
+        score = float(params.get("score", ["0"])[0])
+    except ValueError:
+        raise BadRequest("score is a number") from None
+    if not 0 <= score <= 1:
+        raise BadRequest("score must be between 0 and 1")
+    return date, score
+
+
 def marks_in_pixels(result: dict, transform: Affine) -> dict:
     """Replace each box's world bounds with ``x0, y0, x1, y1`` in pixels of the raster with ``transform``."""
     inverse = ~transform
@@ -278,6 +302,11 @@ def make_server(source, tiles: Tiles, analyzer, port: int, design: dict | None =
                     xs, ys = [c[0] for c in corners], [c[1] for c in corners]
                     result = marks.request(date, (min(xs), min(ys), max(xs), max(ys)), score)
                     return self._send(200, json.dumps(marks_in_pixels(result, raster)).encode(), "application/json")
+                if url.path == "/api/marks/export":
+                    date, score = parse_export(url.query)
+                    if marks is None or date not in marks.scans:
+                        return self._error(404, f"no marking detection for the {date} survey")
+                    return self._send(200, json.dumps(marks.export(date, score)).encode(), "application/json")
                 if url.path == "/api/segment":
                     view, level = parse_segment(url.query)
                     model = requested_model(url.query, default_model)

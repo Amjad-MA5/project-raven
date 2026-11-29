@@ -411,7 +411,7 @@ async function pollMarks() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || response.statusText);
       marks[date] = body;
-      if (body.state === 'loading' || body.state === 'scanning') next = 1000;   // keep the counts moving
+      if (['loading', 'scanning', 'waiting'].includes(body.state)) next = 1000;   // keep the counts moving
     }
     marksStatus(); draw();
   } catch (error) {
@@ -429,10 +429,10 @@ function marksStatus() {
     head.append(swatch, surveyLabel(m.label));
     const classes = m.classes.length ? m.classes : Object.keys(m.counts);
     const counts = classes.map(c => `${m.counts[c] || 0} ${c} (${m.counts_in_view[c] || 0} in view${m.view_done ? '' : ', still scanning here'})`);
-    const progress = m.state === 'error' ? m.message
-      : m.state === 'loading' ? m.message
+    const progress = ['error', 'loading', 'waiting'].includes(m.state) ? m.message
       : `${m.tiles_done.toLocaleString()} of ${m.tiles_total.toLocaleString()} areas scanned${m.state === 'done' ? '' : '…'}`;
     row.append(head, document.createElement('br'), counts.join(' · ') || 'nothing found yet', document.createElement('br'), progress);
+    if (m.road_map && m.state !== 'error') row.append(document.createElement('br'), `road map: ${m.road_map}`);
     return row;
   });
   $('#marksStatus').replaceChildren(...rows);
