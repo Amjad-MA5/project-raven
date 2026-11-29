@@ -55,20 +55,16 @@ pixi run roadgraph osm data/bunte-geotiff/*261105*.tiff --out data/roadgraph/k15
   --osm-xml data/roadgraph/k158-osm/source.osm
 ```
 
-The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 is prompted for the visible asphalt
-pavement surface and its outer edge; gravel, dirt, concrete, paths, sidewalks and parking areas
-are excluded from the prompt. Segmentation uses a fixed 5 cm/px scale on
-the K158 imagery, regardless of map zoom. When the viewport moves, the dashboard requests the
-visible image chips at that scale and caches each result. Large views are handled in batches, with
-the nearest OSM-guided pieces first; unmapped pieces are included too so newly laid roads can be
-found. SAM 3 processes each selected piece from coarse to fine at about 40, 20, 10 and 5 cm/px.
-While fine results are pending, coarse masks provide a preview. OSM can also fill short gaps beneath
-detected vehicles where the image road mask connects across a mapped corridor. The **minimum
-score** slider filters SAM 3's proposal scores; it is not a calibrated measure of asphalt-edge
-certainty, so inspect the displayed boundary before measuring. Choose **OSM reference graph** in the Model menu to inspect
-mapped centerlines and construction ways. The graph can include features outside valid survey
-imagery and reflects OSM coverage and tagging at extraction time. Image detections remain the
-source of the road mask and area measurement. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
+The dashboard starts in **SAM 3 with OSM guide** mode. SAM 3 is prompted for asphalt pavement and
+its visible outer edge. Segmentation uses a fixed 10 cm/px scale, independent of map zoom. Each
+model processes visible chips in batches and caches results. With OSM guidance enabled, SAM 3 only
+processes visible chips within 10 m of an OSM centerline; it does not run coarse preview passes or
+process adjacent chips ahead of the view. The guide can fill short gaps beneath detected vehicles
+where the image road mask connects across the mapped corridor. Roads absent from the OSM graph are
+not searched. Choose **OSM reference graph** in the Model menu to inspect mapped centerlines and
+construction ways. The graph can include features outside valid survey imagery and reflects OSM
+coverage and tagging at extraction time. Image detections remain the source of the road mask and
+area measurement. [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright)
 
 ## Using it
 
@@ -84,7 +80,7 @@ source of the road mask and area measurement. [OpenStreetMap attribution and lic
 
 **Difference** colors larger RGB changes amber to make them easier to spot. It is an imagery comparison, not a construction-change measurement: lighting, shadows, and seasonal appearance can also change between flights. The map marks areas without shared imagery with a hatch.
 
-Dashed squares are areas still being segmented; until one is ready, it shows what another detail level found there. Masks stay in memory, so going back to a place is immediate. The overview map shows road found so far.
+Dashed squares mark visible chips still being segmented. Only a chip's completed fixed-scale mask is shown; masks stay in memory, so revisiting a place reuses cached results. The overview map shows road found so far.
 
 ## Road graph (precomputed)
 
@@ -135,9 +131,9 @@ That OKD is the pavement surface and EP the earthwork formation is inferred from
 - **Each instance has its own colour, and a road keeps it across chips.** `tracker.py` joins instances of neighbouring chips (same detail level) that meet at the shared edge with headings within `turn_deg`, so a road crossing a chip edge stays one track with one id and one colour. Track ids are the page colours (golden-angle hue, so neighbours differ).
 - `/api/tracks?model=sam3` returns every track (id, pieces, length m, area m2, mean score, centre lines in EPSG:25832); `/api/tracks.geojson?model=sam3` returns the centre lines as GeoJSON. Lengths are along the centre line of the segmented area, not surveyed quantities.
 - **Any model plugs in** via `harness.py`: `load()` plus `segment(rgb, floor) -> RoadSegmentation`, or subclass `PolygonRoadModel` and return outlines from `propose()`. `check_model(model)` validates an adapter before it goes into `Analyzer(..., segmenters={"name": model})`; set `display_name` for the model menu.
-- The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 5, 10, 20 or 40 cm/px. **auto** picks the level from the size of the view (zoomed right out, 40 cm/px); fix it with the **detail** menu.
-- Only the central 756 × 756 pixels of each result are kept (38, 76, 152 or 305 m). These squares tile the raster without overlap; the surrounding margin gives the model context.
-- One worker processes one chip at a time. The newest view goes to the front, nearest the centre first; when the view is finished, the surrounding chips are done ahead.
+- The raster is cut into a fixed grid of **chips** of 1008 × 1008 model pixels at 10 cm/px. Map zoom changes which chips are visible, not the segmentation scale.
+- Only the central 756 × 756 pixels of each result are kept (75.6 m square); these cores tile the raster without overlap, and the surrounding 12.6 m margin gives the model context.
+- One worker processes one visible chip at a time. Results are cached by chip and reused when revisiting a place. With the OSM guide enabled, only chips near mapped centerlines are queued.
 
 ## Limits
 

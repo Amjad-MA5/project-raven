@@ -162,10 +162,9 @@ class OpenAIVisionRoad:
         image.save(buffer, format="JPEG", quality=90)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         prompt = (
-            "Find only vehicle roads with a visible asphalt pavement surface in this aerial "
-            "orthophoto. Trace the outer edge of the asphalt itself. Exclude concrete, gravel, "
-            "dirt, cycle paths, sidewalks, parking areas, driveways, roofs, shadows, and bare soil. "
-            "Return road "
+            "Find only vehicle roads with visible asphalt pavement in this aerial orthophoto. "
+            "Trace the outer edge of the asphalt itself. Exclude concrete, gravel, dirt, cycle "
+            "paths, sidewalks, parking areas, driveways, roofs, shadows, and bare soil. Return road "
             "instances as closed polygon footprints in image pixel coordinates (x,y), with "
             "the origin at the top left and coordinates from 0 to 1007. Each polygon must "
             "cover one continuous road stretch. Split into a new instance after a clear "

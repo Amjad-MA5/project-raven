@@ -97,7 +97,7 @@
     <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.45" aria-label="Mask opacity">
     <div class="row" style="margin-top:10px"><span style="flex:1">Minimum score</span><span class="value" id="scoreValue">0.50</span></div>
     <input type="range" id="score" min="0.3" max="0.95" step="0.01" value="0.5" aria-label="Minimum score">
-    <div class="muted" id="segmentation-scale" style="margin-top:10px">Fixed segmentation scale</div>
+    <div class="muted" id="segmentation-scale" style="margin-top:10px"></div>
   </section>
   <section id="designPanel" hidden>
     <h2><span class="swatch design"></span>Design (planned)</h2>
@@ -119,6 +119,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const map = $('#map'), ctx = map.getContext('2d'), mini = $('#mini'), mctx = mini.getContext('2d');
+const FIXED_SEGMENT_LEVEL = 4;
 let info, view = { x: 0, y: 0, scale: 100 };   // centre in raster pixels; scale = raster pixels per CSS pixel
 let result = null, miniImage = null, designLines = [];
 let surveyMode = 'latest', split = 0.5;
@@ -242,30 +243,16 @@ function paint(entry) {
   }
   g.putImageData(image, 0, 0); entry.score = key; return entry.canvas;
 }
-function visibleMasks() {                // [mask, clip] pairs; clip limits a stand-in from another level to a pending chip
+function visibleMasks() {
   if (!result) return [];
   const ready = [...masks.values()].filter(m => m.grey);
-  if (result.fixedLevel !== undefined) {
-    const out = ready.filter(m => m.level === result.fixedLevel).map(m => [m, null]);
-    for (const chip of result.chips) {
-      const own = masks.get(chip.id);
-      if (own?.grey || chip.state === 'done') continue;
-      const [x0, y0, x1, y1] = chip.core;
-      for (const m of ready)
-        if (m.level !== result.fixedLevel && m.core[0] < x1 && m.core[2] > x0 && m.core[1] < y1 && m.core[3] > y0)
-          out.push([m, chip.core]);
-    }
-    return out;
-  }
+  if (result.fixedLevel !== undefined)
+    return ready.filter(m => m.level === result.fixedLevel).map(m => [m, null]);
   if (result.mode === 'overview' || result.mode === 'zoom-in') { const ids = new Set(result.masks.map(m => m.id)); return ready.filter(m => ids.has(m.id)).sort((a, b) => b.level - a.level).map(m => [m, null]); }
   const out = [];
   for (const chip of result.chips) {
     const own = masks.get(chip.id);
     if (own?.grey) { out.push([own, null]); continue; }
-    if (chip.state === 'done' && !result.masks.some(m => m.id === chip.id)) continue;   // done: no road here
-    const [x0, y0, x1, y1] = chip.core;  // not there yet: show what another detail level found in this square
-    for (const m of ready.sort((a, b) => b.level - a.level))
-      if (m.level !== result.level && m.core[0] < x1 && m.core[2] > x0 && m.core[1] < y1 && m.core[3] > y0) out.push([m, chip.core]);
   }
   return out;
 }
@@ -447,8 +434,7 @@ function drawMini() {
   const k = mini.width / info.width, [x0, y0, x1, y1] = visible();
   mctx.drawImage(miniImage, 0, 0);
   if ($('#show').checked)                            // every road found so far
-    for (const m of masks.values()) if (m.grey && (result?.fixedLevel === undefined || m.level === result.fixedLevel))
-      mctx.drawImage(paint(m), m.core[0] * k, m.core[1] * k, (m.core[2] - m.core[0]) * k, (m.core[3] - m.core[1]) * k);
+    for (const m of masks.values()) if (m.grey) mctx.drawImage(paint(m), m.core[0] * k, m.core[1] * k, (m.core[2] - m.core[0]) * k, (m.core[3] - m.core[1]) * k);
   const w = Math.max(5, (x1 - x0) * k), h = Math.max(5, (y1 - y0) * k);
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.strokeRect(view.x * k - w / 2, view.y * k - h / 2, w, h);
 }
@@ -463,8 +449,8 @@ async function segment() {
   if (inFlight) { again = true; return; }
   inFlight = true; lastAsk = performance.now();
   const asked = ++generation;
-  const detail = activeSegmenter === 'graph' ? 'auto' : info.levels[0];
-  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level: detail, model: activeSegmenter });
+  const level = activeSegmenter === 'graph' ? 'auto' : FIXED_SEGMENT_LEVEL;
+  const q = new URLSearchParams({ view: visible().map(v => v.toFixed(0)).join(), level, model: activeSegmenter });
   let next = null;
   try {
     const response = await fetch(`/api/segment?${q}`);
@@ -489,22 +475,23 @@ function status() {
   if (result.error) return banner(result.error);
   if (result.mode === 'vector') return banner(
     `${result.summary.count} mapped road edges · ${result.summary.length_m} m of centerline · dashed lines show mapped construction`);
-  if (result.mode === 'zoom-in') return banner('The visible region is too large to analyze at once; zoom in or pan to process a piece');
-  if (result.mode === 'empty') return banner('No visible image data here');
+  if (result.mode === 'empty') return banner('No asphalt road detected near OSM lines in this view');
+  if (result.mode === 'overview') return banner('Zoom in to inspect the precomputed road mask');
   const cm = (result.level * info.resolution[0] * 100).toFixed(0);
-  if (!result.chips.length && !result.masks.length && !result.pending) return banner('No image coverage here');
+  if (!result.chips.length && !result.masks.length && result.fixedLevel !== undefined)
+    return banner(result.osmGuided ? 'No OSM-guided asphalt mask detected in this view' : 'No road mask detected in the visible pieces');
+  if (!result.chips.length && !result.masks.length) return banner('No image data here');
   if (result.segmenter === 'graph') return banner(`Precomputed road mask · ${result.summary.area_m2} m²`);
   if (m.state === 'loading') return banner(`Loading ${$('#segmenter').selectedOptions[0]?.textContent || 'road model'}…`);
-  if (result.pyramid) {
-    const stage = result.pyramid.find(item => item.done < item.total);
-    if (!stage && result.more) return banner(`Current pieces refined at ${cm} cm/px · loading the next visible pieces`);
-    if (!stage) return banner(`Visible road mask cached at ${cm} cm/px`);
-    const stageCm = (stage.level * info.resolution[0] * 100).toFixed(0);
-    return banner(`OSM-guided refinement at ${stageCm} cm/px: ${stage.done} of ${stage.total} map areas`);
+  if (result.fixedLevel !== undefined) {
+    if (!result.chips.length) return banner(`Showing cached road mask at fixed ${cm} cm/px`);
+    const done = result.chips.filter(c => c.state === 'done').length;
+    const scope = result.osmGuided ? 'near OSM lines' : 'in visible pieces';
+    return banner(result.pending ? `Segmenting road ${scope} at fixed ${cm} cm/px: ${done} of ${result.chips.length} areas` :
+      `Road mask cached at fixed ${cm} cm/px`);
   }
   const done = result.chips.filter(c => c.state === 'done').length;
-  banner(result.pending ? `Segmenting visible pieces at fixed ${cm} cm/px: ${done} of ${result.chips.length} areas` :
-    `Visible road mask cached at fixed ${cm} cm/px`);
+  banner(result.pending ? `Segmenting road at ${cm} cm/px: ${done} of ${result.chips.length} map areas` : `Road mask ready at ${cm} cm/px`);
 }
 let hashTimer = null;
 function showCoords(x, y) {
@@ -594,8 +581,13 @@ function providerNote() {
   $('#tip').hidden = true;
   $('#onDesignRow').hidden = !(activeSegmenter === 'graph' && info.graph?.design);
   const mapped = osmMode();
+  const osmGuided = activeSegmenter === 'sam3' && !!info.graph?.osm;
   $('#show-road-label').textContent = mapped ? 'show mapped roads (H)' : 'show road mask (H)';
   $('#score').disabled = mapped;
+  const cm = (FIXED_SEGMENT_LEVEL * info.resolution[0] * 100).toFixed(0);
+  $('#segmentation-scale').textContent = activeSegmenter === 'graph'
+    ? 'Precomputed mask detail follows the map view'
+    : `Fixed model scale · ${cm} cm/px · independent of map zoom`;
   if (mapped) {
     const attribution = document.createElement('a');
     attribution.href = info.graph.osm.license_url;
@@ -603,14 +595,14 @@ function providerNote() {
     $('#provider-note').replaceChildren(attribution);
     return;
   }
-  if (activeSegmenter === 'sam3' && info.graph?.osm) {
-    $('#provider-note').textContent = `SAM 3 targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px, regardless of map zoom, and caches each visible piece. OSM-guided areas run first; mapped centerlines can also fill short connected gaps.`;
+  if (osmGuided) {
+    $('#provider-note').textContent = `SAM 3 segments asphalt road at fixed ${cm} cm/px only near OSM centerlines. The guide can fill short gaps beneath detected vehicles.`;
     return;
   }
   $('#provider-note').textContent = {
-    openai: `GPT-5.4 mini targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px. Selected image chips are sent to OpenAI.`,
+    openai: `GPT-5.4 mini returns approximate road areas at fixed ${cm} cm/px. Visible image chips are sent to OpenAI.`,
     graph: 'Precomputed road mask for the whole raster.',
-  }[activeSegmenter] || `SAM 3 targets asphalt road surfaces at fixed ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px, regardless of map zoom, and caches visible pieces.`;
+  }[activeSegmenter] || `SAM 3 segments the asphalt road surface at fixed ${cm} cm/px, independent of map zoom.`;
 }
 window.addEventListener('resize', () => info && moved());
 
@@ -662,7 +654,7 @@ function startComparison(pair) {
     if (surveyMode === 'new-road') { mode.value = 'latest'; changeMode(); }
   }
   function showRoadArea(change) {
-    if (!mode.querySelector('[value="new-road"]')) mode.add(new Option('Newly detected asphalt road', 'new-road'));
+    if (!mode.querySelector('[value="new-road"]')) mode.add(new Option('Newly detected road', 'new-road'));
     mode.value = 'new-road';
     const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
     const {earlier_area_m2, latest_area_m2, added_area_m2, removed_area_m2,
@@ -771,8 +763,8 @@ async function start() {
   for (const provider of info.segmenters || [{ id: 'sam3', name: 'SAM 3' }])
     $('#segmenter').add(new Option(provider.name, provider.id));
   activeSegmenter = $('#segmenter').value || 'sam3';
-  if (info.graph) { providerNote(); loadStretches().then(draw).catch(error => banner(error.message)); }
-  $('#segmentation-scale').textContent = `Fixed segmentation scale · ${(info.levels[0] * info.resolution[0] * 100).toFixed(0)} cm/px`;
+  if (info.graph) loadStretches().then(draw).catch(error => banner(error.message));
+  providerNote();
   for (const [id, fallback] of [['score', '0.5'], ['opacity', '0.45']]) { $('#' + id).value = load(id, fallback); $(`#${id}Value`).textContent = (+$('#' + id).value).toFixed(2); }
   const k = Math.min(260 / info.height, 220 / info.width);
   const image = new Image();

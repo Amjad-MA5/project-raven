@@ -9,8 +9,8 @@ context around every pixel it reports.
 """
 from __future__ import annotations
 
-import heapq
 import math
+import heapq
 from typing import NamedTuple
 
 import numpy as np
@@ -20,7 +20,7 @@ MARGIN = 126
 CORE = CHIP - 2 * MARGIN     # 756
 LEVELS = (2, 4, 8, 16)       # raster pixels per model pixel, finest first
 AUTO_MAX_CHIPS = 12          # "auto" detail: the finest level whose typical chip count for the view size is at most this
-MAX_CHIPS = 64               # maximum final-detail chips selected in one viewport batch
+MAX_CHIPS = 64               # never queue more than this for one view
 
 
 class Chip(NamedTuple):
@@ -143,8 +143,8 @@ def chips_in_view(view, level: int, coverage: Coverage, limit: int) -> list[Chip
 
 
 def next_chips_in_view(view, level: int, coverage: Coverage, limit: int,
-                       skip: set[Chip] | None = None) -> tuple[list[Chip], bool]:
-    """Return the nearest uncached chips in a view, without enumerating its whole area."""
+                       skip: set[Chip] | None = None, include=None) -> tuple[list[Chip], bool]:
+    """Find the nearest uncached, eligible chips without enumerating the full viewport."""
     cols, rows = _index_range(view, level, coverage.width, coverage.height)
     if not cols or not rows or limit <= 0:
         return [], False
@@ -153,17 +153,13 @@ def next_chips_in_view(view, level: int, coverage: Coverage, limit: int,
     col_order = sorted(cols, key=lambda i: (abs((i + 0.5) * step - cx), i))
     row_order = sorted(rows, key=lambda j: (abs((j + 0.5) * step - cy), j))
     skipped = skip or set()
-    queue = [(0.0, 0, 0)]
-    visited = {(0, 0)}
-    selected = []
-    more = False
+    queue, visited, selected = [(0.0, 0, 0)], {(0, 0)}, []
     while queue:
         _, ci, ri = heapq.heappop(queue)
         chip = Chip(level, col_order[ci], row_order[ri])
-        if chip not in skipped and coverage.has_data(*chip.core):
+        if chip not in skipped and coverage.has_data(*chip.core) and (include is None or include(chip)):
             if len(selected) == limit:
-                more = True
-                break
+                return selected, True
             selected.append(chip)
         for ni, nr in ((ci + 1, ri), (ci, ri + 1)):
             if ni < len(col_order) and nr < len(row_order) and (ni, nr) not in visited:
@@ -171,7 +167,7 @@ def next_chips_in_view(view, level: int, coverage: Coverage, limit: int,
                 x = (col_order[ni] + 0.5) * step - cx
                 y = (row_order[nr] + 0.5) * step - cy
                 heapq.heappush(queue, (x * x + y * y, ni, nr))
-    return selected, more
+    return selected, False
 
 
 def plan_view(view, coverage: Coverage, level: int | None = None) -> tuple[int | None, list[Chip]]:

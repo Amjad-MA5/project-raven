@@ -93,54 +93,28 @@ class Analyzer:
         if model not in self.segmenters:
             raise ValueError(f"unknown segmenter: {model}")
         osm_guided = model == "sam3" and self.osm_guide is not None
-        # A view requests work at a stable raster detail. Map zoom controls which
-        # chips intersect the viewport, not how those chips are segmented.
-        used = level if level is not None else grid.LEVELS[0]
+        used = 4  # fixed 10 cm/px; map zoom only changes the visible chips
         with self._cond:
             now = time.monotonic()
             skip = {chip for (name, chip), _ in self._results.items() if name == model}
             skip.update(chip for (name, chip), failed in self._failed.items()
                         if name == model and now - failed < RETRY_SECONDS)
-        candidates, more = grid.next_chips_in_view(
-            view, used, self.coverage, grid.MAX_CHIPS * 4 + 1, skip)
-
-        cx, cy = (view[0] + view[2]) / 2, (view[1] + view[3]) / 2
-
-        def distance(chip):
-            x0, y0, x1, y1 = chip.core
-            return ((x0 + x1) / 2 - cx) ** 2 + ((y0 + y1) / 2 - cy) ** 2
-
-        # Give mapped roads first attention in each viewport batch, while still
-        # processing unmapped tiles so newly laid roads can be discovered.
-        if osm_guided:
-            candidates.sort(key=lambda chip: (not self.osm_guide.has_roads(chip), distance(chip)))
-        chips = candidates[:grid.MAX_CHIPS]
-        more = more or len(candidates) > len(chips)
-        stages = []
-        if osm_guided:
-            for detail in (value for value in reversed(grid.LEVELS) if value >= used):
-                ratio = detail // used
-                parents = {grid.Chip(detail, chip.i // ratio, chip.j // ratio) for chip in chips}
-                stages.append((detail, sorted(parents, key=distance)))
-        else:
-            stages = [(used, chips)]
+        include = self.osm_guide.has_roads if osm_guided else None
+        chips, more = grid.next_chips_in_view(
+            view, used, self.coverage, grid.MAX_CHIPS, skip, include)
         with self._cond:
             self.active_model = model
             self.model_state = self._states[model]["state"]
             self.model_message = self._states[model]["message"]
-            pipeline = [(detail, [chip for chip in stage if self._todo(chip, model)])
-                        for detail, stage in stages]
-            queue = [chip for _, stage in pipeline for chip in stage]
-            progress = [{"level": detail, "total": len(stage),
-                         "done": sum((model, chip) in self._results or
-                                     ((model, chip) in self._failed and
-                                      time.monotonic() - self._failed[(model, chip)] < RETRY_SECONDS)
-                                     for chip in stage)}
-                        for detail, stage in stages] if osm_guided else None
-            pending = sum(stage["total"] - stage["done"] for stage in progress) if progress is not None \
-                else sum(len(stage) for _, stage in pipeline)
-            pending += int(more)
-            self._queue = [(model, c) for c in queue] if self.model_state != "error" else []
+            cached_masks = self._cached_in(view, model)
+            if osm_guided and not chips and not more and not cached_masks:
+                self._queue = []
+                return {"mode": "empty", "level": used, "fixedLevel": used, "chips": [],
+                        "pending": 0, "masks": [], "segmenter": model,
+                        "summary": self.tracker(model).summary(), **self._status(model)}
+
+            wanted = [c for c in chips if self._todo(c, model)]
+            self._queue = [(model, c) for c in wanted] if self.model_state != "error" else []
             self._cond.notify_all()
 
             states = []
@@ -152,12 +126,14 @@ class Analyzer:
                 else:
                     state = "failed" if key in self._failed else "pending"
                 states.append({"id": chip.id, "core": chip.core, "state": state})
-            response = {"mode": "detail", "level": used, "fixedLevel": used, "chips": states,
-                    "pending": pending if self.model_state != "error" else 0, "more": more,
-                    "masks": self._cached_in(view, model), "segmenter": model,
+            response = {"mode": "detail", "level": used, "chips": states,
+                    "pending": (len(wanted) + int(more)) if self.model_state != "error" else 0,
+                    "masks": cached_masks, "segmenter": model,
                     "summary": self.tracker(model).summary(), **self._status(model)}
-            if progress is not None:
-                response["pyramid"] = progress
+            response["fixedLevel"] = used
+            response["more"] = more
+            if osm_guided:
+                response["osmGuided"] = True
             return response
 
     def _todo(self, chip, model: str) -> bool:
