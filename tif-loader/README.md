@@ -43,6 +43,6 @@ Coordinate windows select all raster pixels touched by the requested map-space r
 
 `TifSource.tiles(size)` takes a square pixel edge length or a `(rows, columns)` pair and yields `(tile_id, TifBatch)` from top to bottom, left to right. A limit can stop iteration early. Single reads open the file for that operation; tile iteration keeps one read handle open for the duration of the loop.
 
-For a zoomed-out view, `window(..., out_shape=(rows, columns))` and `pixel_window(..., out_shape=...)` resample while reading (using the file's overviews), and the batch's transform describes the resampled pixels. A program that reads many small windows can pass `TifSource(path, keep_open=4)` to reuse read handles (opening the K158 file takes about 40 ms), and `close()` releases them. The [dashboard](../dashboard/README.md) uses both.
+For a zoomed-out view, `window(..., out_shape=(rows, columns))` and `pixel_window(..., out_shape=...)` resample while reading (using the file's overviews), and the batch's transform describes the resampled pixels. A program that reads many small windows can pass `TifSource(path, keep_open=4)` to reuse read handles (opening the K158 file takes about 40 ms), and `close()` releases them. The [dashboard](../dashboard-asphalt/README.md) uses both.
 
 No index or conversion is required. The source remains unchanged; only `TifBatch.save()` or CLI `--out` writes a derived file. Saving preserves the source profile where possible, updates dimensions and transform, and writes the window's valid-data mask.

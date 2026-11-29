@@ -7,7 +7,7 @@ Tools for working with large K158 GeoTIFF surveys: read raster windows and tiles
 | Tool | Use | Guide |
 |---|---|---|
 | `tif-loader/` | Read GeoTIFF metadata, coordinate windows, and pixel tiles without loading a full raster into memory. Includes a local browser viewer. | [tif-loader README](tif-loader/README.md) |
-| `dashboard/` | Explore the K158 orthophotos, compare survey dates, and view model-generated road proposals. | [dashboard README](dashboard/README.md) |
+| `dashboard-asphalt/` | Explore the K158 orthophotos, compare survey dates, and view model-generated road proposals. | [dashboard-asphalt README](dashboard-asphalt/README.md) |
 | `annotation-tool/` | Draw, edit, and label bounding boxes on a TIFF, with optional comparison against an earlier survey. | [annotation-tool README](annotation-tool/README.md) |
 
 ## Setup and imagery
@@ -18,15 +18,12 @@ Install [Pixi](https://pixi.sh), then create the repository environment:
 pixi install --locked
 ```
 
-The default K158 imagery is hosted in the private Hugging Face dataset [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff). Sign in with an account that has access, then download the two survey TIFFs:
+The default K158 imagery is hosted in the private Hugging Face dataset [`svaichu/bunte-geotiff`](https://huggingface.co/datasets/svaichu/bunte-geotiff). Sign in with an account that has access, then download the dataset (about 19 GB):
 
 ```bash
 pixi run hf auth login
 mkdir -p data/bunte-geotiff
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff \
-  --include "24_0698_VerlegungK158_260115_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
-pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff \
-  --include "24_0698_VerlegungK158_261105_Bestand_GeoTIFF_ETRS89_UTM_zone_32N.tiff"
+pixi run hf download svaichu/bunte-geotiff --repo-type dataset --local-dir data/bunte-geotiff
 ```
 
 Keep the source imagery and derived data local; do not commit or publish them.
@@ -47,10 +44,10 @@ The source is read on demand. A derived raster is written only when you provide 
 
 ## Dashboard
 
-For the standard setup, the helper script installs the model environment, fetches the default pair of TIFFs, and starts the dashboard:
+For the standard setup, the helper script installs the model environment, downloads the entire dataset, and starts the dashboard:
 
 ```bash
-scripts/dashboard.sh
+dashboard-asphalt/scripts/dashboard.sh --download-data
 ```
 
 It requires Hugging Face access to the imagery and SAM 3 model. For a previously configured machine, start the dashboard directly:
@@ -66,7 +63,7 @@ pixi run dashboard newer.tif --before older.tif --port 8098
 pixi run dashboard survey.tif --design surface.xml
 ```
 
-The dashboard compares survey imagery and overlays road proposals. Proposals are model output and need human review; see the [dashboard guide](dashboard/README.md) for controls, model options, and known limits.
+The dashboard compares survey imagery and overlays road proposals. Proposals are model output and need human review; see the [dashboard guide](dashboard-asphalt/README.md) for controls, model options, and known limits.
 
 ## Annotation tool
 
@@ -84,7 +81,7 @@ Open <http://127.0.0.1:8098/>. Labels are saved as per-image JSON files in `anno
 ## Repository layout
 
 - `tif-loader/` — TIFF reader, CLI, and raster viewer.
-- `dashboard/` — imagery comparison and road-proposal dashboard.
+- `dashboard-asphalt/` — imagery comparison and road-proposal dashboard.
 - `annotation-tool/` — browser-based box annotation and label storage.
-- `scripts/dashboard.sh` — dashboard setup and launch helper.
+- `dashboard-asphalt/scripts/dashboard.sh` — dashboard setup and launch helper.
 - `data/` — local input imagery; ignored by Git.
