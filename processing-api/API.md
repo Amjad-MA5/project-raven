@@ -123,6 +123,30 @@ The measurement file of a `done` job, exactly Raven's input format, plus an opti
 `"processing": {"pipeline": "k158", "simulated": false, "skipped": ["align", …]}`. With `simulated: true`
 Raven labels the bill as example data. `409 not_done` before the job is done.
 
+### `GET /api/v1/jobs/<id>/evidence` (optional)
+
+The detected objects behind a `done` job's counts, for Raven to list. Coordinates only, never pixels.
+`409 not_done` before the job is done; `404 no_evidence` when the pipeline wrote none (the `demo` pipeline),
+so a client treats 404 as "no detections to show".
+
+```json
+{
+  "crs": "EPSG:25832", "axis": true, "section_length_m": 200, "axis_length_m": 3120.5,
+  "items": [{
+    "oz": "05.0010", "flight": "current", "date": "2026-11-05", "file_name": "K158_2026-11-05.tif",
+    "source": "dashboard", "road_map": "pavement.tif", "scale": 2.0, "classes": ["Arrows"], "min_score": 0.25,
+    "max_offset_m": 30,
+    "boxes": [{"cls": "Arrows", "score": 0.94, "bbox": [390243.77, 5883003.27, 390249.52, 5883009.05],
+               "centre": [390246.65, 5883006.16], "station": 412.3, "offset": 2.1, "counted": true}]
+  }]
+}
+```
+
+- One item per contract item and flight. `bbox` is `[left, bottom, right, top]` in `crs`.
+- `station` and `offset` (metres along and off the road axis) are `null` without an axis. `counted` is false
+  for a box farther than `max_offset_m` from the axis: it is listed but not in the bill.
+- Additive in version 1: a client that does not know the endpoint is unaffected.
+
 ### `DELETE /api/v1/jobs/<id>`
 
 Cancels a queued or running job (a running pipeline stops at its next progress report). Returns its status.

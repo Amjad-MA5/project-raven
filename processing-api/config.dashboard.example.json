@@ -1,0 +1,15 @@
+{
+  "axis": "data/k158/axis.geojson",
+  "section_length_m": 200,
+  "dashboard": {"url": "http://127.0.0.1:8097", "wait_s": 1800, "poll_s": 2},
+  "detect": [
+    {
+      "oz": "05.0010",
+      "source": "dashboard",
+      "classes": ["Arrows"],
+      "conf": 0.25,
+      "max_offset_m": 30,
+      "method": "Objekterkennung Orthofoto, YOLO11n v2_n_bal, 5 cm (Dashboard)"
+    }
+  ]
+}

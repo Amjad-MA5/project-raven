@@ -246,6 +246,16 @@ class JobManager:
             raise ApiError(409, "not_done", f"job {job_id} is {job.state}")
         return json.loads((self._dir(job_id) / "result.json").read_text(encoding="utf-8"))
 
+    def evidence(self, job_id: str) -> dict:
+        """The boxes behind a finished job's counts (``work/evidence.json``), if its pipeline wrote them."""
+        job = self.get(job_id)
+        if job.state != "done":
+            raise ApiError(409, "not_done", f"job {job_id} is {job.state}")
+        path = self._dir(job_id) / "work" / "evidence.json"
+        if not path.is_file():
+            raise ApiError(404, "no_evidence", f"the {self.pipeline.id} pipeline wrote no evidence for job {job_id}")
+        return json.loads(path.read_text(encoding="utf-8"))
+
     def queued(self) -> int:
         with self._lock:
             return sum(1 for j in self._jobs.values() if j.state in ("queued", "running"))

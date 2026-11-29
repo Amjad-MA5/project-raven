@@ -6,6 +6,7 @@
   GET    /api/v1/jobs                recent jobs
   GET    /api/v1/jobs/<id>           progress of one job
   GET    /api/v1/jobs/<id>/result    the measurement file of a finished job
+  GET    /api/v1/jobs/<id>/evidence  the detected objects behind a finished job's counts (optional)
   DELETE /api/v1/jobs/<id>           cancel
 
 Like the dashboards, it binds to 127.0.0.1 and refuses Host headers that are not loopback names (any port,
@@ -27,7 +28,7 @@ from . import __version__
 from .contract import API_VERSION, SERVICE_STAGES, STAGES, ApiError
 
 LOOPBACK = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
-JOB_PATH = re.compile(r"^/api/v1/jobs/(j\d{8}-\d{6}-[0-9a-z]{4})(/result)?$")
+JOB_PATH = re.compile(r"^/api/v1/jobs/(j\d{8}-\d{6}-[0-9a-z]{4})(/result|/evidence)?$")
 MAX_BODY = 1 << 20
 DEFAULT_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173",
                    "https://project-raven-v1.vercel.app")
@@ -168,8 +169,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"jobs": self.service.manager.list()})
             elif m := JOB_PATH.match(url.path):
                 manager = self.service.manager
-                if m[2]:
+                if m[2] == "/result":
                     self._send(200, manager.result(m[1]))
+                elif m[2] == "/evidence":
+                    self._send(200, manager.evidence(m[1]))
                 else:
                     job = manager.get(m[1])
                     self._send(200, job.status(manager.position(job)))

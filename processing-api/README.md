@@ -121,7 +121,32 @@ Configuration ([config.example.json](config.example.json)):
   `max_offset_m` from the axis are not counted. `method` is the text that appears in the bill.
 
 The evidence for each row (`detections_<oz>_<flight>.geojson`, `.json`, `.csv`) is written into the job's
-folder, and the row's `evidence_ref` names it. Without the previous orthophoto, the previous count is not
+folder, and the row's `evidence_ref` names it. Every job also writes `evidence.json`: each box with class, score,
+world bounds, station, offset and whether it was counted. Raven lists it under **Detections**
+(`GET /api/v1/jobs/<id>/evidence`, [API.md](API.md)).
+
+### Boxes from the dashboard instead of a scan
+
+The dashboard with the road-marking detector (`scripts/dashboard_detector.sh` on branch
+`danny-dashboard-detector`) scans both surveys in the background as soon as it starts. Nearly 3,800 tiles
+take about 7 minutes on one GPU. A detect entry with `"source": "dashboard"` takes its boxes from there over
+loopback HTTP (`GET /api/marks/export`) instead of loading the model, so a job's detect step takes seconds once
+the dashboard is done. Until then, the job waits and shows the dashboard's progress.
+
+```bash
+RAVEN_ROOT=$PWD ../raven-detector/scripts/dashboard_detector.sh --port 8097        # 1. the dashboard
+pixi run -e detect raven-api --pipeline k158 --config processing-api/config.dashboard.example.json   # 2. the API
+```
+
+- The job's orthophotos must be the ones the dashboard scans, matched by file name and size; otherwise the job
+  fails with `dashboard_raster_mismatch`.
+- The dashboard's road map and scale (default 2) apply. `classes`, `conf` (lowest score counted) and
+  `max_offset_m` are applied by the API, as for a scan.
+- `dashboard.url` (default `http://127.0.0.1:8097`) and `wait_s` (default 1,800) are set in the config.
+  `GET /api/v1/health` lists an unreachable dashboard as a problem.
+- No weights, road maps, torch or `roadmarks` are needed by the API for these entries.
+- With the dashboard's default live road map (only the road its segmentation model has found so far), each row's
+  note says so and names the map. A dashboard that has no road yet fails the job with `dashboard_no_road`. Without the previous orthophoto, the previous count is not
 measured, and the row is marked `check`, so Raven keeps it out of the bill until someone confirms it.
 
 `GET /api/v1/health` lists configuration problems (missing weights, road maps or axis), and Raven shows them
@@ -173,6 +198,8 @@ PYTHONPATH=processing-api python -m pytest processing-api/tests -q          # or
 restart), the HTTP API (CORS, Host check, token, errors), stationing and the catalog. `test_k158.py` runs
 the real `roadmarks` scan on a synthetic orthophoto with a stand-in detector and checks the counts per
 section; it is skipped where `roadmarks` is not importable.
+`test_dashboard_marks.py` runs the k158 pipeline against a stand-in dashboard over HTTP: counts per section,
+waiting while it scans, cancel, a mismatched orthophoto, a timeout, and `/evidence`.
 
 | File | What it does |
 | --- | --- |
@@ -181,4 +208,4 @@ section; it is skipped where `roadmarks` is not importable.
 | `raven_api/catalog.py` | GeoTIFFs under the data folders, with their facts and fingerprints |
 | `raven_api/fingerprint.py` | the file identity shared with Raven |
 | `raven_api/contract.py` | stages, request parsing, measurement rows and file |
-| `raven_api/pipelines/` | `demo`, `k158`, and `axis.py` for stationing |
+| `raven_api/pipelines/` | `demo`, `k158`, `axis.py` for stationing, `dashboard_marks.py` for the dashboard's boxes |
